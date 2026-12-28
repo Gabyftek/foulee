@@ -1,1 +1,86 @@
-{"name":"Foulée","short_name":"Foulée","lang":"fr","start_url":"/","display":"standalone","background_color":"#0b0e1d","theme_color":"#0b0e1d","icons":[{"src":"/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}
+{
+ "id": "/",
+ "name": "Foulée",
+ "short_name": "Foulée",
+ "description": "Ton entraînement de course, du plan à la montre.",
+ "lang": "fr",
+ "start_url": "/",
+ "scope": "/",
+ "display": "standalone",
+ "orientation": "any",
+ "background_color": "#0b0e1d",
+ "theme_color": "#10142a",
+ "categories": [
+  "fitness",
+  "sports"
+ ],
+ "icons": [
+  {
+   "src": "/icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "/icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any maskable"
+  }
+ ],
+ "shortcuts": [
+  {
+   "name": "Séance du jour",
+   "url": "/#jour",
+   "icons": [
+    {
+     "src": "/icon-192.png",
+     "sizes": "192x192"
+    }
+   ]
+  },
+  {
+   "name": "Mon plan",
+   "url": "/#plan",
+   "icons": [
+    {
+     "src": "/icon-192.png",
+     "sizes": "192x192"
+    }
+   ]
+  },
+  {
+   "name": "Mes progrès",
+   "url": "/#progres",
+   "icons": [
+    {
+     "src": "/icon-192.png",
+     "sizes": "192x192"
+    }
+   ]
+  }
+ ],
+ "share_target": {
+  "action": "/partager",
+  "method": "POST",
+  "enctype": "multipart/form-data",
+  "params": {
+   "title": "titre",
+   "text": "texte",
+   "url": "lien",
+   "files": [
+    {
+     "name": "fichier",
+     "accept": [
+      "application/json",
+      "text/*",
+      ".json",
+      ".csv",
+      ".txt",
+      ".md",
+      ".html"
+     ]
+    }
+   ]
+  }
+ }
+}

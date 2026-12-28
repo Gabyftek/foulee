@@ -8,11 +8,11 @@ test('un changement de format est signalé, pas deviné', () => {
 });
 test('activité', () => {
   const { list, total } = R.records(
-    'Sport Records — a to b (1 records)\n=====\n\n1. Outdoor Run — 2026-12-28\n   Location: Lieu Course\n   Time Window: startTimestamp=1798446505 | endTimestamp=1798449809\n   Duration: 1:05:04 | Distance: 11.63 km\n   Average Pace: 4:44 /km | Avg HR: 155 bpm | Calories: 778 kcal\n   LabelId: 482767335487209573 | SportType: 100',
+    'Sport Records — a to b (1 records)\n=====\n\n1. Outdoor Run — 2026-12-28\n   Location: Lieu Course\n   Time Window: startTimestamp=1798446505 | endTimestamp=1798449809\n   Duration: 1:05:04 | Distance: 11.63 km\n   Average Pace: 4:44 /km | Avg HR: 155 bpm | Calories: 778 kcal\n   LabelId: 480000000000000123 | SportType: 100',
   );
   assert.equal(total, 1);
   assert.deepEqual(list[0], {
-    id: '482767335487209573',
+    id: '480000000000000123',
     sport: 100,
     date: '2026-12-28',
     name: 'Lieu Course',

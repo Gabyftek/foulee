@@ -55,8 +55,9 @@ export async function encrypt(sub, text) {
 }
 async function vapid(env, endpoint) {
   const k = await keys(env),
+    me = (await env.DB.prepare(`SELECT v FROM kv WHERE k='origine'`).first())?.v || 'https://foulee.example', // contact demandé par les services de notification
     e = o => b64u(te.encode(JSON.stringify(o))),
-    t = `${e({ typ: 'JWT', alg: 'ES256' })}.${e({ aud: new URL(endpoint).origin, exp: now() + 12 * 3600, sub: 'https://foulee.gabymon.workers.dev' })}`,
+    t = `${e({ typ: 'JWT', alg: 'ES256' })}.${e({ aud: new URL(endpoint).origin, exp: now() + 12 * 3600, sub: me })}`,
     key = await crypto.subtle.importKey('jwk', JSON.parse(await open(env, k.key)), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
   return `vapid t=${t}.${b64u(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, te.encode(t)))}, k=${k.pub}`;
 }

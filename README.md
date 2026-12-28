@@ -1,6 +1,6 @@
 # Foulée
 
-Application web d'entraînement de course à pied pour un petit groupe : plan selon l'objectif, séance du jour, analyse, progrès, envoi des séances vers une montre COROS.
+Application web d'entraînement de course à pied pour un petit groupe : plan selon l'objectif, séance du jour, évaluation, commentaires de Claude, progrès, envoi des séances vers une montre COROS.
 
 ## Mise en ligne
 
@@ -28,7 +28,7 @@ Dans l'application Cloudflare, ouvre **Settings**, puis **Variables and Secrets*
 | `SETUP_CODE` | Un code de ton choix. Il sert une seule fois, à créer ton compte. |
 | `TOKEN_KEY` | Au moins 32 caractères aléatoires, par exemple générés par un gestionnaire de mots de passe. |
 
-Conserve `TOKEN_KEY` en lieu sûr et ne la change pas : elle chiffre les accès COROS. Si elle change, chacun devra relier COROS à nouveau.
+Conserve `TOKEN_KEY` en lieu sûr et ne la change pas : elle protège les accès à COROS, à Claude et aux notifications. Si elle change, chacun devra tout relier à nouveau.
 
 ### 4. Premier compte
 
@@ -42,18 +42,27 @@ Choisis l'adresse définitive avant d'inviter du monde : si elle change, il faud
 
 ## Montres
 
-- **COROS** : connexion officielle, sans clé à demander. Les sorties se mettent à jour à l'ouverture de l'appli, une fois par heure au plus, ou sur demande. L'envoi vers la montre passe par le calendrier COROS, jusqu'à 90 jours à l'avance.
+- **COROS** : connexion officielle, sans clé à demander. Les sorties se mettent à jour à l'ouverture de l'appli, une fois par heure au plus, ou sur demande. Avec les notifications activées, elles arrivent aussi quand l'appli est fermée. L'envoi vers la montre passe par le calendrier COROS, jusqu'à 90 jours à l'avance.
 - **Garmin et autres** : import des fichiers `.fit` ou `.zip`. Chaque séance peut aussi être téléchargée en `.fit`, à copier dans le dossier `GARMIN/NewFiles` de la montre. La connexion automatique demande un accès au Garmin Connect Developer Program (offre Starter), que l'hébergeur doit demander lui-même.
 
-## Importer un plan
+## Ajouter un plan
 
-Dans **Plan**, choisis « Importer ». Foulée lit :
+Dans **Plan**, choisis « Ajouter un plan » :
 
-- un fichier Foulée `.json` (fait avec « Exporter ») ou l'ancienne appli HTML ;
-- un tableau `.csv` : date, titre, séance ;
-- du texte collé, une séance par ligne : `2027-01-05 | VMA | 3 km échauffement + 5 x 1200 m à 3:20 récup 90 s + 2 km retour au calme`, ou « Semaine 1 » puis « Mardi : … ».
+- **Un plan prêt** : semi-marathon en 12 semaines, adapté à ton temps visé et à ton volume, ou un point de départ pour 5 km, 10 km, semi, marathon ;
+- **Importer** : fichier `.json` (de Foulée ou écrit par une IA), `.csv`, texte, page `.html`, ou texte collé. Une séance par ligne : `2027-01-05 | VMA | 3 km échauffement + 5 x 1200 m à 3:20 récup 90 s + 2 km retour au calme`, ou « Semaine 1 » puis « Mardi : … ». Un aperçu montre tout avant l'import ;
+- **En construire un** à partir de ton objectif, de ton chrono et de ton volume.
 
-Un aperçu montre tout avant l'import, y compris les passages non compris. Pour un PDF ou une photo, copie la consigne proposée et donne-la à une IA avec ton plan.
+« Gérer le plan » permet de le renommer, plafonner le volume, recaler les allures, décaler les dates, le partager ou le supprimer. Un plan supprimé peut être rétabli pendant 30 jours.
+
+## Claude
+
+Claude peut lire les séances et écrire son avis dans Foulée. Deux façons :
+
+- **Connecteur** (recommandé) : dans Claude, ouvre les connecteurs, ajoute un connecteur personnalisé avec l'adresse `https://<ton-adresse>/mcp`, puis donne ton accord dans Foulée. Chacun relie son propre compte. Demande ensuite « commente mes séances », ou crée une tâche planifiée pour que ce soit fait chaque soir.
+- **Clé API** : dans **Réglages**, chacun peut enregistrer sa clé. Foulée écrit alors le commentaire dès qu'une sortie arrive. Payant à l'usage.
+
+Claude propose des changements de plan mais ne les applique pas : la personne accepte ou refuse dans l'appli.
 
 ## Évaluation d'une séance
 
@@ -65,12 +74,12 @@ Dépose les nouveaux fichiers dans le dépôt GitHub (« Add file », « Upload 
 
 ## Ce que fait l'hébergeur
 
-Tu stockes des données de santé d'autres personnes. L'appli recueille leur accord, permet l'export et la suppression, et n'enregistre pas les positions GPS. Tu restes responsable de ces données : n'invite que des personnes que tu connais, protège tes comptes GitHub et Cloudflare par une double authentification, et réponds aux demandes de suppression.
+Tu stockes des données de santé d'autres personnes. L'appli recueille leur accord, permet l'export et la suppression, et n'enregistre pas les positions GPS. Les données partent vers Anthropic seulement pour qui a relié Claude, et la météo est demandée à Open-Meteo par le navigateur de qui a choisi une ville. Tu restes responsable de ces données : n'invite que des personnes que tu connais, protège tes comptes GitHub et Cloudflare par une double authentification, et réponds aux demandes de suppression.
 
 ## Limites connues
 
 - COROS présente ce service comme destiné aux assistants IA et peut en changer le format. L'appli affiche alors une erreur de synchronisation au lieu d'enregistrer des données fausses.
-- COROS ne permet ni de déplacer ni de supprimer une séance déjà envoyée : il faut le faire dans l'app COROS.
+- COROS permet de remplacer une séance envoyée, pas de la supprimer : Foulée signale celles qui restent, à effacer dans l'app COROS.
 - Les séances multisport ne sont pas lues.
 - Un kilomètre automatique mélange parfois effort et récupération : lance la séance depuis la montre pour une analyse précise.
 - L'offre gratuite de Cloudflare limite le temps de calcul par demande. Si l'erreur 1102 apparaît, il faut l'offre payante.
@@ -79,9 +88,8 @@ Tu stockes des données de santé d'autres personnes. L'appli recueille leur acc
 
 ```
 npm install
-cp .dev.vars.example .dev.vars   # remplir les deux valeurs
-npm run dev
-npm test
+npm test            # calculs, lecture de plans, lecture de COROS
+npx wrangler dev    # local ; secrets de test dans .dev.vars, d'après .dev.vars.example
 ```
 
-`test/mock-coros.mjs` simule COROS avec des données inventées. Pour l'utiliser, lance-le et ajoute `COROS_TEST_URL=http://127.0.0.1:9911/mcp` dans `.dev.vars`. Ne définis jamais cette variable en ligne.
+Aucune étape de construction : `public/` est servi tel quel, `src/` est le serveur. `test/serveur/` vérifie le serveur complet (comptes, COROS simulé, connexion de Claude avec les clients officiels, notifications) : voir son en-tête. Ne définis jamais en ligne les variables dont le nom contient `TEST` : elles détournent les connexions vers les faux services.

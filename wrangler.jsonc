@@ -3,7 +3,7 @@
   "name": "foulee",
   "main": "src/index.js",
   "compatibility_date": "2026-11-01",
-  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/mcp", "/oauth/*", "/.well-known/*"], "not_found_handling": "single-page-application" },
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/mcp", "/oauth/*", "/.well-known/*", "/partager"], "not_found_handling": "single-page-application" },
   // La base est créée automatiquement au premier déploiement, avec stockage dans l'Union européenne.
   "d1_databases": [{ "binding": "DB", "database_name": "foulee", "jurisdiction": "eu" }],
   // Toutes les dix minutes : nouvelles sorties, notifications et commentaires pour qui les a activés.

@@ -466,32 +466,337 @@ function fromWeeks(j, c) {
     raceKm: race?.km,
   };
 }
+/* ---------- JSON quelconque : on y cherche des objets qui ont un jour et un contenu ---------- */
+const norm = k =>
+    k
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, ''),
+  KEYS = {
+    date: 'date datedelaseance startdate when quand jour day d',
+    week: 'semaine week weeknumber numerosemaine numsemaine semainenumero sem numero number num n',
+    start: 'startdate datedebut debut start lundi monday weekstart',
+    title: 'titre title nom name intitule label seance session workout type typeseance sessiontype activite activity',
+    text: 'details detail description desc contenu content structure etapes steps seance session workout exercices exercises blocs blocks intervalles intervals programme consignes instructions text texte notes note',
+    dist: 'distancekm distance km kms kilometres kilometers dist totalkm distancetotale volume',
+    dur: 'dureemin dureeminutes duree durationmin durationminutes duration minutes temps time',
+    pace: 'allure allurecible pace targetpace allures vitesse zone intensite intensity',
+    reps: 'repetitions reps repeat repeats nombre series count fois',
+    rec: 'recuperation recup recovery rest repos recoverytime',
+  };
+for (const k in KEYS) KEYS[k] = KEYS[k].split(' ');
+const pickKey = (o, kind, ok = () => true) => {
+  const E = Object.entries(o).map(([k, v]) => [norm(k), v, k]);
+  for (const n of KEYS[kind]) {
+    const e = E.find(x => x[0] === n && x[1] != null && x[1] !== '' && ok(x[1]));
+    if (e) return { v: e[1], k: e[0] };
+  }
+  return null;
+};
+const scalar = v => typeof v === 'string' || typeof v === 'number',
+  french = t =>
+    t
+      .replace(/warm[\s-]*up/gi, 'échauffement')
+      .replace(/cool[\s-]*down/gi, 'retour au calme')
+      .replace(/\b(easy|jog(ging)?|recovery run)\b/gi, 'facile')
+      .replace(/\b(recovery|rest)\b(?=\s*[:=]?\s*\d)/gi, 'récup')
+      .replace(/\bstrides?\b/gi, 'lignes droites')
+      .replace(/\blong run\b/gi, 'sortie longue')
+      .replace(/\b(threshold|tempo)\b/gi, 'seuil')
+      .replace(/half[\s-]marathon pace/gi, 'allure semi')
+      .replace(/marathon pace/gi, 'allure marathon')
+      .replace(/\s@\s*/g, ' à ')
+      .replace(/(\d)\s*(min|km|m|s)\s+at\s+/gi, '$1 $2 à '),
+  distText = x =>
+    typeof x.v === 'number' ? (x.v >= 100 && !/km/.test(x.k) ? `${x.v} m` : `${x.v} km`) : /[a-z]/i.test(x.v) ? x.v : `${x.v} km`,
+  durText = x => {
+    if (typeof x.v === 'number') return `${x.v} min`;
+    const c = x.v.match(/^(\d{1,2}):(\d\d)(?::(\d\d))?$/);
+    if (c) return c[3] ? `${+c[1] * 60 + +c[2]} min` : +c[1] < 4 ? `${+c[1] * 60 + +c[2]} min` : `${+c[1]} min ${c[2]}`;
+    return /[a-z']/i.test(x.v) ? x.v : `${x.v} min`;
+  };
+/* Une étape décrite par un objet devient une ligne de texte, lue ensuite comme les autres. */
+function stepLine(v, depth = 0) {
+  if (v == null || depth > 5) return '';
+  if (scalar(v)) return french(String(v));
+  if (Array.isArray(v))
+    return v
+      .map(x => stepLine(x, depth + 1))
+      .filter(Boolean)
+      .join('\n');
+  const n = pickKey(v, 'reps', x => +x > 0),
+    di = pickKey(v, 'dist', scalar),
+    du = pickKey(v, 'dur', scalar),
+    pa = pickKey(v, 'pace', scalar),
+    re = pickKey(v, 'rec', x => scalar(x) || typeof x === 'object'),
+    ti = pickKey(v, 'title', scalar),
+    tx = pickKey(v, 'text', x => typeof x === 'object' || typeof x === 'string'),
+    q = di ? distText(di) : du ? durText(du) : '',
+    p = pa ? ` à ${pa.v}` : '',
+    rt = re
+      ? ` récup ${typeof re.v === 'object' ? stepLine(re.v, depth + 1) : typeof re.v === 'number' ? re.v + (re.v <= 10 ? ' min' : ' s') : re.v}`
+      : '';
+  if (tx && typeof tx.v === 'object') {
+    const inner = stepLine(tx.v, depth + 1);
+    return n && +n.v > 1 ? `${n.v} x (${inner.replace(/\n/g, ' + ')})${rt}` : inner;
+  }
+  if (!q) {
+    if (tx || (ti && /\d/.test(ti.v))) return french(String((tx || ti).v));
+    // Clés libres : { echauffement: '3 km', corps: '3 x 3 km', retour_au_calme: '2 km' }
+    return Object.entries(v)
+      .map(([k, x]) => {
+        const l = stepLine(x, depth + 1);
+        return !l || !/\d/.test(l)
+          ? ''
+          : /[ée]chauff|warm/i.test(k)
+            ? `échauffement ${l}`
+            : /retour|calme|cool/i.test(k)
+              ? `retour au calme ${l}`
+              : /r[ée]cup|rest|recover/i.test(k)
+                ? `récup ${typeof x === 'number' ? x + (x <= 10 ? ' min' : ' s') : l}`
+                : l;
+      })
+      .filter(Boolean)
+      .join('\n');
+  }
+  return french(`${n && +n.v > 1 ? `${n.v} x ` : ''}${q}${ti && !/\d/.test(ti.v) ? ' ' + ti.v : ''}${p}${rt}`);
+}
+function fromAny(root, c) {
+  const res = [],
+    bad = [],
+    notes = [];
+  let rest = 0;
+  const dayOf = (v, cx) => {
+    if (typeof v === 'number') return cx.week && v >= 1 && v <= 7 ? addDays(cx.start, (cx.week - 1) * 7 + v - 1) : null;
+    if (typeof v !== 'string') return null;
+    const t = v.trim(),
+      w = t.match(D_WORD),
+      at = dateAt(t.slice(w ? w[0].length : 0).replace(/^[\s,]+/, ''), c.today);
+    if (at?.d) return at.d;
+    const i = w ? DAYS.findIndex(x => x.startsWith(w[1].toLowerCase().slice(0, 3))) : EN.findIndex(x => t.toLowerCase().startsWith(x));
+    if (i >= 0) return addDays(cx.start, ((cx.week || 1) - 1) * 7 + i);
+    const j = t.match(/^(?:jour|day|j)\s*(\d)$/i);
+    return j && cx.week ? addDays(cx.start, (cx.week - 1) * 7 + +j[1] - 1) : null;
+  };
+  const add = (date, title, body, o) => {
+    title = french(String(title || '').trim());
+    body = body.trim();
+    if (/^\W*(repos|rest|off|cong[ée])\b/i.test(title || body) && !/\d\s*(km|min)/i.test(body)) {
+      rest++;
+      return;
+    }
+    const di = o && pickKey(o, 'dist', scalar),
+      du = o && pickKey(o, 'dur', scalar),
+      pa = o && pickKey(o, 'pace', scalar),
+      whole = di ? distText(di) : du ? durText(du) : '',
+      easy = whole && `${whole} facile${pa ? ` à ${pa.v}` : ''}`;
+    let r = body && /\d/.test(body) ? build(date, title, body, c) : {};
+    if (!r.w && easy) r = build(date, title || body, easy, c);
+    if (!r.w && /\d/.test(title)) r = build(date, title, title, c);
+    if (r.w) {
+      if (body && !/\d/.test(body)) r.w.why = body.slice(0, 400);
+      res.push(r.w);
+    }
+    if (r.w ? r.bad.length : true) bad.push({ date, text: (r.bad || []).join(' ; ') || body || title || 'séance vide' });
+    (r.notes || []).forEach(x => notes.push({ date, text: x }));
+  };
+  const walk = (v, cx, depth, key) => {
+    if (v == null || typeof v !== 'object' || depth > 9) return;
+    if (Array.isArray(v)) {
+      const weeks = /^(semaines|weeks)$/.test(key || '');
+      v.forEach((x, i) => {
+        if (weeks || Array.isArray(x)) walk(x, { ...cx, week: weeks ? i + 1 : cx.week }, depth + 1, weeks ? 'semaine' : key);
+        else if (typeof x === 'string' && cx.date) add(cx.date, '', x);
+        else walk(x, cx, depth + 1, key);
+      });
+      return;
+    }
+    const n = { ...cx },
+      wk = pickKey(v, 'week', x => scalar(x) && /^\D*\d{1,2}\b/.test(String(x)) && !/\d{4}/.test(String(x))),
+      st = pickKey(v, 'start', x => typeof x === 'string' && !!dateAt(x.trim(), c.today)?.d);
+    if (wk && (/^(sem|week|num)/.test(wk.k) || /semaine|week/.test(key || ''))) n.week = +String(wk.v).match(/\d+/)[0];
+    if (st && !(pickKey(v, 'text') || pickKey(v, 'dist', scalar))) {
+      n.start = monday(dateAt(String(st.v).trim(), c.today).d);
+      if (n.week) n.start = addDays(n.start, -(n.week - 1) * 7);
+    }
+    const dk = pickKey(v, 'date', x => !!dayOf(x, n));
+    if (dk) n.date = dayOf(dk.v, n);
+    const ti = pickKey(v, 'title', scalar),
+      tx =
+        pickKey(v, 'text', x => typeof x === 'string' || Array.isArray(x)) ||
+        pickKey(v, 'text', x => /\d/.test(stepLine(x)) && !pickKey(x, 'title', scalar) && !pickKey(x, 'date')),
+      own =
+        n.date &&
+        (tx ||
+          pickKey(v, 'dist', scalar) ||
+          pickKey(v, 'dur', scalar) ||
+          (dk && ti && !Object.values(v).some(x => x && typeof x === 'object')));
+    // Une liste de séances dans une journée se lit séance par séance ; une liste d'étapes se lit d'un bloc.
+    const many =
+      tx && Array.isArray(tx.v) && tx.v.some(x => x && typeof x === 'object' && pickKey(x, 'title', scalar) && pickKey(x, 'text'));
+    if (own && !many) {
+      const same = ti && tx && ti.v === tx.v;
+      return add(n.date, same && String(ti.v).length > 60 ? '' : ti?.v, tx ? stepLine(tx.v) : '', v);
+    }
+    for (const [k, x] of Object.entries(v)) {
+      const i = DAYS.indexOf(norm(k)),
+        e = EN.indexOf(norm(k)),
+        d = i >= 0 || e >= 0 ? addDays(n.start, ((n.week || 1) - 1) * 7 + Math.max(i, e)) : /^\d{4}-\d\d-\d\d$/.test(k) ? k : null;
+      if (d && scalar(x)) add(d, '', String(x));
+      else if (d) walk(x, { ...n, date: d }, depth + 1, k);
+      else {
+        const w = norm(k).match(/^(?:semaine|week|s|w)(\d{1,2})$/);
+        walk(x, w ? { ...n, week: +w[1] } : n, depth + 1, norm(k));
+      }
+    }
+  };
+  walk(root, { start: c.start }, 0, '');
+  const top = Array.isArray(root) ? {} : { ...root, ...(root.plan && !Array.isArray(root.plan) ? root.plan : {}) },
+    nm = top.name || top.nom || top.titre || top.title || top.nom_du_plan || top.plan_name,
+    rd = top.raceDate || top.race_date || top.date_course || top.dateCourse || top.date_objectif;
+  return {
+    workouts: res,
+    bad,
+    notes,
+    rest,
+    name: typeof nm === 'string' ? nm.slice(0, 60) : null,
+    raceDate: typeof rd === 'string' ? dateAt(rd, c.today)?.d || null : null,
+  };
+}
+const EN = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+/* Deux séances le même jour n'en font qu'une : Foulée compare la journée entière au prévu. */
+function oneADay(r) {
+  const by = {};
+  for (const w of r.workouts) {
+    const o = by[w.date];
+    if (!o) by[w.date] = w;
+    else {
+      const top = ['C', 'Q', 'L', 'E'].find(k => k === o.kind || k === w.kind);
+      by[w.date] = {
+        ...o,
+        kind: top,
+        title: `${o.title} + ${w.title}`.slice(0, 120),
+        steps: [...o.steps, ...w.steps].slice(0, 20),
+        km: +(o.km + w.km).toFixed(1),
+        sec: o.sec + w.sec,
+      };
+      (r.twice ||= new Set()).add(w.date);
+    }
+  }
+  r.workouts = Object.values(by);
+  r.twice = r.twice?.size || 0;
+  return r;
+}
+function readJson(t) {
+  try {
+    return JSON.parse(t);
+  } catch (e) {
+    // Défauts courants des fichiers écrits par une IA : virgule en trop, commentaires, guillemets courbes.
+    const fix = t
+      .replace(/^\s*\/\/.*$/gm, '')
+      .replace(/[“”]/g, '"')
+      .replace(/,(\s*[}\]])/g, '$1');
+    try {
+      return JSON.parse(fix);
+    } catch {
+      const at = +/position (\d+)/.exec(e.message)?.[1];
+      throw new Error(
+        `Ce fichier JSON est incomplet ou abîmé${
+          at
+            ? `, vers : « ${t
+                .slice(Math.max(0, at - 25), at + 15)
+                .replace(/\s+/g, ' ')
+                .trim()} »`
+            : ''
+        }. Demande à l’IA qui l’a écrit de le refaire en entier.`,
+      );
+    }
+  }
+}
+const strip = t =>
+  t
+    .replace(/<(script|style|head)[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<\/(tr|p|li|h\d|div)>|<br\s*\/?>/gi, '\n')
+    .replace(/<\/t[dh]>/gi, ' | ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;|&#160;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n))
+    .replace(/[ \t]+/g, ' ')
+    .replace(/(\s*\|\s*)+\n/g, '\n');
+const STEP = s => s && (Array.isArray(s.sets) || (['warm', 'work', 'rec', 'cool', 'easy'].includes(s.t) && (s.m > 0 || s.s > 0)));
 /* c : { today, start (lundi de la semaine 1), ePace, paces, semi, race, raceDate } */
 export function parsePlan(raw, c) {
-  let t = raw.replace(/^\ufeff/, '').trim(),
-    j = null;
-  if (!t) throw new Error('Colle un plan ou choisis un fichier.');
+  let t = raw
+      .replace(/^\ufeff/, '')
+      .replace(/\u0000/g, '')
+      .trim(),
+    j = null,
+    r;
+  if (!t) throw new Error('Ce fichier est vide. Colle un plan ou choisis un autre fichier.');
+  if (t.startsWith('%PDF'))
+    throw new Error("C'est un PDF : Foulée ne sait pas le lire. Copie la consigne plus bas et donne-la à une IA avec ton PDF.");
+  if (t.startsWith('PK'))
+    throw new Error("C'est un fichier Word, Excel ou une archive. Copie son contenu et colle-le ici, ou exporte-le en CSV.");
   if (/<!doctype|<html/i.test(t.slice(0, 500))) {
-    const m = t.match(/<script[^>]*id="app-data"[^>]*>([\s\S]*?)<\/script>/);
-    if (!m) throw new Error('Cette page web ne contient pas de plan lisible. Copie plutôt le texte du plan.');
-    t = m[1];
+    // Le repère peut aussi être cité dans un commentaire de la page : on garde l'endroit où il y a vraiment des données.
+    const m = [...t.matchAll(/<script[^>]*id="app-data"[^>]*>/g)]
+      .map(x =>
+        t
+          .slice(x.index + x[0].length)
+          .split('</script>')[0]
+          .trim(),
+      )
+      .find(x => /^[{[]/.test(x));
+    t = m || strip(t).trim();
   }
   const f = t.match(/```(?:json)?\s*([\s\S]*?)```/);
   if (f && /^\s*[{[]/.test(f[1])) t = f[1].trim();
-  if (/^[{[]/.test(t)) {
+  else if (!/^[{[]/.test(t) && /[{[]\s*["{[]/.test(t) && /[}\]]\s*[^\w]*$/.test(t)) {
+    // Un JSON précédé d'une phrase d'introduction.
+    const x = t.slice(t.search(/[{[]\s*["{[]/), Math.max(t.lastIndexOf('}'), t.lastIndexOf(']')) + 1);
     try {
-      j = JSON.parse(t);
-    } catch {
-      throw new Error('Ce fichier JSON est incomplet ou abîmé.');
-    }
+      JSON.parse(x);
+      t = x;
+    } catch {}
   }
-  let r;
-  const W = j && (Array.isArray(j) ? j : j.workouts || j.seances),
-    wk = j && (j.weeks || j.plan?.weeks);
-  if (wk) r = fromWeeks({ ...j, weeks: wk }, c);
-  else if (W) {
+  if (/^[{[]/.test(t)) j = readJson(t);
+  // Les deux formats de Foulée sont reconnus où qu'ils soient dans le fichier.
+  const own = W =>
+      Array.isArray(W) &&
+      W.length &&
+      W.every(w => /^\d{4}-\d\d-\d\d$/.test(w?.date || '') && Array.isArray(w.steps) && w.steps.length && w.steps.every(STEP)),
+    old = W => Array.isArray(W) && W.some(w => w?.m && Array.isArray(w.days) && w.days.some(d => d?.k)),
+    dig = (x, d = 0) => {
+      if (!x || typeof x !== 'object' || d > 4) return null;
+      if (own(x)) return { W: x, o: {} };
+      if (old(x)) return { wk: x, o: {} };
+      if (own(x.workouts)) return { W: x.workouts, o: x };
+      if (old(x.weeks)) return { wk: x.weeks, o: x };
+      for (const v of Object.values(x)) {
+        const f = v && typeof v === 'object' && dig(v, d + 1);
+        if (f) return f;
+      }
+      return null;
+    },
+    hit = j && dig(j);
+  if (hit?.W) {
+    const W = hit.W,
+      j = hit.o;
     r = {
-      workouts: [],
+      workouts: W.map(w => {
+        const T = totals(w.steps, c.ePace || 330);
+        return {
+          date: w.date,
+          kind: ['E', 'Q', 'L', 'C'].includes(w.kind) ? w.kind : 'E',
+          title: w.title || 'Séance',
+          why: w.why || '',
+          steps: w.steps,
+          km: w.km || +T.km.toFixed(1),
+          sec: w.sec || Math.round(T.sec),
+        };
+      }),
       bad: [],
       notes: [],
       rest: 0,
@@ -503,32 +808,16 @@ export function parsePlan(raw, c) {
       paces: j.paces,
       refText: j.refText,
     };
-    for (const w of W) {
-      const d = w.date;
-      if (!/^\d{4}-\d\d-\d\d$/.test(d || '')) {
-        r.bad.push({ date: null, text: w.title || w.titre || 'séance sans date' });
-        continue;
-      }
-      if (Array.isArray(w.steps) && w.steps.length) {
-        const T = totals(w.steps, c.ePace || 330);
-        r.workouts.push({
-          date: d,
-          kind: w.kind || 'E',
-          title: w.title || 'Séance',
-          why: w.why || '',
-          steps: w.steps,
-          km: w.km || +T.km.toFixed(1),
-          sec: w.sec || Math.round(T.sec),
-        });
-      } else {
-        const x = build(d, w.title || w.titre, w.seance || w.detail || w.details || '', c);
-        if (x.w) r.workouts.push(x.w);
-        x.bad.forEach(y => r.bad.push({ date: d, text: y }));
-      }
-    }
-  } else if (j) throw new Error('Ce fichier JSON ne ressemble pas à un plan.');
-  else r = fromText(t, { ...c, comma: /^date\s*,/i.test(t) });
+  } else if (hit?.wk) r = fromWeeks({ ...hit.o, weeks: hit.wk }, c);
+  else if (j) {
+    r = fromAny(j, c);
+    if (!r.workouts.length)
+      throw new Error(
+        `Ce fichier JSON se lit bien, mais je n'y trouve aucune séance avec un jour et un contenu.${r.bad[0] ? ` Premier passage non compris : « ${r.bad[0].text.slice(0, 90)} ».` : ''} Copie la consigne plus bas et donne-la à l’IA qui a écrit ce plan.`,
+      );
+  } else r = fromText(t, { ...c, comma: /^date\s*,/i.test(t) });
   if (!r.workouts.length) throw new Error("Je n'ai trouvé aucune séance datée. Vérifie que chaque ligne commence par une date ou un jour.");
+  r = oneADay(r);
   r.workouts.sort((a, b) => (a.date < b.date ? -1 : 1));
   r.raceDate ||= r.workouts.find(w => w.kind === 'C')?.date || null;
   return r;

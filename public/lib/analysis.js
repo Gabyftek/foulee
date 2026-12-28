@@ -1,5 +1,5 @@
 // Rapprochement prévu / réalisé, notes, conseil du jour et tendances. Module pur.
-import { addDays, diffDays, monday, totals, flat, stepText, hrEasy, fPace, fKm } from './plan.js';
+import { addDays, diffDays, monday, totals, flat, stepText, hrEasy, fPace, fKm, fNum } from './plan.js';
 const sum = (a, f) => a.reduce((t, x) => t + (f(x) || 0), 0);
 const paced = w => w.steps.some(s => (s.t === 'work' && s.p) || s.sets?.some(x => x.t === 'work' && x.p));
 const wavg = (a, f, w) => {
@@ -7,7 +7,7 @@ const wavg = (a, f, w) => {
     t = sum(b, w);
   return t ? sum(b, x => f(x) * w(x)) / t : 0;
 };
-const nf = (x, d = 0) => x.toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d });
+const nf = (x, d = 0) => fNum(x, d, true);
 const clamp = x => Math.max(0, Math.min(100, x));
 
 /* Regroupe les sorties d'une journée. lap = [m, s, fc, fcMax, allureAjustée] */
@@ -46,11 +46,13 @@ function gapOf(laps) {
   return eq ? sum(L, l => l[1]) / eq : 0;
 }
 
-/* Associe chaque séance à une journée courue : même date, sinon la veille ou le lendemain si ce jour est libre. */
+/* Associe chaque séance à une journée courue : même date, sinon le lendemain ou la veille si ce jour est libre.
+   La veille ne compte qu'une fois la journée prévue passée, et jamais avant le début du plan. */
 export function match(workouts, runs, today) {
   const byDay = {};
   runs.forEach(r => (byDay[r.date] ||= []).push(r));
-  const planned = new Set(workouts.map(w => w.date)),
+  const first = workouts.reduce((a, w) => (a && a < w.date ? a : w.date), ''),
+    planned = new Set(workouts.map(w => w.date)),
     used = new Set(),
     res = {};
   const past = workouts.filter(w => w.date <= today && !w.skipped).sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -63,6 +65,7 @@ export function match(workouts, runs, today) {
     if (res[w.id]) continue;
     for (const o of [1, -1]) {
       const d = addDays(w.date, o);
+      if (o < 0 && (w.date >= today || d < first)) continue;
       if (d <= today && byDay[d] && !used.has(d) && !planned.has(d)) {
         used.add(d);
         res[w.id] = { date: d, moved: o, act: dayTotal(byDay[d]) };
@@ -308,24 +311,39 @@ export function analyse(w, a, ctx) {
 }
 
 /* Sorties du même genre dans les quatre derniers mois : distance proche et effort comparable, ramenées à la même FC. */
-export function similar(runs, date, lthr, rest = 50) {
-  const by = {};
-  runs.forEach(r => {
-    if (r.date <= date && diffDays(r.date, date) <= 120) (by[r.date] ||= []).push(r);
-  });
-  if (!by[date]) return null;
-  const me = dayTotal(by[date]),
-    q = a => {
-      const L = a.laps.filter(l => l[2] > 0).map(l => l[2]);
-      return L.length > 3 && lthr ? L.filter(x => x >= lthr * 0.95).length / L.length : 0;
+const DAYS = new WeakMap(); // totaux par jour, gardés tant que la liste des sorties ne change pas
+function dayTotals(runs) {
+  let m = DAYS.get(runs);
+  if (!m) {
+    const by = {},
+      seen = {};
+    runs.forEach(r => (by[r.date] ||= []).push(r));
+    m = {
+      days: Object.keys(by),
+      get: d =>
+        (seen[d] ||= (() => {
+          const a = dayTotal(by[d]),
+            L = a.laps.filter(l => l[2] > 0).map(l => l[2]);
+          return { date: d, a, L };
+        })()),
+      has: d => !!by[d],
     };
+    DAYS.set(runs, m);
+  }
+  return m;
+}
+export function similar(runs, date, lthr, rest = 50) {
+  const T = dayTotals(runs);
+  if (!T.has(date)) return null;
+  const { a: me, L: mine } = T.get(date),
+    q = L => (L.length > 3 && lthr ? L.filter(x => x >= lthr * 0.95).length / L.length : 0);
   if (!me.hr || me.km < 4) return null;
-  const mq = q(me),
-    L = Object.keys(by)
-      .filter(d => d !== date)
-      .map(d => ({ date: d, a: dayTotal(by[d]) }))
-      .filter(x => x.a.hr && Math.abs(x.a.km / me.km - 1) <= 0.3 && Math.abs(x.a.hr - me.hr) <= 12 && Math.abs(q(x.a) - mq) < 0.2)
-      .map(x => ({ ...x, eq: (x.a.gap * (x.a.hr - rest)) / (me.hr - rest) }))
+  const mq = q(mine),
+    L = T.days
+      .filter(d => d < date && diffDays(d, date) <= 120)
+      .map(T.get)
+      .filter(x => x.a.hr && Math.abs(x.a.km / me.km - 1) <= 0.3 && Math.abs(x.a.hr - me.hr) <= 12 && Math.abs(q(x.L) - mq) < 0.2)
+      .map(x => ({ date: x.date, a: x.a, eq: (x.a.gap * (x.a.hr - rest)) / (me.hr - rest) }))
       .sort((a, b) => (a.date < b.date ? 1 : -1));
   if (L.length < 3) return null;
   const s = L.map(x => x.eq).sort((a, b) => a - b),

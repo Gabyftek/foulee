@@ -1,8 +1,10 @@
 // Graphiques SVG dessinés à la largeur réelle, avec lecture au survol, au doigt ou au clavier.
 import { h } from './ui.js';
+import { fNum } from './plan.js';
 let uid = 0;
 export function fluid(H, draw) {
   const box = h('div.plot');
+  box.style.height = H + 'px'; // place réservée : la page ne saute pas quand le graphique arrive
   let w = 0;
   new ResizeObserver(() => {
     const W = Math.round(box.clientWidth);
@@ -145,17 +147,20 @@ export function lines(o) {
           ? h('text', { x: X(i), y: H - 7, 'text-anchor': i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle' }, t)
           : null,
       ),
-      o.series.map(s =>
-        runs(s.v).map(g => {
-          const d = 'M' + g.map(i => `${X(i)} ${Y(s.v[i])}`).join('L');
-          return [
-            s.fill && g.length > 1
-              ? h('path', { d: d + `L${X(g.at(-1))} ${H - B}L${X(g[0])} ${H - B}Z`, fill: `url(#${id + s.color})` })
-              : null,
-            h('path.ln', { d, cls: 'l-' + s.color + (s.dash ? ' dash' : '') }),
-            s.dots || g.length === 1 ? g.map(i => h('circle.dot', { cx: X(i), cy: Y(s.v[i]), r: 3.5, cls: 'f-' + s.color })) : null,
-          ];
-        }),
+      h(
+        'g.draw',
+        o.series.map(s =>
+          runs(s.v).map(g => {
+            const d = 'M' + g.map(i => `${X(i)} ${Y(s.v[i])}`).join('L');
+            return [
+              s.fill && g.length > 1
+                ? h('path', { d: d + `L${X(g.at(-1))} ${H - B}L${X(g[0])} ${H - B}Z`, fill: `url(#${id + s.color})` })
+                : null,
+              h('path.ln', { d, cls: 'l-' + s.color + (s.dash ? ' dash' : '') }),
+              s.dots || g.length === 1 ? g.map(i => h('circle.dot', { cx: X(i), cy: Y(s.v[i]), r: 3.5, cls: 'f-' + s.color })) : null,
+            ];
+          }),
+        ),
       ),
       cross,
       pts,
@@ -255,10 +260,7 @@ export function lapsChart(laps, effort, target, fPace, hrBand) {
       sel.setAttribute('x', o.x);
       sel.setAttribute('width', Math.max(2, o.w));
       tip.replaceChildren(
-        h(
-          'b',
-          `Tour ${cur + 1}, ${l[0] >= 1000 ? (l[0] / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' km' : l[0] + ' m'}`,
-        ),
+        h('b', `Tour ${cur + 1}, ${l[0] >= 1000 ? fNum(l[0] / 1000, 2) + ' km' : l[0] + ' m'}`),
         h('span', `${fPace((l[1] / l[0]) * 1000)} /km réels`),
         h('span', `${fPace(p(l))} en équivalent plat`),
         ...(l[2] ? [h('span', `${l[2]} bpm${l[5] ? `, D+ ${l[5]} m` : ''}`)] : []),
@@ -305,35 +307,41 @@ export function lapsChart(laps, effort, target, fPace, hrBand) {
             h('text', { x: L - 8, y: Y(t) + 4, 'text-anchor': 'end' }, fPace(t)),
           ),
         ),
-      laps.map((l, i) => {
-        const y = Math.min(Y(p(l)), top + h1 - 3);
-        return h('rect', {
-          x: pos[i].x + 1,
-          y,
-          width: Math.max(1, pos[i].w - 2),
-          height: top + h1 - y,
-          rx: Math.min(3, pos[i].w / 4),
-          cls: effort.has(i) ? 'f-cy' : 'f-dim',
-        });
-      }),
+      h(
+        'g.bars',
+        laps.map((l, i) => {
+          const y = Math.min(Y(p(l)), top + h1 - 3);
+          return h('rect', {
+            x: pos[i].x + 1,
+            y,
+            width: Math.max(1, pos[i].w - 2),
+            height: top + h1 - y,
+            rx: Math.min(3, pos[i].w / 4),
+            cls: effort.has(i) ? 'f-cy' : 'f-dim',
+          });
+        }),
+      ),
       target ? h('rect.tg', { x: L, width: W - L - R, y: Y(target[0]), height: Math.max(3, Y(target[1]) - Y(target[0])) }) : null,
       hs.length
         ? [
             hrBand ? h('rect.hb2', { x: L, width: W - L - R, y: Z(hrBand[1]), height: Math.max(2, Z(hrBand[0]) - Z(hrBand[1])) }) : null,
             [Math.min(...hs), Math.max(...hs)].map(v => h('text', { x: L - 8, y: Z(v) + 4, 'text-anchor': 'end' }, v)),
-            h('path.ln', {
-              cls: 'l-or',
-              d:
-                'M' +
-                laps
-                  .map((l, i) => (l[2] ? `${pos[i].x + pos[i].w / 2} ${Z(l[2])}` : null))
-                  .filter(Boolean)
-                  .join('L'),
-            }),
+            h(
+              'g.draw',
+              h('path.ln', {
+                cls: 'l-or',
+                d:
+                  'M' +
+                  laps
+                    .map((l, i) => (l[2] ? `${pos[i].x + pos[i].w / 2} ${Z(l[2])}` : null))
+                    .filter(Boolean)
+                    .join('L'),
+              }),
+            ),
           ]
         : null,
       h('text', { x: L, y: H - 6 }, '0 km'),
-      h('text', { x: W - R, y: H - 6, 'text-anchor': 'end' }, (tot / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' km'),
+      h('text', { x: W - R, y: H - 6, 'text-anchor': 'end' }, fNum(tot / 1000, 1) + ' km'),
     );
     const box = h('div.pl', tip, svg);
     return box;

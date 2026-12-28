@@ -1,6 +1,6 @@
 // Foulée comme serveur d'autorisation pour Claude (OAuth 2.1, PKCE). Seules les adresses de retour de Claude sont acceptées :
 // un code d'accès ne peut donc partir nulle part ailleurs.
-import { Fail, rand, sha, same, mac, now, json, DAY } from './util.js';
+import { Fail, rand, sha, same, mac, now, json, limit, DAY } from './util.js';
 const BACK = ['https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback'],
   HOSTS = ['claude.ai', 'claude.com', 'www.claude.ai', 'www.claude.com'];
 const ACCESS = 8 * 3600,
@@ -183,14 +183,21 @@ export async function bearer(env, req) {
 }
 export async function route(env, req, url) {
   const p = url.pathname,
-    post = req.method === 'POST';
+    post = req.method === 'POST',
+    ip = req.headers.get('CF-Connecting-IP') || 'local';
   if (/^\/\.well-known\/oauth-protected-resource(\/mcp)?$/.test(p))
     return json(resourceMeta(url.origin), 200, { 'Cache-Control': 'max-age=300' });
   if (/^\/\.well-known\/(oauth-authorization-server|openid-configuration)(\/mcp)?$/.test(p))
     return json(serverMeta(url.origin), 200, { 'Cache-Control': 'max-age=300' });
-  if (p === '/oauth/authorize' && req.method === 'GET') return authorize(env, url);
+  if (p === '/oauth/authorize' && req.method === 'GET') {
+    await limit(env, 'authorize:' + ip, 30, 900);
+    return authorize(env, url);
+  }
   if (p === '/oauth/register' && post) return register(env, req);
-  if (p === '/oauth/token' && post) return token(env, req);
+  if (p === '/oauth/token' && post) {
+    await limit(env, 'token:' + ip, 200, 900);
+    return token(env, req);
+  }
   if (p === '/oauth/revoke' && post) return revoke(env, req);
   return json({ error: 'not_found' }, 404);
 }

@@ -2,7 +2,7 @@
 import * as P from './plan.js';
 import * as A from './analysis.js';
 const { fPace, fKm, fDur, addDays, diffDays, monday } = P;
-const nf = (x, d = 0) => x.toLocaleString('fr-FR', { maximumFractionDigits: d }),
+const nf = (x, d = 0) => P.fNum(x, d),
   sum = (a, f) => a.reduce((t, x) => t + (f(x) || 0), 0),
   quote = s => `« ${String(s).replace(/[«»]/g, '"').replace(/\s+/g, ' ').trim()} »`;
 export const fClock = s => {
@@ -12,8 +12,7 @@ export const fClock = s => {
     r = String(s % 60).padStart(2, '0');
   return H ? `${H}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`;
 };
-const long = (d, o = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) =>
-  new Date(d + 'T12:00:00Z').toLocaleDateString('fr-FR', { ...o, timeZone: 'UTC' });
+const long = (d, o = { weekday: 1, day: 1, month: 'long', year: 1 }) => P.fDay(d, o);
 export const RACES = {
   '5k': ['p5', '5 km', 5000],
   '10k': ['p10', '10 km', 10000],
@@ -22,10 +21,10 @@ export const RACES = {
 };
 const REFM = { '5 km': 5000, '10 km': 10000, '15 km': 15000, 'Half marathon': 21097.5, Marathon: 42195 };
 export const KIND = { E: 'Endurance', Q: 'Qualité', L: 'Sortie longue', C: 'Course' };
-/* Meilleur chrono de moins de quatorze mois, celui qui donne le meilleur niveau. */
+/* Meilleur chrono de moins de dix-huit mois, celui qui donne le meilleur niveau. */
 export const bestRef = (prof, today) =>
   (prof.coros?.prs || [])
-    .filter(p => diffDays(p.date, today) < 420 && REFM[p.name])
+    .filter(p => diffDays(p.date, today) < 548 && REFM[p.name])
     .map(p => ({ ...p, m: REFM[p.name] }))
     .sort((a, b) => P.vdot(b.m, b.sec) - P.vdot(a.m, a.sec))[0] || null;
 
@@ -216,7 +215,7 @@ export function planText(S, X, from, to) {
   return W.length
     ? W.map(
         w =>
-          `- ${long(w.date, { weekday: 'long' })} ${w.date} : ${quote(w.title)} (${KIND[w.kind].toLowerCase()}, ${fKm(w.km)})${w.skipped ? ' [mise au repos]' : X.M[w.id] ? ' [courue]' : ''} : ${P.stepLines(w.steps).join(' ; ')}`,
+          `- ${long(w.date, { weekday: 1 })} ${w.date} : ${quote(w.title)} (${KIND[w.kind].toLowerCase()}, ${fKm(w.km)})${w.skipped ? ' [mise au repos]' : X.M[w.id] ? ' [courue]' : ''} : ${P.stepLines(w.steps).join(' ; ')}`,
       ).join('\n')
     : 'Aucune séance prévue sur cette période.';
 }

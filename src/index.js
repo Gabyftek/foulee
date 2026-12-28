@@ -269,6 +269,7 @@ const priv = {
           since: x.since,
           use: (x.use || []).filter(k => ['E', 'Q', 'L', 'C'].includes(k)),
           off: !!x.off,
+          until: x.off && isDate(x.until) ? x.until : null,
         })),
     );
     const k = Object.keys(set);
@@ -505,11 +506,12 @@ const priv = {
   },
   /* ---------- Notifications ---------- */
   'GET /api/push/key': async ({ env }) => ({ key: (await push.keys(env)).pub }),
-  'POST /api/push/on': async ({ env, u, b }) => {
+  'POST /api/push/on': async ({ env, u, b, url }) => {
     const s = push.checkSub(env, b.sub),
       i = await sha(s.endpoint);
     if ((await one(env, 'SELECT COUNT(*) n FROM pushsubs WHERE user_id=? AND id<>?', u.id, i)).n >= 6)
       await exec(env, 'DELETE FROM pushsubs WHERE id=(SELECT id FROM pushsubs WHERE user_id=? ORDER BY created LIMIT 1)', u.id);
+    await exec(env, `INSERT OR REPLACE INTO kv VALUES('origine',?)`, url.origin);
     await exec(env, 'INSERT OR REPLACE INTO pushsubs VALUES(?,?,?,?)', i, u.id, JSON.stringify(s), now());
     await exec(
       env,
@@ -609,6 +611,8 @@ export default {
     const url = new URL(req.url),
       p = url.pathname,
       special = p === '/mcp' || p.startsWith('/oauth/') || p.startsWith('/.well-known/oauth-') || p === '/.well-known/openid-configuration';
+    // Fichier partagé vers Foulée alors que l'appli n'est pas encore installée en arrière-plan.
+    if (p === '/partager') return Response.redirect(url.origin + '/#partage=0', 303);
     if (!special && !p.startsWith('/api/')) return env.ASSETS.fetch(req);
     try {
       await schema(env.DB);

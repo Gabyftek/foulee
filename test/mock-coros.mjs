@@ -106,7 +106,7 @@ const T = {
   queryPersonalRecords: () =>
     `Running personal records\n1 km: 3:20 (2026-03-19, activity 1)\n5 km: 19:40 (${day(120)}, activity 2)\n10 km: 40:55 (${day(90)}, activity 3)\nHalf marathon: 1:31:10 (${day(200)}, activity 4)\nLongest run: 42 km (2025-11-30, activity 5)`,
   queryActivityDetail: a =>
-    `Activity detail ${a.labelId} (Outdoor Run)\nDevices: COROS PACE 3 6BCE0B, type 33\nAccessories: ${+a.labelId.slice(-1) % 2 ? 'COROS HEART RATE 44F9A5, type 120' : 'not recorded'}\nGear: not available\nWeather: 8.2 °C, feels 8.5 °C, humidity 95.0 %, wind 6.6 km/h, from NW\nRecovery heart rate: stopped 2026-12-28 10:23:29 +01:00, 164 → 121 bpm; 1 min 134 bpm, 2 min 121 bpm (120 samples)\n  Seconds 1–120 (bpm): 164 164`,
+    `Activity detail ${a.labelId} (Outdoor Run)\nDevices: COROS PACE 3 ABC123, type 33\nAccessories: ${+a.labelId.slice(-1) % 2 ? 'COROS HEART RATE DEF456, type 120' : 'not recorded'}\nGear: not available\nWeather: 8.2 °C, feels 8.5 °C, humidity 95.0 %, wind 6.6 km/h, from NW\nRecovery heart rate: stopped 2026-12-28 10:23:29 +01:00, 164 → 121 bpm; 1 min 134 bpm, 2 min 121 bpm (120 samples)\n  Seconds 1–120 (bpm): 164 164`,
   queryActivitySummary: () =>
     '🏃 Outdoor Run Activity Details\n====\n\nWorkout Time: 55:04\nDistance: 11.63 km\nAdjusted Pace: 4:39 /km\nBest Kilometer: 4:16 /km\nAverage Heart Rate: 155 bpm\nAverage Cadence: 169 spm\nAverage Stride Length: 1.25 m\nAverage Power: 264 W\nElevation Gain / Loss: 117 m / 116 m\nTraining Load: 103\nAerobic TE: 2.7\nAnaerobic TE: 0.3',
   queryTrainingSchedule: a => {

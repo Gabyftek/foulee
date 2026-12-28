@@ -1,0 +1,563 @@
+// Une journée : séance prévue, sortie réalisée, évaluation, commentaire de Claude, ressenti.
+import * as P from '../lib/plan.js';
+import * as A from '../lib/analysis.js';
+
+import { S, ctx, M, api, wOn, setPref } from '../lib/state.js';
+import { h, today, short, fDate, fTime, cap, nf, act, icon, toast, save, seg, opt } from '../lib/ui.js';
+import { lines, legend, ring, lapsChart } from '../lib/charts.js';
+import { open, quiet, render } from '../lib/nav.js';
+import { pop, burst, still } from '../lib/motion.js';
+import { workoutFit } from '../lib/workoutfit.js';
+import {
+  panel,
+  DELTA,
+  KIND,
+  profile,
+  stepsList,
+  facts,
+  sendBtn,
+  watchNote,
+  runFacts,
+  claudeText,
+  linked,
+  openClaude,
+  when,
+} from './parts.js';
+import { editForm } from './edit.js';
+import { proposals } from './home.js';
+import { skyLine } from './sky.js';
+import { shoeOf, setShoe } from './shoes.js';
+const { fPace, fKm, addDays, diffDays } = P;
+
+const CRIT = { tout: 'Globale', allure: 'Allure', fc: 'FC', distance: 'Distance' };
+/* Une très bonne note est fêtée une seule fois. */
+function cheer(e, w) {
+  if (e.all < 95 || still()) return;
+  let L = [];
+  try {
+    L = JSON.parse(localStorage.getItem('bravo') || '[]');
+    if (L.includes(w.id)) return;
+    localStorage.setItem('bravo', JSON.stringify([...L, w.id].slice(-60)));
+  } catch {
+    return;
+  }
+  setTimeout(() => burst(document.querySelector('.ev-s .ring')), 350);
+}
+function evalPanels(w, r) {
+  const e = A.evaluate(w, r.act, ctx),
+    rp = A.reps(w, r.act, ctx),
+    obs = A.analyse(w, r.act, ctx),
+    fcT = e.C.find(c => c.k === 'fc'),
+    hb = fcT && /(\d+)–(\d+)/.exec(fcT.goal),
+    work = P.flat(w.steps).filter(s => s.t === 'work' && s.p),
+    one = work.length && w.kind !== 'E' ? [Math.min(...work.map(s => s.p[0])), Math.max(...work.map(s => s.p[1]))] : null,
+    opts = Object.fromEntries(Object.entries(CRIT).filter(([k]) => k === 'tout' || e.C.some(c => c.k === k)));
+  cheer(e, w);
+  return [
+    panel(
+      'Évaluation',
+      r.moved ? `Courue ${r.moved > 0 ? 'le lendemain' : 'la veille'}, rattachée à cette séance` : 'Prévu face au réalisé',
+      'c12',
+      h(
+        'div.ev',
+        h(
+          'div.ev-s',
+          ring(e.v, e.tone, 'lg'),
+          h('span', { class: 'pill ' + DELTA[e.tone] }, e.label),
+          seg('Noter selon', opts, e.by, k => {
+            setPref({ crit: k }).catch(x => toast(x.message));
+            render();
+          }),
+        ),
+        h(
+          'div.crit',
+          e.C.map(c =>
+            h(
+              'div.cr',
+              h('div.row.between', h('b', c.name), h('b', { class: 'n t-' + DELTA[c.tone] }, c.v)),
+              h('div.meter', h('i', { cls: 'b-' + DELTA[c.tone], w: c.v + '%' })),
+              h('p.n.small', h('span.muted', 'Prévu '), c.goal, h('span.muted', '  Réalisé '), c.real),
+              h('p.small.muted', c.text),
+            ),
+          ),
+        ),
+      ),
+    ),
+    claudePanel(w, r.date, 'c12'),
+    r.act.laps.length > 1
+      ? panel(
+          'Tour par tour',
+          'Allure en équivalent plat, puis fréquence cardiaque',
+          'c8',
+          {
+            head: legend([
+              ...(one ? [['Effort', 'cy']] : []),
+              ['Facile', 'dim'],
+              ...(one ? [['Allure cible', 'tg']] : []),
+              ['FC', 'or', 'ln'],
+            ]),
+          },
+          lapsChart(r.act.laps, A.effortIdx(w, r.act, ctx), one, fPace, hb ? [+hb[1], +hb[2]] : null),
+        )
+      : null,
+    runPanel(r.date, r.act, r.act.laps.length > 1 ? 'c4' : 'c12'),
+    rp
+      ? panel(
+          'Répétition par répétition',
+          'Écart mesuré en équivalent plat',
+          'c7',
+          h(
+            'div.scroll',
+            h(
+              'table.n.rp',
+              h(
+                'thead',
+                h(
+                  'tr',
+                  ['Prévu', 'Réalisé', 'Équiv. plat', 'FC', 'Écart'].map(x => h('th', x)),
+                ),
+              ),
+              h(
+                'tbody',
+                rp.map(x =>
+                  h(
+                    'tr',
+                    h('th', { scope: 'row' }, `${x.plan.qty} à ${x.plan.target.replace(' /km', '')}`),
+                    x.miss
+                      ? h('td', { colspan: 4 }, h('span.pill.rd', 'non trouvée'))
+                      : [
+                          h('td', `${x.m >= 1000 ? fKm(x.m / 1000) : x.m + ' m'} à ${fPace(x.pace)}`),
+                          h('td', fPace(x.gap)),
+                          h('td', x.hr || '–'),
+                          h(
+                            'td',
+                            h(
+                              'span',
+                              { class: 'pill ' + (x.d === 0 ? 'gr' : Math.abs(x.d) <= 5 ? 'or' : 'rd') },
+                              x.d === 0 ? 'dans la cible' : `${x.d > 0 ? '+' : '−'}${Math.abs(x.d)} s`,
+                            ),
+                          ),
+                        ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        )
+      : null,
+    obs.length || rp
+      ? panel(
+          'À retenir',
+          null,
+          rp ? 'c5' : 'c7',
+          h(
+            'ul.find',
+            obs.map(x => h('li', h('i', { cls: 'b-' + DELTA[x.tone] }), h('div', h('b', x.title), h('p.small.muted', x.text)))),
+            h(
+              'li',
+              h('i.b-mu'),
+              h(
+                'div',
+                h('b', 'Calcul de la note'),
+                h(
+                  'p.small.muted',
+                  `${e.C.map(c => `${c.name} ${c.w}`).join(', ')} : ce sont les poids de chaque critère. L'allure compte la pente de chaque tour. C'est un repère, pas un jugement.`,
+                ),
+              ),
+            ),
+          ),
+        )
+      : null,
+    notePanel(w, 'c5'),
+    panel('Le détail', null, 'c7', stepsList(w.steps)),
+    likePanel(r.date, 'c12'),
+  ];
+}
+/* La sortie, ses conditions et la paire portée. */
+function runPanel(date, a, cls, title, sub) {
+  const runs = S.runs.filter(r => r.date === date),
+    m = runs.map(r => r.meta).find(x => x?.at) || {},
+    x = m.wx,
+    pf = S.user.profile.shoes?.filter(s => !s.off) || [],
+    cur = shoeOf(runs[0]),
+    sel =
+      pf.length || cur
+        ? opt('shoe', {
+            '': 'Aucune',
+            ...Object.fromEntries((S.user.profile.shoes || []).filter(s => !s.off || s.id === cur).map(s => [s.id, s.name])),
+          })
+        : null;
+  if (sel) {
+    sel.value = cur || '';
+    sel.onchange = act(async () => {
+      await setShoe(runs, sel.value);
+      toast('Paire enregistrée.');
+      await quiet();
+    });
+  }
+  return panel(
+    title || 'Ta sortie',
+    sub,
+    cls,
+    runFacts({
+      ...a,
+      rows: [
+        m.cad && ['Cadence', `${nf(m.cad)} pas/min`],
+        m.hrr && ['Récupération en 1 min', `−${m.hrr[0] - m.hrr[1]} bpm`],
+        m.load && ['Charge COROS', nf(m.load)],
+        x && ['Météo', `${nf(x[0])} °C${x[3] != null ? `, vent ${nf(x[3])} km/h` : ''}${x[2] != null ? `, humidité ${nf(x[2])} %` : ''}`],
+      ],
+    }),
+    m.at && a.hr && !m.strap ? h('p.small.muted', 'FC prise au poignet : moins fiable sur les efforts courts.') : null,
+    sel ? h('label.f', 'Chaussures', sel) : null,
+  );
+}
+/* Commentaire de Claude sur une journée courue. */
+const older = {};
+function claudePanel(w, date, cls) {
+  const k = 'j:' + date,
+    c = S.cm[k] || older[k];
+  if (!c && S.comments.length >= 80 && older[k] === undefined) {
+    older[k] = null;
+    api('comment?k=' + k)
+      .then(r => {
+        older[k] = r.comment;
+        if (r.comment) render();
+      })
+      .catch(() => {});
+  }
+  if (c) {
+    if (!c.seen) {
+      api('comments/seen', { k }).catch(() => {});
+      c.seen = 1;
+    }
+    return panel(
+      'Le commentaire de Claude',
+      when(c.created),
+      cls + ' claude',
+      claudeText(c),
+      h(
+        'div.row',
+        S.claude.key ? h('button.link', { onclick: comment(date) }, 'Demander un nouvel avis') : null,
+        h(
+          'button.link.danger',
+          {
+            onclick: act(async () => {
+              await api('comments/delete', { k });
+              delete older[k];
+              await quiet();
+              toast('Commentaire supprimé.');
+            }),
+          },
+          'Supprimer',
+        ),
+      ),
+    );
+  }
+  if (S.claude.key)
+    return panel(
+      'Le commentaire de Claude',
+      null,
+      cls + ' claude',
+      S.claude.key.error ? h('p.t-or', S.claude.key.error) : h('p.muted', 'Pas encore d’avis sur cette séance.'),
+      h('div.row', h('button.btn.main', { onclick: comment(date) }, icon('talk'), 'Commenter cette séance')),
+    );
+  if (linked())
+    return panel(
+      'Le commentaire de Claude',
+      null,
+      cls + ' claude',
+      h('p.muted', 'Pas encore d’avis sur cette séance.'),
+      h(
+        'div.row',
+        h(
+          'button.btn.main',
+          {
+            onclick: () =>
+              openClaude(
+                `Avec le connecteur Foulée, commente ma séance du ${date}${w ? ` (${w.title})` : ''} et enregistre ton commentaire.`,
+              ),
+          },
+          icon('talk'),
+          'Demander à Claude',
+        ),
+      ),
+    );
+  return panel(
+    null,
+    null,
+    cls + ' claude slim',
+    h('div.row.between', h('p', 'Claude peut commenter cette séance.'), h('a.btn', { href: '#reglages/claude' }, 'Relier Claude')),
+  );
+}
+const comment = date =>
+  act(async () => {
+    await api('claude/comment', { date });
+    await quiet();
+  }, 'Claude lit ta séance…');
+/* Face aux sorties comparables. */
+function likePanel(date, cls) {
+  const s = A.similar(S.runs, date, ctx.lthr, ctx.rest);
+  if (!s) return null;
+  const L = [...s.list].reverse(),
+    xs = [...L.map(x => short(x.date)), 'ce jour'],
+    v = [...L.map(x => x.eq), s.me.gap],
+    d = s.d;
+  return panel(
+    'Face à tes sorties comparables',
+    `${s.n} sorties de distance et d'effort proches, depuis 4 mois`,
+    cls,
+    h(
+      'p',
+      h(
+        'b',
+        { class: d <= -3 ? 't-gr' : d >= 6 ? 't-or' : '' },
+        Math.abs(d) < 3 ? 'Au niveau de ton habitude' : `${Math.abs(d)} s/km ${d < 0 ? 'plus vite' : 'plus lentement'}`,
+      ),
+      h('span.muted', Math.abs(d) < 3 ? ', à fréquence cardiaque égale.' : ' que d’habitude, à fréquence cardiaque égale.'),
+    ),
+    lines({
+      label: 'Allure ramenée à la même fréquence cardiaque',
+      H: 180,
+      xs,
+      invert: true,
+      fmt: fPace,
+      series: [
+        { color: 'dim', v: v.map((x, i) => (i < v.length - 1 ? x : null)), dots: true },
+        { color: 'gr', v: v.map((x, i) => (i === v.length - 1 ? x : null)), dots: true },
+      ],
+      tip: i => [
+        `${fPace(v[i])} /km à ${s.me.hr} bpm`,
+        i < L.length
+          ? `${fDate(L[i].date, { day: 'numeric', month: 'long' })} : ${fKm(L[i].a.km)}, ${fPace(L[i].a.gap)} à ${L[i].a.hr} bpm`
+          : 'cette sortie',
+      ],
+    }),
+    h('p.small.muted', 'La chaleur, le terrain et la fatigue font varier ce repère. Regarde la tendance plutôt qu’un seul point.'),
+  );
+}
+function notePanel(w, cls) {
+  const n = h('textarea', { rows: 3, maxlength: 1000, placeholder: 'Sensations, terrain, ce que tu veux retenir…' });
+  n.value = w.note || '';
+  let rpe = w.rpe;
+  const put = async () => {
+    await api('workouts/save', { workout: { ...w, note: n.value.trim(), rpe } });
+    await quiet();
+  };
+  return panel(
+    'Ton ressenti',
+    'De 1, très facile, à 10, maximal',
+    cls,
+    h(
+      'div.rpe',
+      [...Array(10)].map((_, i) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            'aria-pressed': String(w.rpe === i + 1),
+            onclick: async e => {
+              const b = e.currentTarget;
+              rpe = i + 1;
+              b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+              pop(b);
+              try {
+                await put();
+              } catch (x) {
+                toast(x.message);
+              }
+            },
+          },
+          i + 1,
+        ),
+      ),
+    ),
+    h('label.f', 'Notes', n),
+    h(
+      'button.btn',
+      {
+        onclick: act(async () => {
+          await put();
+          toast('Enregistré.');
+        }),
+      },
+      'Enregistrer',
+    ),
+  );
+}
+/* Temps de passage, avec deux façons de partir. */
+let split = 'egal';
+function raceCard(w) {
+  const s = w.steps[0];
+  if (!s.p) return null;
+  const km = s.m / 1000,
+    mid = (s.p[0] + s.p[1]) / 2,
+    p = S.plan?.target && Math.abs(S.plan.target / km - mid) < 6 ? S.plan.target / km : mid,
+    n = Math.floor(km),
+    // Départ prudent : le premier cinquième 1,5 % plus lent, le dernier tiers plus rapide d'autant, pour le même temps.
+    pace = k => {
+      if (split === 'egal') return p;
+      const x = k / km;
+      return x <= 0.2 ? p * 1.015 : x <= 0.65 ? p : p * (1 - (0.015 * 0.2) / 0.35);
+    },
+    at = k => {
+      let t = 0;
+      for (let i = 1; i <= Math.floor(k); i++) t += pace(i - 0.5);
+      return t + (k - Math.floor(k)) * pace(k);
+    },
+    end = at(km),
+    pts = [...Array(n)].map((_, i) => i + 1).filter(k => n <= 10 || k % 5 === 0 || k === 1);
+  return panel(
+    'Temps de passage',
+    `Pour finir en ${fTime(km * p)}, soit ${fPace(p)} /km`,
+    'c5',
+    seg('Façon de courir', { egal: 'Allure égale', prudent: 'Départ prudent' }, split, k => {
+      split = k;
+      render();
+    }),
+    h(
+      'table.n',
+      h(
+        'tbody',
+        [...pts.map(k => [k + ' km', (at(k) * km * p) / end, pace(k - 0.5)]), ['Arrivée', km * p, null]].map(r =>
+          h('tr', h('th', { scope: 'row' }, r[0]), h('td', r[2] ? fPace(r[2]) + ' /km' : ''), h('td', fTime(r[1]))),
+        ),
+      ),
+    ),
+    h(
+      'p.note',
+      split === 'egal'
+        ? 'Pars sur cette allure, jamais plus vite sur les trois premiers kilomètres.'
+        : 'Garde de la réserve au début, puis accélère quand les autres ralentissent.',
+    ),
+  );
+}
+/* Glisser vers la gauche ou la droite change de jour. */
+export function swipe(main, day) {
+  let s = null;
+  main.addEventListener(
+    'touchstart',
+    e => {
+      s =
+        day() && e.touches.length === 1 && !e.target.closest('.plot,.scroll,input,textarea,select,.seg,.meter')
+          ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: e.timeStamp }
+          : null;
+    },
+    { passive: true },
+  );
+  main.addEventListener(
+    'touchend',
+    e => {
+      if (!s) return;
+      const dx = e.changedTouches[0].clientX - s.x,
+        dy = e.changedTouches[0].clientY - s.y;
+      if (Math.abs(dx) > 70 && Math.abs(dy) < 45 && e.timeStamp - s.t < 600) open(addDays(day(), dx < 0 ? 1 : -1));
+      s = null;
+    },
+    { passive: true },
+  );
+}
+export function vDay(d) {
+  const w = wOn(d),
+    t = today(),
+    r = w && M[w.id],
+    n = diffDays(t, d),
+    own = !w && S.workouts.find(x => M[x.id]?.date === d),
+    a = !w && A.dayTotal(S.runs.filter(x => x.date === d));
+  const top = h(
+    'div.dnav',
+    h('button.ib', { 'aria-label': 'Jour précédent', onclick: () => open(addDays(d, -1)) }, icon('l')),
+    h(
+      'div',
+      h('b', cap(fDate(d))),
+      h(
+        'span.muted.small',
+        n === 0 ? "aujourd'hui" : n === 1 ? 'demain' : n === -1 ? 'hier' : n > 0 ? `dans ${n} jours` : `il y a ${-n} jours`,
+      ),
+    ),
+    h('button.ib', { 'aria-label': 'Jour suivant', onclick: () => open(addDays(d, 1)) }, icon('r')),
+  );
+  if (!w)
+    return [
+      top,
+      h(
+        'div.grid',
+        proposals('c12').filter((_, i) => S.proposals[i].date === d),
+        a
+          ? runPanel(d, a, a.laps.length > 1 ? 'c4' : 'c12', S.runs.find(x => x.date === d).name, own ? null : 'Sortie sans séance prévue')
+          : panel(
+              'Rien ce jour-là',
+              S.plan ? 'Jour de repos' : null,
+              'c12',
+              h('div.row', S.plan ? h('button.btn', { onclick: () => editForm(null, d) }, 'Ajouter une séance') : null),
+            ),
+        own
+          ? panel(
+              null,
+              null,
+              'c12 slim',
+              h(
+                'div.row.between',
+                h('p', `Cette sortie compte pour « ${own.title} », prévue le ${short(own.date)}.`),
+                h('button.btn', { onclick: () => open(own.date) }, "Voir l'évaluation"),
+              ),
+            )
+          : null,
+        a?.laps.length > 1
+          ? panel(
+              'Tour par tour',
+              'Allure en équivalent plat, puis fréquence cardiaque',
+              'c8',
+              {
+                head: legend([
+                  ['Allure', 'dim'],
+                  ['FC', 'or', 'ln'],
+                ]),
+              },
+              lapsChart(a.laps, new Set(), null, fPace, null),
+            )
+          : null,
+        a && !own ? [claudePanel(null, d, 'c12'), likePanel(d, 'c12')] : null,
+      ),
+    ];
+  return [
+    top,
+    h(
+      'div.grid',
+      proposals('c12').filter((_, i) => S.proposals[i].date === d),
+      h(
+        'section.panel.hero',
+        { cls: r ? 'c12' : 'c7', 'data-hero': d },
+        h('p.lb', KIND[w.kind]),
+        h('h1', w.skipped ? h('s', w.title) : w.title),
+        h('p.muted', w.skipped ? 'Remplacée par un repos.' : w.why),
+        facts(w),
+        !r && !w.skipped ? skyLine(d, true) : null,
+        profile(w),
+        h(
+          'div.row',
+          !w.skipped && !r ? sendBtn(w, 'main') : null,
+          h('button.btn', { onclick: () => editForm(w) }, 'Modifier'),
+          n >= 0
+            ? h(
+                'button.btn',
+                {
+                  onclick: () =>
+                    save(
+                      `${w.date} ${w.title}.fit`.replace(/[^\p{L}\d ._-]/gu, '').replace(/ +/g, ' '),
+                      workoutFit(w),
+                      'application/octet-stream',
+                    ),
+                },
+                'Fichier Garmin (.fit)',
+              )
+            : null,
+        ),
+        n >= 0 && !r ? watchNote(w) : null,
+        n < 0 && !r && !w.skipped ? h('p.note', 'Séance non courue. Inutile de la rattraper : reprends le plan où il en est.') : null,
+      ),
+      r ? evalPanels(w, r) : panel('Le détail', null, 'c5', stepsList(w.steps)),
+      w.kind === 'C' ? raceCard(w) : null,
+    ),
+  ];
+}

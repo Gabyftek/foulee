@@ -377,7 +377,26 @@ export const fDur = s => {
     r = s % 60;
   return h ? `${h} h ${String(m).padStart(2, '0')}` : r ? (m ? `${m} min ${String(r).padStart(2, '0')}` : `${r} s`) : `${m} min`;
 };
-export const fKm = k => (Math.round(k * 10) / 10).toLocaleString('fr-FR') + ' km';
+/* Nombres et dates en français, écrits à la main : les outils du navigateur sont lents, et ce code tourne aussi sur le serveur. */
+export const fNum = (x, d = 0, fixed = false) => {
+  const s = Math.abs(x).toFixed(d),
+    [i, f] = (fixed ? s : String(+s)).split('.');
+  return (x < 0 && +s ? '-' : '') + i.replace(/\B(?=(\d{3})+$)/g, '\u202f') + (f ? ',' + f : '');
+};
+export const JOURS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'],
+  MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'],
+  MOIS3 = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+/* o : { weekday, day, month: 'long' ou 'short', year } comme pour toLocaleDateString. */
+export const fDay = (s, o = { weekday: 1, day: 1, month: 'long' }) =>
+  [
+    o.weekday && JOURS[dow(s)],
+    o.day && (s.slice(8) === '01' && o.month ? '1er' : +s.slice(8)),
+    o.month && (o.month === 'short' ? MOIS3 : MOIS)[+s.slice(5, 7) - 1],
+    o.year && s.slice(0, 4),
+  ]
+    .filter(Boolean)
+    .join(' ');
+export const fKm = k => fNum(k, 1) + ' km';
 const NAMES = { warm: 'Échauffement', cool: 'Retour au calme', easy: 'Course facile', rec: 'Récupération', work: 'Effort' };
 export function stepText(s) {
   const q = s.m ? (s.m >= 1000 ? fKm(s.m / 1000) : s.m + ' m') : fDur(s.s);

@@ -1,0 +1,242 @@
+// Bilan d'une semaine : volume, séances, intensités, forme, commentaire de Claude, et la suite.
+import * as P from '../lib/plan.js';
+import * as A from '../lib/analysis.js';
+import { S, ctx, M, api, ev } from '../lib/state.js';
+import { h, J, today, short, fDate, nf, act, icon, toast } from '../lib/ui.js';
+import { ring } from '../lib/charts.js';
+import { week, quiet } from '../lib/nav.js';
+import { panel, tile, dayRow, claudeText, linked, openClaude, when } from './parts.js';
+import { intensity } from './home.js';
+const { fKm, fPace, addDays, monday, diffDays, dow } = P;
+
+export function vWeek(m) {
+  const t = today(),
+    end = addDays(m, 6),
+    now = m === monday(t),
+    R = S.runs.filter(r => r.date >= m && r.date <= end),
+    W = S.workouts.filter(w => w.date >= m && w.date <= end),
+    on = W.filter(w => !w.skipped),
+    did = on.filter(w => M[w.id]),
+    km = R.reduce((x, r) => x + r.km, 0),
+    goal = on.reduce((x, w) => x + w.km, 0),
+    avg = did.length ? Math.round(did.reduce((x, w) => x + ev(w).v, 0) / did.length) : null,
+    days = new Set(R.map(r => r.date)).size,
+    up = Math.round(R.reduce((x, r) => x + (r.laps || []).reduce((a, l) => a + (l[5] || 0), 0), 0)),
+    before = [1, 2, 3, 4].map(i => {
+      const a = addDays(m, -7 * i);
+      return S.runs.filter(r => r.date >= a && r.date <= addDays(a, 6)).reduce((x, r) => x + r.km, 0);
+    }),
+    usual = before.filter(x => x > 0).length >= 2 ? before.reduce((a, b) => a + b, 0) / before.filter(x => x > 0).length : null,
+    phase = S.plan?.weeks?.find(w => w.monday === m)?.phase,
+    k = 's:' + m,
+    c = S.cm[k],
+    N = S.workouts.filter(w => monday(w.date) === addDays(m, 7) && !w.skipped),
+    H = Array.from({ length: 7 }, (_, i) => S.daily[addDays(m, i)]).filter(Boolean),
+    mean = f => {
+      const v = H.map(f).filter(x => x > 0);
+      return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+    },
+    hrv = mean(x => x.hrv),
+    slp = mean(x => x.sleepMin),
+    low = H.filter(x => x.hrvState === 'low').length;
+  if (c && !c.seen) {
+    api('comments/seen', { k }).catch(() => {});
+    c.seen = 1;
+  }
+  const free = [...new Set(R.map(r => r.date))].filter(d => !did.some(w => M[w.id].date === d));
+  const facts = [
+    goal && km < goal * 0.8 && !now
+      ? ['warn', `Il manque ${fKm(goal - km)} par rapport au prévu. Reprends le plan normalement, sans rattraper.`]
+      : null,
+    goal && km > goal * 1.15 ? ['warn', `${fKm(km - goal)} de plus que prévu : garde tes footings courts la semaine prochaine.`] : null,
+    usual && km > usual * 1.35
+      ? ['bad', `Volume en hausse de ${Math.round((km / usual - 1) * 100)} % sur ton habitude du mois : le risque de blessure augmente.`]
+      : null,
+    low >= 3 ? ['warn', `VFC sous ta normale ${low} nuits : la fatigue s'installe.`] : null,
+    slp && slp < 400
+      ? ['warn', `Tu as dormi ${Math.floor(slp / 60)} h ${String(Math.round(slp % 60)).padStart(2, '0')} par nuit en moyenne.`]
+      : null,
+    avg >= 85 && did.length >= 3 ? ['good', 'Tes séances collent au plan.'] : null,
+    on.length && did.length === on.length && !now ? ['good', 'Toutes les séances prévues ont été courues.'] : null,
+  ].filter(Boolean);
+  return [
+    h(
+      'div.dnav',
+      h('button.ib', { 'aria-label': 'Semaine précédente', onclick: () => week(addDays(m, -7)) }, icon('l')),
+      h(
+        'div',
+        h('b', `${short(m)} au ${short(end)}`),
+        h(
+          'span.muted.small',
+          now
+            ? 'cette semaine'
+            : phase || `il y a ${Math.round(diffDays(m, monday(t)) / 7)} semaine${diffDays(m, monday(t)) > 7 ? 's' : ''}`,
+        ),
+      ),
+      h('button.ib', { 'aria-label': 'Semaine suivante', disabled: m >= monday(t), onclick: () => week(addDays(m, 7)) }, icon('r')),
+    ),
+    h('h1.sr', `Bilan de la semaine du ${fDate(m)}`),
+    h(
+      'div.tiles',
+      tile(
+        'Volume',
+        fKm(km),
+        goal ? `sur ${Math.round(goal)} km` : 'courus',
+        goal ? (km >= goal * 0.9 && km <= goal * 1.15 ? 'good' : 'none') : 'none',
+      ),
+      on.length
+        ? tile('Séances', `${did.length} / ${on.length}`, 'faites', did.length === on.length ? 'good' : 'none')
+        : tile('Sorties', days, 'jours courus'),
+      avg != null ? tile('Note moyenne', avg, 'sur 100', avg >= 85 ? 'good' : avg >= 60 ? 'warn' : 'bad') : null,
+      up ? tile('Dénivelé', `${nf(up)} m`, 'cumulés', 'none') : null,
+      usual
+        ? tile(
+            'Face au mois',
+            `${km >= usual ? '+' : '−'}${Math.abs(Math.round((km / usual - 1) * 100))} %`,
+            'de volume',
+            km > usual * 1.35 ? 'warn' : 'none',
+          )
+        : null,
+    ),
+    h(
+      'div.grid',
+      c
+        ? panel(
+            'Le bilan de Claude',
+            when(c.created),
+            'c12 claude',
+            claudeText(c),
+            h(
+              'div.row',
+              S.claude.key ? h('button.link', { onclick: ask(m) }, 'Demander un nouveau bilan') : null,
+              h(
+                'button.link.danger',
+                {
+                  onclick: act(async () => {
+                    await api('comments/delete', { k });
+                    await quiet();
+                  }),
+                },
+                'Supprimer',
+              ),
+            ),
+          )
+        : R.length && (S.claude.key || linked())
+          ? panel(
+              'Le bilan de Claude',
+              null,
+              'c12 claude',
+              h('p.muted', 'Pas encore de bilan pour cette semaine.'),
+              h(
+                'div.row',
+                S.claude.key
+                  ? h('button.btn.main', { onclick: ask(m) }, icon('talk'), 'Écrire le bilan')
+                  : h(
+                      'button.btn.main',
+                      { onclick: () => openClaude(`Avec le connecteur Foulée, écris le bilan de ma semaine du ${m} et enregistre-le.`) },
+                      icon('talk'),
+                      'Demander à Claude',
+                    ),
+              ),
+            )
+          : null,
+      panel(
+        'Jour après jour',
+        null,
+        'c8',
+        h('div.wkb', { role: 'img', 'aria-label': 'Kilomètres par jour' }, dayBars(m, R, W)),
+        h('div.list', W.map(dayRow)),
+        free.length
+          ? h(
+              'p.small.muted',
+              `Hors plan : ${free
+                .map(d => {
+                  const a = A.dayTotal(R.filter(r => r.date === d));
+                  return `${J[dow(d)].toLowerCase()} ${fKm(a.km)} à ${fPace(a.pace)}`;
+                })
+                .join(', ')}.`,
+            )
+          : null,
+      ),
+      facts.length || hrv
+        ? panel(
+            'À retenir',
+            null,
+            'c4',
+            h(
+              'ul.find',
+              facts.map(([tone, x]) => h('li', h('i', { cls: 'b-' + { good: 'gr', warn: 'or', bad: 'rd' }[tone] }), h('p', x))),
+              hrv || slp
+                ? h(
+                    'li',
+                    h('i.b-vi'),
+                    h(
+                      'p',
+                      [
+                        hrv && `VFC moyenne ${Math.round(hrv)} ms`,
+                        slp && `sommeil ${Math.floor(slp / 60)} h ${String(Math.round(slp % 60)).padStart(2, '0')}`,
+                      ]
+                        .filter(Boolean)
+                        .join(', ') + '.',
+                    ),
+                  )
+                : null,
+            ),
+          )
+        : null,
+      R.length ? intensity(R, 'Temps passé dans la semaine', 'c4') : null,
+      did.length
+        ? panel(
+            'Notes par critère',
+            'Moyenne de la semaine',
+            'c4',
+            h(
+              'div.trio',
+              ['distance', 'allure', 'fc'].map(x => {
+                const v = did.map(w => ev(w).C.find(z => z.k === x)?.v).filter(z => z != null);
+                if (!v.length) return null;
+                const a = Math.round(v.reduce((p, q) => p + q, 0) / v.length),
+                  l = { distance: 'Distance', allure: 'Allure', fc: 'FC' }[x];
+                return h('div', ring(a, a >= 85 ? 'good' : a >= 60 ? 'warn' : 'bad', 'sm', l), h('b', l));
+              }),
+            ),
+          )
+        : null,
+      N.length
+        ? panel(
+            'La semaine suivante',
+            `${fKm(N.reduce((x, w) => x + w.km, 0))} prévus${S.plan?.weeks?.find(w => w.monday === addDays(m, 7))?.phase ? ', ' + S.plan.weeks.find(w => w.monday === addDays(m, 7)).phase.toLowerCase() : ''}`,
+            'c4',
+            h('div.list', N.map(dayRow)),
+          )
+        : null,
+    ),
+  ];
+}
+const ask = m =>
+  act(async () => {
+    await api('claude/comment', { week: m });
+    await quiet();
+    toast('Bilan écrit.');
+  }, 'Claude relit ta semaine…');
+function dayBars(m, R, W) {
+  const D = Array.from({ length: 7 }, (_, i) => {
+      const d = addDays(m, i);
+      return { d, km: R.filter(r => r.date === d).reduce((x, r) => x + r.km, 0), goal: W.find(w => w.date === d && !w.skipped)?.km || 0 };
+    }),
+    mx = Math.max(...D.map(x => Math.max(x.km, x.goal)), 1);
+  return D.map((x, i) => {
+    const col = h(
+      'div.dc',
+      h('span.n.small', x.km ? nf(x.km) : ''),
+      h('div.dt', x.goal ? h('i.pl-g') : null, x.km ? h('i.pl-d') : null),
+      h('span.small.muted', J[i][0]),
+    );
+    for (const [c, v] of [
+      ['.pl-g', x.goal],
+      ['.pl-d', x.km],
+    ])
+      if (v) col.querySelector(c).style.height = (v / mx) * 100 + '%';
+    return col;
+  });
+}
