@@ -1,0 +1,61 @@
+// L'état complet d'une personne, lu en un seul aller-retour vers la base.
+import { DAY, now } from './util.js';
+export const sigOf = d => JSON.stringify([d.title, d.steps]);
+const day = n => new Date(Date.now() + n * DAY * 1000).toISOString().slice(0, 10);
+
+export async function state(env, u, days = 400) {
+  const since = day(-days),
+    q = (s, ...b) => env.DB.prepare(s).bind(...b),
+    [plans, ws, runs, daily, coros, comments, props, grants, ai, meta, slots, subs] = (
+      await env.DB.batch([
+        q('SELECT id, data, active FROM plans WHERE user_id=? ORDER BY created DESC', u.id),
+        q(
+          'SELECT w.id, w.date, w.data, w.watch FROM workouts w JOIN plans p ON p.id=w.plan_id WHERE w.user_id=?1 AND p.user_id=?1 AND p.active=1 ORDER BY w.date',
+          u.id,
+        ),
+        q(
+          'SELECT id, source, date, start, sport, name, km, sec, hr, hrmax, laps FROM activities WHERE user_id=? AND date>=? ORDER BY date, start',
+          u.id,
+          since,
+        ),
+        q('SELECT date, health, feel FROM daily WHERE user_id=? AND date>=? ORDER BY date', u.id, since),
+        q('SELECT synced, full, error FROM coros WHERE user_id=?', u.id),
+        q('SELECT k, body, src, created, seen FROM comments WHERE user_id=? ORDER BY created DESC LIMIT 80', u.id),
+        q(`SELECT id, date, data, created FROM proposals WHERE user_id=? AND status='new' ORDER BY date`, u.id),
+        q('SELECT id, created, used FROM grants WHERE user_id=? AND expires>? ORDER BY created DESC', u.id, now()),
+        q('SELECT model, error FROM aikey WHERE user_id=?', u.id),
+        q(
+          'SELECT m.id, m.data FROM runmeta m JOIN activities a ON a.user_id=m.user_id AND a.id=m.id WHERE m.user_id=? AND a.date>=?',
+          u.id,
+          since,
+        ),
+        q('SELECT date, wid, title, sig FROM slots WHERE user_id=? AND date>=? ORDER BY date', u.id, day(-1)),
+        q('SELECT COUNT(*) n FROM pushsubs WHERE user_id=?', u.id),
+      ])
+    ).map(r => r.results);
+  const M = Object.fromEntries(meta.map(m => [m.id, JSON.parse(m.data)])),
+    at = Object.fromEntries(slots.map(s => [s.date, s])),
+    P = plans.map(p => ({ id: p.id, active: p.active, ...JSON.parse(p.data) }));
+  const workouts = ws.map(w => {
+    const d = JSON.parse(w.data),
+      s = at[w.date];
+    // ok : la montre a la bonne version. stale : elle a l'ancienne. other : une autre séance occupe ce jour dans COROS.
+    const watch = w.watch ? 'unsure' : !s ? null : s.wid !== w.id ? 'other' : s.sig === '' || s.sig === sigOf(d) ? 'ok' : 'stale';
+    return { ...d, id: w.id, date: w.date, watch };
+  });
+  const busy = new Set(workouts.filter(w => !w.skipped).map(w => w.date));
+  return {
+    user: { name: u.name, email: u.email, admin: !!u.admin, profile: JSON.parse(u.profile) },
+    coros: coros[0] || null,
+    plans: P.filter(p => p.active >= 0).map(p => ({ ...p, active: p.active === 1 })),
+    trash: P.filter(p => p.active < 0).map(({ id, name, deletedAt, raceDate }) => ({ id, name, deletedAt, raceDate })),
+    workouts,
+    strays: slots.filter(s => !busy.has(s.date)).map(s => ({ date: s.date, title: s.title })),
+    runs: runs.map(r => (M[r.id] ? { ...r, meta: M[r.id] } : r)),
+    daily: Object.fromEntries(daily.map(d => [d.date, { ...JSON.parse(d.health || '{}'), feel: d.feel ? JSON.parse(d.feel) : null }])),
+    comments: comments.map(c => ({ ...c, body: JSON.parse(c.body) })),
+    proposals: props.map(p => ({ id: p.id, date: p.date, created: p.created, ...JSON.parse(p.data) })),
+    claude: { links: grants.map(g => ({ id: g.id, created: g.created, used: g.used })), key: ai[0] || null },
+    push: subs[0].n,
+  };
+}

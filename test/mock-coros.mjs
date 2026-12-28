@@ -1,29 +1,218 @@
 // Faux service COROS pour les tests : mêmes étapes de connexion et mêmes formats de réponse, données inventées.
-import http from 'node:http'; import { createHash } from 'node:crypto';
-const PORT = 9911, O = `http://127.0.0.1:${PORT}`, codes = {}, log = []; let valid = 'tok1', refresh = 'ref1', n = 1, fail = '';
-const day = i => { const d = new Date(Date.now() - i * 864e5); return d.toISOString().slice(0, 10); }, sunday = i => new Date(day(i)).getUTCDay();
-const all = []; for (let i = 1; i < 300; i++) { const w = sunday(i); if (w === 5 || w === 1 && i % 3 === 0) continue; const q = w === 2 || w === 4, km = +(w === 0 ? 16 + (i % 4) : q ? 11 : 8 + (i % 3)).toFixed(2), p = Math.round((q ? 285 : 312) + i * .06 + (i * 7 % 9)), hr = q ? 162 : 145 + (i * 5 % 7); all.push({ id: String(480000000000000000n + BigInt(300 - i)), d: day(i), km, p, hr, q, ts: Math.floor(Date.parse(day(i) + 'T08:00:00Z') / 1000) }); }
-const f = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`; };
+import http from 'node:http';
+import { createHash } from 'node:crypto';
+const PORT = 9911,
+  O = `http://127.0.0.1:${PORT}`,
+  codes = {},
+  log = [];
+const cal = {};
+let last = 900,
+  valid = 'tok1',
+  refresh = 'ref1',
+  n = 1,
+  fail = '';
+const day = i => {
+    const d = new Date(Date.now() - i * 864e5);
+    return d.toISOString().slice(0, 10);
+  },
+  sunday = i => new Date(day(i)).getUTCDay();
+const all = [];
+for (let i = 1; i < 300; i++) {
+  const w = sunday(i);
+  if (w === 5 || (w === 1 && i % 3 === 0)) continue;
+  const q = w === 2 || w === 4,
+    km = +(w === 0 ? 16 + (i % 4) : q ? 11 : 8 + (i % 3)).toFixed(2),
+    p = Math.round((q ? 285 : 312) + i * 0.06 + ((i * 7) % 9)),
+    hr = q ? 162 : 145 + ((i * 5) % 7);
+  all.push({
+    id: String(480000000000000000n + BigInt(300 - i)),
+    d: day(i),
+    km,
+    p,
+    hr,
+    q,
+    ts: Math.floor(Date.parse(day(i) + 'T08:00:00Z') / 1000),
+  });
+}
+const f = s => {
+  s = Math.round(s);
+  const h = Math.floor(s / 3600),
+    m = Math.floor((s % 3600) / 60),
+    r = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`;
+};
 const iso = s => `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6)}`;
 const T = {
-  querySportRecords: a => { const L = all.filter(r => r.d >= iso(a.startDate) && r.d <= iso(a.endDate)).slice(0, a.limit || 20); return `Sport Records — ${iso(a.startDate)} to ${iso(a.endDate)} (${L.length} records)\n========================\n\n` + L.map((r, i) => `${i + 1}. Outdoor Run — ${r.d}\n   Location: Parc Course\n   Start Coordinates: 45.0, 4.0\n   Time Window: startTimestamp=${r.ts} | endTimestamp=${r.ts + r.km * r.p | 0}\n   Duration: ${f(r.km * r.p)} | Distance: ${r.km.toFixed(2)} km\n   Average Pace: ${f(r.p)} /km | Avg HR: ${r.hr} bpm | Calories: 778 kcal\n   LabelId: ${r.id} | SportType: 100`).join('\n\n'); },
-  queryActivityLapData: a => { const r = all.find(x => x.id === a.labelId), laps = []; const N = Math.floor(r.km); for (let i = 1; i <= N; i++) { const work = r.q && i > 2 && i < 9, p = work ? 238 : r.p + (i % 3) * 4; laps.push({ lapIndex: i, distance: 100000, time: p + .4, avgPace: p, avgHr: work ? 176 : r.hr + (i > N / 2 ? 4 : 0), maxHr: work ? 184 : r.hr + 9, elevGain: 5, totalDescent: 4, adjustedPace: p - 2, mode: 0 }); } return JSON.stringify({ source: 'activityDetail', labelId: r.id, lapGroups: [{ type: 2, laps }, { type: -1, laps: [{ lapIndex: 1, distance: r.km * 1e5, time: r.km * r.p, avgHr: r.hr, maxHr: r.hr + 22 }] }] }); },
-  queryEvoLab: a => a.section === 'trainingLoad' ? 'Training Load Assessment\n========================\n\n' + [0, 1, 2].map(i => `${day(i)}\nComment: Maintaining\nShort-Term Load: 105\nLong-Term Load: 114\nLoad Ratio: 0.92`).join('\n\n') : a.section === 'recovery' ? 'Recovery Status\n========================\n\nRecovery: 88%\nLevel: Fresh\nEstimated Full Recovery: 9h' : 'Fitness Assessment Overview\n========================\n\nVO2max: 55\nRunning Level: 80\nThreshold Pace: 4:10 /km\n5 km Prediction: 19:50\n10 km Prediction: 41:10\nHalf Marathon Prediction: 1:31:34\nMarathon Prediction: 3:11:35\nThreshold HR: 175 bpm',
-  querySleepHrv: () => 'Sleep HRV — x\n========================\nNote: dates are wake-up days.\n\nHRV Assessment — Last 7 days\n========================\n\n' + [...Array(7)].map((_, i) => `${day(i)}:\n  HRV Avg: ${70 + i * 3 % 14} ms — Normal\n  Normal Range: 64 - 84 ms\n  Baseline: 74 ms`).join('\n') + `\n\nSleep HRV Time Series — Last 7 days\n========================\n\n${day(0)}:\n  timestamp=1798240190, timezone=4, hrv=76 ms, status=4, confidence=91666`,
-  queryDailyHealthData: () => 'Daily Health Data — Last 7 days | Resting HR (current): 49 bpm\n\n' + [0, 1, 2].map(i => `--- ${day(i).replaceAll('-', '')} ---\nSteps: 14,040 | Calories: 1,058 kcal\nTest RHR: 51 bpm\nSleep Summary:\n  Total: 7h 48min | Deep: 1h 39min\n  Sleep HR: Avg 49 bpm`).join('\n\n'),
-  queryPersonalRecords: () => `Running personal records\n1 km: 3:20 (2026-03-19, activity 1)\n5 km: 19:40 (${day(120)}, activity 2)\n10 km: 40:55 (${day(90)}, activity 3)\nHalf marathon: 1:31:10 (${day(200)}, activity 4)\nLongest run: 42 km (2025-11-30, activity 5)`,
-  createScheduledWorkout: a => { if (fail === 'hang') return null; log.push(['create', a]); return `Workout scheduled.\nidInPlan: 90${log.length}`; }, updateScheduledWorkout: a => { log.push(['update', a]); return `Updated. idInPlan: ${a.idInPlan}`; },
+  querySportRecords: a => {
+    const L = all.filter(r => r.d >= iso(a.startDate) && r.d <= iso(a.endDate)).slice(0, a.limit || 20);
+    return (
+      `Sport Records — ${iso(a.startDate)} to ${iso(a.endDate)} (${L.length} records)\n========================\n\n` +
+      L.map(
+        (r, i) =>
+          `${i + 1}. Outdoor Run — ${r.d}\n   Location: Parc Course\n   Start Coordinates: 45.0, 4.0\n   Time Window: startTimestamp=${r.ts} | endTimestamp=${(r.ts + r.km * r.p) | 0}\n   Duration: ${f(r.km * r.p)} | Distance: ${r.km.toFixed(2)} km\n   Average Pace: ${f(r.p)} /km | Avg HR: ${r.hr} bpm | Calories: 778 kcal\n   LabelId: ${r.id} | SportType: 100`,
+      ).join('\n\n')
+    );
+  },
+  queryActivityLapData: a => {
+    const r = all.find(x => x.id === a.labelId),
+      laps = [];
+    const N = Math.floor(r.km);
+    for (let i = 1; i <= N; i++) {
+      const work = r.q && i > 2 && i < 9,
+        p = work ? 238 : r.p + (i % 3) * 4;
+      laps.push({
+        lapIndex: i,
+        distance: 100000,
+        time: p + 0.4,
+        avgPace: p,
+        avgHr: work ? 176 : r.hr + (i > N / 2 ? 4 : 0),
+        maxHr: work ? 184 : r.hr + 9,
+        elevGain: 5,
+        totalDescent: 4,
+        adjustedPace: p - 2,
+        mode: 0,
+      });
+    }
+    return JSON.stringify({
+      source: 'activityDetail',
+      labelId: r.id,
+      lapGroups: [
+        { type: 2, laps },
+        { type: -1, laps: [{ lapIndex: 1, distance: r.km * 1e5, time: r.km * r.p, avgHr: r.hr, maxHr: r.hr + 22 }] },
+      ],
+    });
+  },
+  queryEvoLab: a =>
+    a.section === 'trainingLoad'
+      ? 'Training Load Assessment\n========================\n\n' +
+        [0, 1, 2].map(i => `${day(i)}\nComment: Maintaining\nShort-Term Load: 105\nLong-Term Load: 114\nLoad Ratio: 0.92`).join('\n\n')
+      : a.section === 'recovery'
+        ? 'Recovery Status\n========================\n\nRecovery: 88%\nLevel: Fresh\nEstimated Full Recovery: 9h'
+        : 'Fitness Assessment Overview\n========================\n\nVO2max: 55\nRunning Level: 80\nThreshold Pace: 4:10 /km\n5 km Prediction: 19:50\n10 km Prediction: 41:10\nHalf Marathon Prediction: 1:31:34\nMarathon Prediction: 3:11:35\nThreshold HR: 175 bpm',
+  querySleepHrv: () =>
+    'Sleep HRV — x\n========================\nNote: dates are wake-up days.\n\nHRV Assessment — Last 7 days\n========================\n\n' +
+    [...Array(7)]
+      .map((_, i) => `${day(i)}:\n  HRV Avg: ${70 + ((i * 3) % 14)} ms — Normal\n  Normal Range: 64 - 84 ms\n  Baseline: 74 ms`)
+      .join('\n') +
+    `\n\nSleep HRV Time Series — Last 7 days\n========================\n\n${day(0)}:\n  timestamp=1798240190, timezone=4, hrv=76 ms, status=4, confidence=91666`,
+  queryDailyHealthData: () =>
+    'Daily Health Data — Last 7 days | Resting HR (current): 49 bpm\n\n' +
+    [0, 1, 2]
+      .map(
+        i =>
+          `--- ${day(i).replaceAll('-', '')} ---\nSteps: 14,040 | Calories: 1,058 kcal\nTest RHR: 51 bpm\nSleep Summary:\n  Total: 7h 48min | Deep: 1h 39min\n  Sleep HR: Avg 49 bpm`,
+      )
+      .join('\n\n'),
+  queryPersonalRecords: () =>
+    `Running personal records\n1 km: 3:20 (2026-03-19, activity 1)\n5 km: 19:40 (${day(120)}, activity 2)\n10 km: 40:55 (${day(90)}, activity 3)\nHalf marathon: 1:31:10 (${day(200)}, activity 4)\nLongest run: 42 km (2025-11-30, activity 5)`,
+  queryActivityDetail: a =>
+    `Activity detail ${a.labelId} (Outdoor Run)\nDevices: COROS PACE 3 6BCE0B, type 33\nAccessories: ${+a.labelId.slice(-1) % 2 ? 'COROS HEART RATE 44F9A5, type 120' : 'not recorded'}\nGear: not available\nWeather: 8.2 °C, feels 8.5 °C, humidity 95.0 %, wind 6.6 km/h, from NW\nRecovery heart rate: stopped 2026-12-28 10:23:29 +01:00, 164 → 121 bpm; 1 min 134 bpm, 2 min 121 bpm (120 samples)\n  Seconds 1–120 (bpm): 164 164`,
+  queryActivitySummary: () =>
+    '🏃 Outdoor Run Activity Details\n====\n\nWorkout Time: 55:04\nDistance: 11.63 km\nAdjusted Pace: 4:39 /km\nBest Kilometer: 4:16 /km\nAverage Heart Rate: 155 bpm\nAverage Cadence: 169 spm\nAverage Stride Length: 1.25 m\nAverage Power: 264 W\nElevation Gain / Loss: 117 m / 116 m\nTraining Load: 103\nAerobic TE: 2.7\nAnaerobic TE: 0.3',
+  queryTrainingSchedule: a => {
+    const L = Object.entries(cal).filter(([, w]) => w.date >= a.startDate && w.date <= a.endDate);
+    return L.length
+      ? 'Training Schedule\n====\n' + L.map(([i, w]) => `${w.date}: ${w.course.courseName}\n  idInPlan: ${i}`).join('\n')
+      : 'No training schedule found.';
+  },
+  createScheduledWorkout: a => {
+    if (fail === 'hang') return null;
+    const i = String(++last);
+    cal[i] = a;
+    log.push(['create', a]);
+    return `Workout scheduled.\nidInPlan: ${i}`;
+  },
+  updateScheduledWorkout: a => {
+    if (cal[a.idInPlan]?.date !== a.date)
+      return `COROS API error: No standalone scheduled workout with idInPlan ${a.idInPlan} was found on ${a.date}.`;
+    cal[a.idInPlan] = a;
+    log.push(['update', a]);
+    return `Updated. idInPlan: ${a.idInPlan}`;
+  },
 };
-http.createServer((q, s) => { let b = ''; q.on('data', c => b += c).on('end', () => {
-  const u = new URL(q.url, O), J = (o, c = 200, h = {}) => { s.writeHead(c, { 'Content-Type': 'application/json', ...h }); s.end(JSON.stringify(o)); };
-  if (u.pathname === '/_log') return J(log); if (u.pathname === '/_set') { if (u.searchParams.has('fail')) fail = u.searchParams.get('fail'); return J({ n }); }
-  if (u.pathname.includes('oauth-protected')) return J({ resource: O + '/mcp', authorization_servers: [O] });
-  if (u.pathname.includes('oauth-authorization')) return J({ issuer: O, authorization_endpoint: O + '/authorize', token_endpoint: O + '/token', registration_endpoint: O + '/register', revocation_endpoint: O + '/revoke' });
-  if (u.pathname === '/register') { const j = JSON.parse(b); return j.token_endpoint_auth_method === 'none' && j.redirect_uris.length ? J({ client_id: 'cli' }, 201) : J({}, 400); }
-  if (u.pathname === '/authorize') { const p = u.searchParams; codes.abc = p; s.writeHead(302, { Location: `${p.get('redirect_uri')}?code=abc&state=${p.get('state')}` }); return s.end(); }
-  if (u.pathname === '/token') { const p = new URLSearchParams(b); if (p.get('grant_type') === 'refresh_token') { if (p.get('refresh_token') !== refresh) return J({ error: 'invalid_grant' }, 400); n++; valid = 'tok' + n; refresh = 'ref' + n; return J({ access_token: valid, refresh_token: refresh, expires_in: 2592000 }); } const c = codes.abc; if (!c || createHash('sha256').update(p.get('code_verifier')).digest('base64url') !== c.get('code_challenge') || p.get('redirect_uri') !== c.get('redirect_uri')) return J({ error: 'invalid_grant' }, 400); delete codes.abc; return J({ access_token: valid, refresh_token: refresh, expires_in: 86400 }); }
-  if (u.pathname === '/revoke') { log.push(['revoke']); return J({}); }
-  if (u.pathname === '/mcp') { s.writeHead(307, { Location: O + '/eu/mcp' }); return s.end(); }
-  if (u.pathname === '/eu/mcp') { if (q.headers.authorization !== 'Bearer ' + valid) return J({ error: 'x' }, 401); const j = JSON.parse(b), t = T[j.params.name]?.(j.params.arguments); if (t === null) return q.socket.destroy(); if (t === undefined) return J({ jsonrpc: '2.0', id: j.id, error: { code: -1, message: 'unknown tool' } }); s.writeHead(200, { 'Content-Type': 'text/event-stream' }); return s.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: j.id, result: { content: [{ type: 'text', text: j.params.name === 'queryActivityLapData' ? t : JSON.stringify(t) }] } })}\n\n`); }
-  J({}, 404);
-}); }).listen(PORT, () => console.log('mock prêt'));
+http
+  .createServer((q, s) => {
+    let b = '';
+    q.on('data', c => (b += c)).on('end', () => {
+      const u = new URL(q.url, O),
+        J = (o, c = 200, h = {}) => {
+          s.writeHead(c, { 'Content-Type': 'application/json', ...h });
+          s.end(JSON.stringify(o));
+        };
+      if (u.pathname === '/_log') return J(log);
+      if (u.pathname === '/_set') {
+        if (u.searchParams.has('fail')) fail = u.searchParams.get('fail');
+        if (u.searchParams.has('clear')) Object.keys(cal).forEach(k => delete cal[k]);
+        if (u.searchParams.has('run'))
+          all.unshift({
+            id: '4900000000000000' + String(all.length),
+            d: day(0),
+            km: +u.searchParams.get('run'),
+            p: 288,
+            hr: 148,
+            q: false,
+            ts: Math.floor(Date.now() / 1000) - 5000,
+          });
+        return J({ n, cal });
+      }
+      if (u.pathname.includes('oauth-protected')) return J({ resource: O + '/mcp', authorization_servers: [O] });
+      if (u.pathname.includes('oauth-authorization'))
+        return J({
+          issuer: O,
+          authorization_endpoint: O + '/authorize',
+          token_endpoint: O + '/token',
+          registration_endpoint: O + '/register',
+          revocation_endpoint: O + '/revoke',
+        });
+      if (u.pathname === '/register') {
+        const j = JSON.parse(b);
+        return j.token_endpoint_auth_method === 'none' && j.redirect_uris.length ? J({ client_id: 'cli' }, 201) : J({}, 400);
+      }
+      if (u.pathname === '/authorize') {
+        const p = u.searchParams;
+        codes.abc = p;
+        s.writeHead(302, { Location: `${p.get('redirect_uri')}?code=abc&state=${p.get('state')}` });
+        return s.end();
+      }
+      if (u.pathname === '/token') {
+        const p = new URLSearchParams(b);
+        if (p.get('grant_type') === 'refresh_token') {
+          if (p.get('refresh_token') !== refresh) return J({ error: 'invalid_grant' }, 400);
+          n++;
+          valid = 'tok' + n;
+          refresh = 'ref' + n;
+          return J({ access_token: valid, refresh_token: refresh, expires_in: 2592000 });
+        }
+        const c = codes.abc;
+        if (
+          !c ||
+          createHash('sha256').update(p.get('code_verifier')).digest('base64url') !== c.get('code_challenge') ||
+          p.get('redirect_uri') !== c.get('redirect_uri')
+        )
+          return J({ error: 'invalid_grant' }, 400);
+        delete codes.abc;
+        return J({ access_token: valid, refresh_token: refresh, expires_in: 86400 });
+      }
+      if (u.pathname === '/revoke') {
+        log.push(['revoke']);
+        return J({});
+      }
+      if (u.pathname === '/mcp') {
+        s.writeHead(307, { Location: O + '/eu/mcp' });
+        return s.end();
+      }
+      if (u.pathname === '/eu/mcp') {
+        if (q.headers.authorization !== 'Bearer ' + valid) return J({ error: 'x' }, 401);
+        const j = JSON.parse(b),
+          t = T[j.params.name]?.(j.params.arguments);
+        if (t === null) return q.socket.destroy();
+        if (t === undefined) return J({ jsonrpc: '2.0', id: j.id, error: { code: -1, message: 'unknown tool' } });
+        s.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        return s.end(
+          `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: j.id, result: { content: [{ type: 'text', text: j.params.name === 'queryActivityLapData' ? t : JSON.stringify(t) }] } })}\n\n`,
+        );
+      }
+      J({}, 404);
+    });
+  })
+  .listen(PORT, () => console.log('mock prêt'));

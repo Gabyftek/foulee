@@ -1,0 +1,139 @@
+// Travail en arrière-plan, toutes les dix minutes : relève les nouvelles sorties, commente, prévient.
+import { all, now, local, DAY } from './util.js';
+import { poll, lapsStep } from './coros.js';
+import { send } from './push.js';
+import { load, commentDay, commentWeek } from './claude.js';
+import * as X from '../public/lib/context.js';
+import * as A from '../public/lib/analysis.js';
+import { addDays, monday, diffDays, dow, fKm, fPace, totals } from '../public/lib/plan.js';
+
+/* Prochain passage : toutes les heures en journée, et à l'heure choisie pour la séance du jour. */
+export function nextAt(pf, t = now()) {
+  const l = local(pf.tz, t * 1000),
+    m = l.h * 60 + l.m,
+    at = x => t + ((x - m + 1440) % 1440 || 1440) * 60,
+    morning = at((pf.notif?.heure ?? 7) * 60 + 1);
+  return Math.min(morning, m >= 360 && m < 1350 ? t + 3600 : at(390));
+}
+const evalLine = (S, D, x) => {
+  const a = x.act,
+    base = `${fKm(a.km)} à ${fPace(a.pace)} /km${a.adjusted && Math.abs(a.gap - a.pace) >= 3 ? `, ${fPace(a.gap)} à plat` : ''}${a.hr ? `, ${a.hr} bpm` : ''}.`;
+  if (!x.w) return { title: 'Sortie enregistrée', body: base };
+  const e = A.evaluate(x.w, a, D.ctx),
+    low = [...e.C].sort((p, q) => p.v - q.v)[0];
+  return { title: `${x.w.title} : ${e.all}/100`, body: base + (low && low.v < 85 ? ` ${low.name} : ${low.text}` : ' Séance réussie.') };
+};
+async function work(env, u, d, save) {
+  const pf = JSON.parse(u.profile),
+    nt = pf.notif,
+    { date: today, h } = local(pf.tz),
+    c = await env.DB.prepare('SELECT full, error FROM coros WHERE user_id=?').bind(u.id).first(),
+    ai = await env.DB.prepare('SELECT 1 FROM aikey WHERE user_id=? AND error IS NULL').bind(u.id).first(),
+    H = nt?.heure ?? 7;
+  let added = [];
+  if (c?.full && c.error !== 'reconnect') {
+    const dawn = h >= 5 && d.h !== today; // une fois par matin : sommeil, VFC et récupération
+    added = (await poll(env, u, today, dawn)).added.filter(x => diffDays(x, today) <= 2);
+    if (dawn) d.h = today;
+    if (added.length || dawn) for (let i = 0; i < 3 && (await lapsStep(env, u, today)).more; i++);
+  }
+  const sun = dow(today) === 6,
+    wk = sun ? monday(today) : addDays(monday(today), -7),
+    weekDue = d.w !== wk && ((sun && h >= 19) || (dow(today) === 0 && h >= 7)),
+    mornDue = nt && nt.matin !== false && d.m !== today && h >= H && h < H + 5;
+  if (!added.length && !weekDue && !mornDue) return;
+  if (mornDue) d.m = today;
+  if (weekDue) d.w = wk;
+  await save();
+  const { S, D } = await load(env, u);
+  if (mornDue) {
+    const w = S.workouts.find(x => x.date === today && !x.skipped);
+    if (w && !D.M[w.id]) {
+      const y = S.workouts.find(x => x.date === addDays(today, -1)),
+        dl = S.daily[today],
+        a = A.advice({
+          feel: dl?.feel,
+          daily: dl,
+          ratio: dl?.load ?? A.loadRatio(S.runs, today, D.ctx.lthr),
+          workout: w,
+          yesterdayHard: !!(y && D.M[y.id] && y.kind !== 'E'),
+        }),
+        T = totals(w.steps, D.ctx.ePace);
+      await send(env, u.id, {
+        title: `Aujourd'hui : ${w.title}`,
+        body: `${fKm(w.km)}${w.kind !== 'E' && T.workPace && w.steps.some(s => s.p || s.sets?.[0].p) ? `, allure cible ${fPace(T.workPace)} /km` : ''}. ${a.level === 'go' ? 'Feu vert.' : `${a.title} : ${a.why[0]}`}`,
+        url: '/#seance/' + today,
+        tag: 'matin',
+      });
+    }
+  }
+  for (const date of added) {
+    const x = X.dayOf(S, D, date);
+    if (!x.act) continue;
+    let msg = evalLine(S, D, x);
+    if (ai && pf.auto !== false)
+      try {
+        msg = { title: msg.title, body: (await commentDay(env, u, date)).resume };
+      } catch (e) {
+        console.error('commentaire', e.message);
+      }
+    if (nt && nt.bilan !== false) await send(env, u.id, { ...msg, url: '/#seance/' + (x.w?.date || date), tag: 'seance' });
+  }
+  if (weekDue && S.runs.some(r => r.date >= wk && r.date <= addDays(wk, 6))) {
+    const R = S.runs.filter(r => r.date >= wk && r.date <= addDays(wk, 6)),
+      km = R.reduce((t, r) => t + r.km, 0),
+      goal = S.workouts.filter(w => monday(w.date) === wk && !w.skipped).reduce((t, w) => t + w.km, 0);
+    let body = `${fKm(km)} en ${new Set(R.map(r => r.date)).size} jours${goal ? `, pour ${fKm(goal)} prévus` : ''}.`;
+    if (ai && pf.auto !== false && !S.comments.some(c => c.k === 's:' + wk))
+      try {
+        body = (await commentWeek(env, u, wk)).resume;
+      } catch (e) {
+        console.error('bilan', e.message);
+      }
+    if (nt && nt.semaine !== false) await send(env, u.id, { title: 'Ta semaine en bref', body, url: '/#semaine/' + wk, tag: 'semaine' });
+  }
+}
+async function clean(env) {
+  const t = now(),
+    day = new Date().toISOString().slice(0, 10);
+  if ((await env.DB.prepare(`SELECT v FROM kv WHERE k='clean'`).first())?.v === day) return;
+  const q = (s, ...b) => env.DB.prepare(s).bind(...b);
+  await env.DB.batch([
+    q(`INSERT OR REPLACE INTO kv VALUES('clean',?)`, day),
+    ...['logins', 'codes', 'oauth', 'oreq', 'grants', 'shares'].map(x => q(`DELETE FROM ${x} WHERE expires<?`, t)),
+    q('DELETE FROM attempts WHERE reset<?', t),
+    q(`DELETE FROM proposals WHERE date<? OR status<>'new'`, new Date((t - 2 * DAY) * 1000).toISOString().slice(0, 10)),
+    q('DELETE FROM slots WHERE date<?', new Date((t - 3 * DAY) * 1000).toISOString().slice(0, 10)),
+    q(`DELETE FROM workouts WHERE plan_id IN (SELECT id FROM plans WHERE active=-1 AND json_extract(data,'$.deletedAt')<?)`, t - 30 * DAY),
+    q(`DELETE FROM plans WHERE active=-1 AND json_extract(data,'$.deletedAt')<?`, t - 30 * DAY),
+  ]);
+}
+export async function tick(env) {
+  const t = now();
+  for (const j of await all(env, 'SELECT * FROM jobs WHERE next<=? ORDER BY next LIMIT 2', t)) {
+    // Réservé d'abord : deux passages simultanés ne font pas deux fois le même travail.
+    if (
+      !(await env.DB.prepare('UPDATE jobs SET next=? WHERE user_id=? AND next=? RETURNING user_id')
+        .bind(t + 900, j.user_id, j.next)
+        .first())
+    )
+      continue;
+    const u = await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(j.user_id).first(),
+      d = JSON.parse(j.data);
+    if (!u) {
+      await env.DB.prepare('DELETE FROM jobs WHERE user_id=?').bind(j.user_id).run();
+      continue;
+    }
+    const save = n =>
+      env.DB.prepare('UPDATE jobs SET data=?, next=COALESCE(?,next) WHERE user_id=?')
+        .bind(JSON.stringify(d), n ?? null, u.id)
+        .run();
+    try {
+      await work(env, u, d, save);
+    } catch (e) {
+      console.error('passage', e.message);
+    }
+    await save(nextAt(JSON.parse(u.profile)));
+  }
+  await clean(env);
+}

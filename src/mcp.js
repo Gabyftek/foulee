@@ -1,0 +1,352 @@
+// Point d'accès pour Claude (Model Context Protocol). Sans état : chaque demande porte tout ce qu'il faut.
+// Deux générations du protocole sont comprises : avec « initialize » (2025) et sans (2026-07-28).
+import { Fail, json, limit, local, now } from './util.js';
+import { bearer } from './oauth.js';
+import { load, commentBody, saveComment } from './claude.js';
+import { notify } from './push.js';
+import { poll, lapsStep } from './coros.js';
+import * as X from '../public/lib/context.js';
+import { addDays, monday, diffDays, stepLines, fKm, predict, vdot } from '../public/lib/plan.js';
+import { build } from '../public/lib/import.js';
+const OLD = ['2025-11-25', '2025-06-18', '2025-03-26'],
+  NEW = '2026-07-28',
+  META = 'io.modelcontextprotocol/',
+  INFO = { name: 'foulee', title: 'Foulée', version: '3.0.0' };
+const ABOUT = `Foulée est le carnet d'entraînement de course à pied de la personne : son plan, ses sorties, sa forme. Tu y joues le rôle de son entraîneur.
+Pour commenter les séances : appelle seances_a_commenter, puis commenter_seance une fois par séance reçue, puis commenter_semaine si un bilan est demandé. Les commentaires s'affichent dans l'appli.
+Pour changer une séance à venir, utilise proposer_modification : la personne accepte ou refuse dans l'appli.
+${X.GUIDE}`;
+
+const DATE = { type: 'string', pattern: '^\\d{4}-\\d\\d-\\d\\d$', description: 'Date AAAA-MM-JJ' };
+const body = {
+  resume: { type: 'string', maxLength: 200, description: 'L’essentiel en une phrase de 20 mots au plus, affichée sur l’accueil' },
+  commentaire: { type: 'string', maxLength: 2500, description: 'Le commentaire, 3 à 6 phrases en texte simple, sans titre ni liste' },
+  conseil: { type: 'string', maxLength: 500, description: 'Une action concrète pour la suite, en une ou deux phrases' },
+};
+const tool = (name, title, description, properties, required, write) => ({
+  name,
+  title,
+  description,
+  inputSchema: { type: 'object', properties, required, additionalProperties: false },
+  annotations: { title, readOnlyHint: !write, destructiveHint: false, idempotentHint: write !== 'add', openWorldHint: false },
+});
+const TOOLS = [
+  tool(
+    'seances_a_commenter',
+    'Séances à commenter',
+    'Renvoie les séances courues récemment et pas encore commentées, avec le prévu, le réalisé, les tours, la météo, la forme et le contexte du plan. Récupère d’abord les nouvelles sorties depuis COROS. À appeler quand la personne demande de commenter ses séances. Enregistre ensuite chaque commentaire avec commenter_seance.',
+    { jours: { type: 'integer', minimum: 1, maximum: 30, description: 'Remonter jusqu’à ce nombre de jours, 10 par défaut' } },
+    [],
+  ),
+  tool(
+    'voir_seance',
+    'Voir une séance',
+    'Renvoie le dossier complet d’une journée : séance prévue, sortie réalisée, tours, répétitions, météo, ressenti, et le commentaire déjà enregistré s’il existe.',
+    { date: DATE },
+    ['date'],
+  ),
+  tool(
+    'voir_forme',
+    'Voir la forme',
+    'Renvoie la forme actuelle : niveau, records, prévisions de course, volumes des 8 dernières semaines, répartition des intensités, sommeil et variabilité cardiaque.',
+    {},
+    [],
+  ),
+  tool(
+    'voir_plan',
+    'Voir le plan',
+    'Renvoie les séances prévues entre deux dates, 14 prochains jours par défaut, 120 jours au plus.',
+    { du: DATE, au: DATE },
+    [],
+  ),
+  tool(
+    'commenter_seance',
+    'Commenter une séance',
+    'Enregistre ton commentaire d’une séance courue dans Foulée. Remplace le commentaire précédent de cette séance s’il y en a un.',
+    { date: { ...DATE, description: 'Date de la séance, telle que donnée par seances_a_commenter ou voir_seance' }, ...body },
+    ['date', 'resume', 'commentaire'],
+    true,
+  ),
+  tool(
+    'commenter_semaine',
+    'Écrire le bilan de semaine',
+    'Enregistre ton bilan d’une semaine d’entraînement dans Foulée. Remplace le bilan précédent de cette semaine s’il y en a un.',
+    { lundi: { ...DATE, description: 'Lundi de la semaine, AAAA-MM-JJ' }, ...body },
+    ['lundi', 'resume', 'commentaire'],
+    true,
+  ),
+  tool(
+    'proposer_modification',
+    'Proposer une modification du plan',
+    'Propose un changement pour une séance d’aujourd’hui ou à venir. Rien ne change tant que la personne n’a pas accepté dans l’appli. Utilise-le quand la forme, une douleur ou une séance manquée justifie d’adapter le plan, ou quand la personne te le demande.',
+    {
+      date: { ...DATE, description: 'Jour de la séance à changer, ou jour libre à remplir' },
+      action: {
+        type: 'string',
+        enum: ['remplacer', 'repos', 'deplacer'],
+        description:
+          'remplacer : nouvelle séance ce jour-là. repos : annuler la séance. deplacer : la mettre un autre jour (échange si le jour est pris)',
+      },
+      raison: { type: 'string', maxLength: 400, description: 'Pourquoi, en une ou deux phrases adressées à la personne' },
+      titre: { type: 'string', maxLength: 100, description: 'Pour remplacer : titre court de la séance' },
+      etapes: {
+        type: 'string',
+        maxLength: 1000,
+        description:
+          'Pour remplacer : étapes séparées par « + ». Exemples : « 10 km facile à 4:35-5:00 » ; « 3 km échauffement + 5 x 1000 m à 3:30 récup 90 s + 2 km retour au calme ». Allures en min:s par km.',
+      },
+      nouvelle_date: { ...DATE, description: 'Pour déplacer : nouveau jour' },
+    },
+    ['date', 'action', 'raison'],
+    'add',
+  ),
+];
+
+const day = (v, what = 'date') => {
+  if (!/^\d{4}-\d\d-\d\d$/.test(v || '') || Number.isNaN(Date.parse(v)))
+    throw new Fail(400, `${what} : écris la date sous la forme AAAA-MM-JJ.`);
+  return v;
+};
+const shown = c =>
+  `Commentaire enregistré le ${new Date(c.created * 1000).toISOString().slice(0, 10)} : ${c.body.resume} ${c.body.texte} ${c.body.conseil}`.trim();
+/* Va chercher les nouvelles sorties avant de répondre, pour que la personne n'ait pas à ouvrir l'appli. */
+async function refresh(env, u, today) {
+  const c = await env.DB.prepare('SELECT synced, full FROM coros WHERE user_id=? AND error IS NOT ?').bind(u.id, 'reconnect').first();
+  if (!c?.full) return '';
+  try {
+    if (now() - c.synced > 600) await poll(env, u, today, now() - c.synced > 6 * 3600);
+    for (let i = 0; i < 3 && (await lapsStep(env, u, today)).more; i++);
+    return '';
+  } catch (e) {
+    return `Les dernières sorties n'ont pas pu être récupérées depuis COROS (${e.message}). Il en manque peut-être.`;
+  }
+}
+const run = {
+  async seances_a_commenter({ env, u, a }) {
+    const today = local(JSON.parse(u.profile).tz).date,
+      warn = await refresh(env, u, today),
+      { S, D } = await load(env, u),
+      L = X.pending(S, D, today, Math.min(30, Math.max(1, a.jours | 0 || 10))),
+      now4 = L.slice(-4),
+      m = X.pendingWeek(S, today),
+      last = S.comments
+        .slice(0, 4)
+        .map(
+          c =>
+            `- ${c.k.slice(2)}${c.k[0] === 's' ? ' (bilan de semaine)' : ''} : ${c.body.resume}${c.body.conseil ? ` Conseil : ${c.body.conseil}` : ''}`,
+        );
+    const out = [];
+    if (warn) out.push(warn);
+    out.push(
+      now4.length
+        ? `${L.length} séance(s) à commenter${L.length > 4 ? `, voici les ${now4.length} plus récentes ; rappelle cet outil ensuite pour les autres` : ''}. Appelle commenter_seance pour chacune, avec la date indiquée.`
+        : 'Aucune séance à commenter : tout est à jour.',
+      ...now4.map(d => X.dossier(S, D, d, today)),
+    );
+    if (m) out.push(`Le bilan de la semaine du ${m} n'est pas encore écrit : écris-le avec commenter_semaine.`, X.weekText(S, D, m, today));
+    if (now4.length || m)
+      out.push(
+        '## Contexte',
+        X.formText(S, D, today),
+        '## Prochaines séances',
+        X.planText(S, D, today, addDays(today, 7)),
+        ...(last.length ? ['## Tes derniers commentaires', ...last] : []),
+        X.GUIDE,
+      );
+    return out.join('\n\n');
+  },
+  async voir_seance({ env, u, a }) {
+    const d = day(a.date),
+      { S, D, today } = await load(env, u, 400),
+      c = S.comments.find(c => c.k === X.commentKey(S, D, d));
+    return X.dossier(S, D, d, today) + (c ? '\n\n' + shown(c) : '');
+  },
+  async voir_forme({ env, u }) {
+    const { S, D, today } = await load(env, u);
+    return X.formText(S, D, today);
+  },
+  async voir_plan({ env, u, a }) {
+    const { S, D, today } = await load(env, u, 60),
+      from = a.du ? day(a.du, 'du') : today,
+      to = a.au ? day(a.au, 'au') : addDays(from, 13);
+    if (diffDays(from, to) < 0 || diffDays(from, to) > 120) throw new Fail(400, 'Choisis une période de 120 jours au plus.');
+    return `Nous sommes le ${today}. ${D.plan ? `Plan actif : « ${D.plan.name} ».` : 'Aucun plan actif.'}\n${X.planText(S, D, from, to)}`;
+  },
+  async commenter_seance({ env, u, a, wait }) {
+    const d = day(a.date),
+      b = commentBody(a),
+      { S, D } = await load(env, u, 60),
+      x = X.dayOf(S, D, d);
+    if (!x.act) throw new Fail(400, `Aucune sortie n'est enregistrée pour le ${d}. Vérifie la date avec seances_a_commenter.`);
+    const fresh = !S.comments.some(c => c.k === 'j:' + x.date);
+    await saveComment(env, u.id, 'j:' + x.date, b, 'claude');
+    if (fresh)
+      wait(
+        notify(env, u.id, 'claude', {
+          title: 'Claude a commenté ta séance',
+          body: b.resume,
+          url: '/#seance/' + (x.w?.date || x.date),
+          tag: 'claude',
+        }),
+      );
+    return `Commentaire enregistré pour le ${x.date}. Il est visible dans Foulée.`;
+  },
+  async commenter_semaine({ env, u, a, wait }) {
+    const m = day(a.lundi, 'lundi');
+    if (monday(m) !== m) throw new Fail(400, `Le ${m} n'est pas un lundi. Le lundi de cette semaine est le ${monday(m)}.`);
+    const b = commentBody(a),
+      { S } = await load(env, u, 60);
+    if (!S.runs.some(r => r.date >= m && r.date <= addDays(m, 6))) throw new Fail(400, 'Aucune sortie enregistrée cette semaine-là.');
+    const fresh = !S.comments.some(c => c.k === 's:' + m);
+    await saveComment(env, u.id, 's:' + m, b, 'claude');
+    if (fresh)
+      wait(notify(env, u.id, 'claude', { title: 'Ton bilan de semaine est prêt', body: b.resume, url: '/#semaine/' + m, tag: 'claude' }));
+    return `Bilan enregistré pour la semaine du ${m}.`;
+  },
+  async proposer_modification({ env, u, a, wait }) {
+    const d = day(a.date),
+      { S, D, today } = await load(env, u, 60);
+    if (!D.plan) throw new Fail(400, "La personne n'a pas de plan actif.");
+    if (d < today) throw new Fail(400, 'Cette séance est passée : seules les séances d’aujourd’hui ou à venir peuvent changer.');
+    const raison = String(a.raison || '')
+      .trim()
+      .slice(0, 400);
+    if (!raison) throw new Fail(400, 'Explique la raison du changement.');
+    const w = S.workouts.find(x => x.date === d),
+      p = { action: a.action, raison, avant: w ? { id: w.id, title: w.title, km: w.km } : null };
+    if (a.action === 'remplacer') {
+      const best = D.best,
+        r = build(
+          d,
+          String(a.titre || '').trim(),
+          String(a.etapes || ''),
+          {
+            today,
+            ePace: D.ctx.ePace,
+            paces: D.paces,
+            semi: best ? predict(vdot(best.m, best.sec), 21097.5) / 21.0975 : null,
+            race: D.plan.race,
+            raceDate: D.plan.raceDate,
+          },
+          w?.kind === 'C' ? 'C' : null,
+        );
+      if (!r.w) throw new Fail(400, 'Étapes non comprises. Suis le format des exemples, avec des distances ou des durées.');
+      if (r.bad.length) throw new Fail(400, `Étapes non comprises : ${r.bad.slice(0, 3).join(' ; ')}`);
+      p.apres = { ...r.w, why: raison };
+    } else if (a.action === 'repos' || a.action === 'deplacer') {
+      if (!w) throw new Fail(400, `Aucune séance n'est prévue le ${d}.`);
+      if (a.action === 'deplacer') {
+        p.vers = day(a.nouvelle_date, 'nouvelle_date');
+        if (p.vers < today || p.vers === d) throw new Fail(400, 'Choisis un autre jour, à venir.');
+      }
+    } else throw new Fail(400, 'action : remplacer, repos ou deplacer.');
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE proposals SET status='old' WHERE user_id=? AND date=? AND status='new'`).bind(u.id, d),
+      env.DB.prepare(`INSERT INTO proposals VALUES(?,?,?,?,'new',?)`).bind(crypto.randomUUID(), u.id, d, JSON.stringify(p), now()),
+    ]);
+    wait(notify(env, u.id, 'claude', { title: 'Claude propose un changement', body: raison, url: '/#jour', tag: 'proposition' }));
+    return `Proposition enregistrée${p.apres ? ` : ${p.apres.title}, ${fKm(p.apres.km)} (${stepLines(p.apres.steps).join(' ; ')})` : ''}. La personne doit l'accepter dans Foulée pour qu'elle s'applique.`;
+  },
+};
+
+const oops = (id, code, message, status = 200, data) =>
+  json({ jsonrpc: '2.0', id: id ?? null, error: { code, message, ...(data ? { data } : {}) } }, status);
+const unb = s => {
+  const m = /^=\?base64\?(.*)\?=$/.exec(s || '');
+  try {
+    return m ? new TextDecoder().decode(Uint8Array.from(atob(m[1]), c => c.charCodeAt(0))) : s;
+  } catch {
+    return null;
+  }
+};
+async function handle(x, m) {
+  const { req } = x,
+    p = m.params || {},
+    pv = p._meta?.[META + 'protocolVersion'],
+    head = req.headers.get('MCP-Protocol-Version'),
+    modern = !!pv || head === NEW;
+  if (typeof m.method !== 'string' || m.id === undefined || m.id === null) return null; // notification ou réponse : rien à renvoyer
+  if (modern) {
+    if ((pv && pv !== NEW) || (!pv && head !== NEW))
+      return oops(m.id, -32022, 'Unsupported protocol version', 400, { supported: [NEW, ...OLD], requested: pv || head });
+    const h = req.headers.get('Mcp-Method'),
+      n = req.headers.get('Mcp-Name');
+    if (pv !== head || (h && h !== m.method) || (n && m.method === 'tools/call' && unb(n) !== p.name))
+      return oops(m.id, -32020, 'Header mismatch', 400);
+  } else if (head && !OLD.includes(head) && m.method !== 'initialize')
+    return oops(m.id, -32022, 'Unsupported protocol version', 400, { supported: [NEW, ...OLD], requested: head });
+  const ok = (r, cache) =>
+    json({
+      jsonrpc: '2.0',
+      id: m.id,
+      result: modern
+        ? {
+            resultType: 'complete',
+            ...(cache ? { ttlMs: 3600000, cacheScope: 'public' } : {}),
+            ...r,
+            _meta: { [META + 'serverInfo']: INFO },
+          }
+        : r,
+    });
+  switch (m.method) {
+    case 'initialize':
+      return ok({
+        protocolVersion: OLD.includes(p.protocolVersion) ? p.protocolVersion : OLD[0],
+        capabilities: { tools: {} },
+        serverInfo: INFO,
+        instructions: ABOUT,
+      });
+    case 'server/discover':
+      return ok({ supportedVersions: [NEW, ...OLD], capabilities: { tools: {} }, serverInfo: INFO, instructions: ABOUT }, true);
+    case 'ping':
+      return ok({});
+    case 'tools/list':
+      return ok({ tools: TOOLS }, true);
+    case 'tools/call': {
+      const f = Object.hasOwn(run, p.name) && run[p.name];
+      if (!f) return oops(m.id, -32602, 'Unknown tool: ' + String(p.name).slice(0, 80));
+      try {
+        await limit(x.env, 'mcp:' + x.u.id, 240, 3600);
+        const t = await f({ ...x, a: p.arguments && typeof p.arguments === 'object' ? p.arguments : {} });
+        return ok({ content: [{ type: 'text', text: t.slice(0, 140000) }], isError: false });
+      } catch (e) {
+        if (!(e instanceof Fail)) console.error('mcp', p.name, e.stack || e);
+        return ok({
+          content: [{ type: 'text', text: e instanceof Fail ? e.message : 'Erreur du serveur Foulée. Réessaie dans un instant.' }],
+          isError: true,
+        });
+      }
+    }
+    default:
+      return oops(m.id, -32601, 'Method not found', modern ? 404 : 200);
+  }
+}
+export async function mcp(env, req, url, wait) {
+  const from = req.headers.get('Origin');
+  if (from && from !== url.origin && !/^https:\/\/([\w-]+\.)*claude\.(ai|com)$/.test(from)) return json({ error: 'forbidden_origin' }, 403);
+  const u = await bearer(env, req);
+  if (!u)
+    return json({ error: 'invalid_token', error_description: 'Connexion à Foulée nécessaire' }, 401, {
+      'WWW-Authenticate': `Bearer ${req.headers.get('Authorization') ? 'error="invalid_token", ' : ''}resource_metadata="${url.origin}/.well-known/oauth-protected-resource/mcp"`,
+    });
+  if (req.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+  const raw = await req.text();
+  if (raw.length > 200000) return oops(null, -32600, 'Request too large', 413);
+  let m;
+  try {
+    m = JSON.parse(raw);
+  } catch {
+    return oops(null, -32700, 'Parse error', 400);
+  }
+  const x = { env, req, u, wait };
+  if (Array.isArray(m)) {
+    const L = [];
+    for (const y of m.slice(0, 20)) {
+      const r = y && typeof y === 'object' ? await handle(x, y) : oops(null, -32600, 'Invalid request');
+      if (r) L.push(await r.json());
+    }
+    return L.length ? json(L) : new Response(null, { status: 202 });
+  }
+  if (!m || typeof m !== 'object') return oops(null, -32600, 'Invalid request', 400);
+  return (await handle(x, m)) || new Response(null, { status: 202 });
+}
