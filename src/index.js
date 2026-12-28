@@ -654,7 +654,15 @@ export default {
         x.u = await userOf(env, req);
         if (!x.u) throw new Fail(401, 'Connecte-toi.');
       }
-      const r = await h(x);
+      // Le travail va à son terme même si la page est fermée entre-temps : une synchronisation coupée resterait verrouillée.
+      const work = Promise.resolve(h(x));
+      ctx.waitUntil(
+        work.then(
+          () => {},
+          () => {},
+        ),
+      );
+      const r = await work;
       return r instanceof Response ? r : json(r);
     } catch (e) {
       if (!(e instanceof Fail)) console.error(e.stack || e);
