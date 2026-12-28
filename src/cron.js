@@ -4,6 +4,7 @@ import { link } from './watch.js';
 import { send } from './push.js';
 import { load, commentDay, commentWeek } from './claude.js';
 import * as X from '../public/lib/context.js';
+import { review } from '../public/lib/coach.js';
 import * as A from '../public/lib/analysis.js';
 import { addDays, monday, diffDays, dow, fKm, fPace, totals } from '../public/lib/plan.js';
 
@@ -78,6 +79,14 @@ async function work(env, u, d, save) {
         console.error('commentaire', e.message);
       }
     if (nt && nt.bilan !== false) await send(env, u.id, { ...msg, url: '/#seance/' + (x.w?.date || date), tag: 'seance' });
+  }
+  // Le coach prévient une seule fois par proposition.
+  if (nt && nt.coach !== false && (added.length || mornDue)) {
+    const r = review(S, D, today)?.prop;
+    if (r && d.c !== r.k) {
+      d.c = r.k;
+      await send(env, u.id, { title: 'Ton coach propose : ' + r.title, body: r.text, url: '/#jour/coach', tag: 'coach' });
+    }
   }
   if (weekDue && S.runs.some(r => r.date >= wk && r.date <= addDays(wk, 6))) {
     const R = S.runs.filter(r => r.date >= wk && r.date <= addDays(wk, 6)),

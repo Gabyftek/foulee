@@ -116,6 +116,7 @@ export function evaluate(w, a, ctx) {
       k: 'allure',
       name: "Allure d'effort",
       v,
+      dev: x, // écart relatif à la cible : positif si trop lent
       goal: fPace(T.workPace) + ' /km',
       real: ef.km ? fPace(ef.pace) + ' /km' : '–',
       text:
@@ -132,6 +133,7 @@ export function evaluate(w, a, ctx) {
           k: 'fc',
           name: "FC d'effort",
           v: v2,
+          side: y > t[1] ? 1 : y < t[0] ? -1 : 0, // au-dessus, sous ou dans la zone
           goal: `${t[0]}–${t[1]} bpm`,
           real: y + ' bpm',
           text:

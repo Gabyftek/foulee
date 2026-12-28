@@ -19,6 +19,8 @@
   --gr: #22d3a5;
   --rd: #ff6f86;
   --dim: #444d80;
+  --r: 18px;
+  --r2: 12px;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --spring: cubic-bezier(0.3, 1.5, 0.5, 1);
   color-scheme: dark;
@@ -32,7 +34,10 @@
 }
 body {
   margin: 0;
-  background: var(--bg);
+  background:
+    radial-gradient(90vw 420px at 8% -120px, rgba(2, 228, 241, 0.16), transparent 70%),
+    radial-gradient(90vw 460px at 100% -80px, rgba(169, 112, 236, 0.2), transparent 70%), var(--bg);
+  background-repeat: no-repeat;
   color: var(--ink);
   font:
     400 15px/1.45 Archivo,
@@ -228,8 +233,9 @@ svg.i {
   position: sticky;
   top: 0;
   z-index: 6;
-  background: var(--bar);
-  border-bottom: 1px solid var(--line);
+  background: rgba(16, 20, 42, 0.78);
+  backdrop-filter: blur(18px) saturate(1.5);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
   padding-top: env(safe-area-inset-top);
 }
 header.bar > div {
@@ -255,7 +261,7 @@ header.bar > div {
   width: 36px;
   height: 36px;
   border: 1.5px solid var(--cy);
-  border-radius: 7px;
+  border-radius: var(--r2);
   background: #0b2536;
   flex: none;
 }
@@ -277,7 +283,7 @@ header.bar > div {
   align-items: center;
   gap: 0.5rem;
   padding: 0.5rem 0.8rem;
-  border-radius: 7px;
+  border-radius: var(--r2);
   color: var(--mute);
   text-decoration: none;
   font-weight: 600;
@@ -344,13 +350,18 @@ nav a {
 }
 nav.tabs {
   position: fixed;
-  inset: auto 0 0;
+  inset: auto 0.75rem calc(0.6rem + env(safe-area-inset-bottom));
   z-index: 6;
-  background: var(--bar);
-  border-top: 1px solid var(--line);
+  max-width: 480px;
+  margin-inline: auto;
+  background: rgba(24, 30, 60, 0.74);
+  backdrop-filter: blur(20px) saturate(1.6);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 24px;
+  box-shadow: 0 12px 32px rgba(2, 4, 14, 0.6);
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  padding: 0.25rem 0.25rem calc(0.25rem + env(safe-area-inset-bottom));
+  padding: 0.3rem;
 }
 nav.tabs a {
   display: grid;
@@ -362,7 +373,7 @@ nav.tabs a {
   font-weight: 600;
   color: var(--mute);
   text-decoration: none;
-  border-radius: 8px;
+  border-radius: var(--r);
 }
 nav.tabs a {
   transition: color 0.2s;
@@ -378,22 +389,25 @@ nav.tabs a[aria-current] svg {
     transform: translateY(-3px) scale(1.1);
   }
 }
+nav.tabs a {
+  overflow: visible;
+}
+nav.tabs a > :not(.ind) {
+  position: relative;
+  z-index: 1;
+}
 nav.tabs .ind {
   position: absolute;
-  top: 0;
-  left: 50%;
-  width: 30px;
-  height: 3px;
-  margin-left: -15px;
-  border-radius: 0 0 3px 3px;
-  background: var(--cy);
-  box-shadow: 0 2px 10px var(--cy);
+  inset: 0;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(2, 228, 241, 0.24), rgba(2, 228, 241, 0.09));
+  box-shadow: inset 0 0 0 1px rgba(2, 228, 241, 0.35);
   view-transition-name: repere-bas;
 }
 main {
   max-width: 1360px;
   margin: 0 auto;
-  padding: 1rem 1rem calc(6rem + env(safe-area-inset-bottom));
+  padding: 1rem 1rem calc(7rem + env(safe-area-inset-bottom));
 }
 .hello {
   display: flex;
@@ -434,7 +448,7 @@ main {
 .panel {
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--r);
   padding: 1.05rem;
   min-width: 0;
 }
@@ -462,7 +476,7 @@ main {
 .tile {
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--r);
   padding: 0.75rem 0.9rem;
   display: flex;
   flex-direction: column;
@@ -488,8 +502,8 @@ main {
   display: inline-block;
   font-size: 0.8rem;
   font-weight: 650;
-  padding: 0.12rem 0.5rem;
-  border-radius: 4px;
+  padding: 0.12rem 0.6rem;
+  border-radius: 99px;
   border: 1px solid;
   white-space: nowrap;
   line-height: 1.4;
@@ -517,7 +531,7 @@ main {
 .btn {
   min-height: 44px;
   padding: 0.5rem 1rem;
-  border-radius: 7px;
+  border-radius: var(--r2);
   border: 1px solid var(--line);
   background: var(--in);
   font-weight: 650;
@@ -555,6 +569,7 @@ main {
   border-color: var(--mute);
 }
 .btn.main {
+  box-shadow: 0 6px 18px rgba(2, 228, 241, 0.2);
   background: var(--cy);
   border-color: var(--cy);
   color: #04222b;
@@ -616,7 +631,7 @@ main {
   width: 44px;
   height: 44px;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--r2);
   background: var(--panel);
   display: grid;
   place-items: center;
@@ -629,21 +644,21 @@ main {
   flex-wrap: wrap;
   background: #33240f;
   border: 1px solid #75501f;
-  border-radius: 8px;
+  border-radius: var(--r);
   padding: 0.9rem 1.05rem;
   margin-bottom: 1rem;
 }
 .box {
   background: var(--in);
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--r2);
   padding: 0.85rem;
 }
 .note {
   color: var(--mute);
   font-size: 0.86rem;
   background: var(--in);
-  border-radius: 6px;
+  border-radius: 10px;
   padding: 0.6rem 0.8rem;
 }
 .hero {
@@ -709,17 +724,14 @@ main {
 .dots li + li {
   margin-top: 0.3rem;
 }
-.adv {
-  border-left: 4px solid var(--line);
-}
 .adv.go {
-  border-left-color: var(--gr);
+  background: linear-gradient(200deg, rgba(34, 211, 165, 0.14), var(--panel) 45%);
 }
 .adv.ease {
-  border-left-color: var(--or);
+  background: linear-gradient(200deg, rgba(255, 162, 74, 0.17), var(--panel) 45%);
 }
 .adv.rest {
-  border-left-color: var(--rd);
+  background: linear-gradient(200deg, rgba(255, 111, 134, 0.18), var(--panel) 45%);
 }
 .scale {
   border: 0;
@@ -742,7 +754,7 @@ main {
   min-height: 42px;
   border: 1px solid var(--line);
   background: var(--in);
-  border-radius: 5px;
+  border-radius: 10px;
   font-weight: 600;
 }
 .scale button[aria-pressed='true'],
@@ -779,7 +791,7 @@ main {
   position: relative;
   display: inline-flex;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--r2);
   background: var(--in);
   padding: 3px;
   gap: 2px;
@@ -791,7 +803,7 @@ main {
   top: 3px;
   bottom: 3px;
   width: 0;
-  border-radius: 5px;
+  border-radius: 10px;
   background: var(--line);
   box-shadow: inset 0 -2px var(--cy);
   transition:
@@ -804,7 +816,7 @@ main {
   background: none;
   min-height: 38px;
   padding: 0.2rem 0.7rem;
-  border-radius: 5px;
+  border-radius: 10px;
   font-weight: 600;
   color: var(--mute);
   transition: color 0.2s;
@@ -823,7 +835,7 @@ main {
   border: 0;
   background: none;
   padding: 0.5rem 0.4rem;
-  border-radius: 6px;
+  border-radius: 10px;
   min-height: 54px;
 }
 .day:hover,
@@ -976,7 +988,7 @@ main {
 }
 .rows .me {
   background: var(--in);
-  border-radius: 6px;
+  border-radius: 10px;
   box-shadow: inset 3px 0 var(--cy);
 }
 /* Évaluation */
@@ -998,7 +1010,7 @@ main {
 .cr {
   background: var(--in);
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--r2);
   padding: 0.85rem;
 }
 .cr > * + * {
@@ -1075,7 +1087,7 @@ main {
 .wk {
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--r);
   margin-top: 0.6rem;
 }
 .wk.cur {
@@ -1106,7 +1118,7 @@ main {
   grid-template-columns: 3.6rem 1fr;
   align-items: center;
   gap: 0.5rem;
-  border-radius: 6px;
+  border-radius: 10px;
   min-width: 0;
 }
 .cell .cd {
@@ -1133,7 +1145,7 @@ main {
   text-align: left;
   border: 0;
   border-left: 4px solid var(--dim);
-  border-radius: 5px;
+  border-radius: 10px;
   background: var(--in);
   padding: 0.55rem 0.7rem;
   min-height: 46px;
@@ -1247,7 +1259,7 @@ main {
   z-index: 2;
   background: var(--bar);
   border: 1px solid var(--cy);
-  border-radius: 5px;
+  border-radius: 10px;
   padding: 0.35rem 0.6rem;
   font-size: 0.82rem;
   line-height: 1.35;
@@ -1426,7 +1438,7 @@ textarea {
   margin-top: 0.3rem;
   padding: 0.5rem 0.7rem;
   border: 1px solid #525c92;
-  border-radius: 7px;
+  border-radius: var(--r2);
   background: var(--bg);
   font-size: 16px;
   font-weight: 400;
@@ -1544,14 +1556,14 @@ dialog h2 {
   background: none;
   font-size: 1.6rem;
   line-height: 1;
-  border-radius: 8px;
+  border-radius: var(--r);
   flex: none;
 }
 #toast {
   position: fixed;
   left: 1rem;
   right: 1rem;
-  bottom: calc(5.4rem + env(safe-area-inset-bottom));
+  bottom: calc(6.2rem + env(safe-area-inset-bottom));
   width: fit-content;
   max-width: min(480px, calc(100% - 2rem));
   margin: auto;
@@ -1561,7 +1573,7 @@ dialog h2 {
   background: var(--ink);
   color: #0b0e1d;
   padding: 0.75rem 1rem;
-  border-radius: 8px;
+  border-radius: var(--r);
   font-weight: 600;
   opacity: 0;
   visibility: hidden;
@@ -1611,7 +1623,7 @@ dialog #toast.on {
   }
   dialog {
     margin: auto;
-    border-radius: 10px;
+    border-radius: var(--r);
     translate: 0 26px;
     opacity: 0;
   }
@@ -1763,7 +1775,7 @@ dialog #toast.on {
 .chg > div {
   background: var(--in);
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--r2);
   padding: 0.7rem 0.85rem;
   display: grid;
   gap: 0.15rem;
@@ -1792,7 +1804,7 @@ dialog #toast.on {
   width: 100%;
   text-align: left;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--r);
   background: var(--in);
   padding: 0.75rem 0.9rem;
   min-height: 52px;
@@ -1835,7 +1847,7 @@ dialog #toast.on {
 }
 .drop {
   border: 1.5px dashed transparent;
-  border-radius: 8px;
+  border-radius: var(--r);
 }
 .drop.over {
   border-color: var(--cy);
@@ -2185,6 +2197,381 @@ details.more[open] > summary::after,
     transform: translateY(18px);
   }
 }
+/* ---------- Semaine d'un coup d'œil ---------- */
+.strip {
+  margin-bottom: 1rem;
+}
+.sd {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.2rem;
+  margin-bottom: 0.7rem;
+}
+.sd button {
+  border: 0;
+  background: none;
+  padding: 0.35rem 0;
+  display: grid;
+  justify-items: center;
+  gap: 0.35rem;
+  border-radius: 16px;
+  color: var(--mute);
+}
+.sd small {
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.sd span {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--line);
+  transition: transform 0.2s var(--spring);
+}
+.sd button:active span {
+  transform: scale(0.88);
+}
+.sd span i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.sd .ok span {
+  border-color: currentColor;
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+.sd .ok small {
+  color: var(--mute);
+}
+.sd .t-gr {
+  color: var(--gr);
+}
+.sd .t-or {
+  color: var(--or);
+}
+.sd .t-rd {
+  color: var(--rd);
+}
+.sd .t-cy {
+  color: var(--cy);
+}
+.sd .ok svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 2.6;
+}
+.sd .miss span {
+  border-style: dashed;
+}
+.sd .miss i {
+  opacity: 0.35;
+}
+.sd .off span {
+  border-color: transparent;
+}
+.sd .off span::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--line);
+}
+.sd .now {
+  background: rgba(255, 255, 255, 0.07);
+}
+.sd .now small {
+  color: var(--ink);
+}
+.sk {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  margin-bottom: 0.4rem;
+}
+.sk b {
+  font-size: 1.5rem;
+  font-stretch: 112%;
+}
+.fresh .sd span {
+  animation: bloom 0.5s var(--spring) both;
+}
+.fresh .sd button:nth-child(2) span {
+  animation-delay: 0.05s;
+}
+.fresh .sd button:nth-child(3) span {
+  animation-delay: 0.1s;
+}
+.fresh .sd button:nth-child(4) span {
+  animation-delay: 0.15s;
+}
+.fresh .sd button:nth-child(5) span {
+  animation-delay: 0.2s;
+}
+.fresh .sd button:nth-child(6) span {
+  animation-delay: 0.25s;
+}
+.fresh .sd button:nth-child(7) span {
+  animation-delay: 0.3s;
+}
+@keyframes bloom {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+/* ---------- Coach ---------- */
+.coach {
+  --t: var(--cy);
+  position: relative;
+  overflow: hidden;
+  scroll-margin-top: 5rem;
+}
+.coach.gr {
+  --t: var(--gr);
+}
+.coach.or {
+  --t: var(--or);
+}
+.coach.rd {
+  --t: var(--rd);
+}
+.coach.ask {
+  border-color: color-mix(in srgb, var(--t) 55%, var(--line));
+  background: linear-gradient(165deg, color-mix(in srgb, var(--t) 17%, var(--panel)), var(--panel) 58%);
+}
+.co-h {
+  display: flex;
+  gap: 0.9rem;
+  align-items: center;
+}
+.co-h h2 {
+  font-size: 1.3rem;
+}
+.coach > p,
+.coach .dots {
+  max-width: 72ch;
+}
+.orb {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #07121f;
+  background: var(--t);
+}
+.orb i {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--t);
+  opacity: 0;
+}
+.ask .orb i {
+  animation: call 2.2s var(--ease) 3;
+}
+@keyframes call {
+  from {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  to {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+.diff {
+  max-width: 760px;
+}
+.diff li {
+  display: grid;
+  grid-template-columns: 2.9rem minmax(0, 1fr) 14px minmax(0, 1fr);
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.65rem 0;
+  border-top: 1px solid var(--line);
+}
+.diff .d {
+  font-weight: 700;
+  line-height: 1.2;
+}
+.diff small {
+  display: block;
+  font-weight: 400;
+  color: var(--mute);
+}
+.diff b {
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.diff .was b {
+  color: var(--mute);
+  font-weight: 500;
+}
+.diff .to b {
+  color: var(--ink);
+}
+.arr {
+  width: 9px;
+  height: 9px;
+  border: solid var(--t, var(--mute));
+  border-width: 2px 2px 0 0;
+  rotate: 45deg;
+}
+.fresh .diff .to,
+.fresh .diff .arr {
+  animation: slide 0.45s 0.35s var(--ease) both;
+}
+.fresh .diff li:nth-child(2) > * {
+  animation-delay: 0.45s;
+}
+.fresh .diff li:nth-child(3) > * {
+  animation-delay: 0.55s;
+}
+.fresh .diff li:nth-child(4) > * {
+  animation-delay: 0.65s;
+}
+@keyframes slide {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+.trail {
+  display: flex;
+  gap: 0.35rem;
+  max-width: 460px;
+}
+.trail button {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  padding: 0;
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+.trail small {
+  color: var(--mute);
+  font-weight: 400;
+  white-space: nowrap;
+}
+.tb {
+  height: 46px;
+  width: 100%;
+  max-width: 30px;
+  display: flex;
+  align-items: flex-end;
+  border-radius: 8px;
+  background: var(--in);
+  overflow: hidden;
+}
+.tb i {
+  width: 100%;
+  border-radius: 8px;
+}
+.fresh .tb i {
+  transform-origin: 50% 100%;
+  animation: rise 0.6s 0.2s var(--ease) both;
+}
+.cue {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.7rem;
+  align-items: flex-start;
+  background: rgba(2, 228, 241, 0.09);
+  border-radius: var(--r2);
+  padding: 0.7rem 0.85rem;
+}
+.cue svg {
+  color: var(--cy);
+  width: 19px;
+  height: 19px;
+  margin-top: 0.1rem;
+}
+.cue p {
+  flex: 1;
+  min-width: 200px;
+  max-width: 72ch;
+}
+.log li {
+  display: grid;
+  gap: 0.05rem;
+  padding: 0 0 0.9rem 1.2rem;
+  border-left: 2px solid var(--line);
+  margin-left: 0.35rem;
+  position: relative;
+}
+.log li:last-child {
+  padding-bottom: 0;
+}
+.log li::before {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: 0.3rem;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--cy);
+}
+.gap {
+  margin-bottom: 1rem;
+}
+.c12 > .tiles {
+  margin: 0;
+}
+/* ---------- Glisser entre les pages ---------- */
+html.drag,
+html.drag body {
+  overflow-x: clip;
+}
+html.drag main {
+  will-change: transform;
+}
+main.peer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  overflow: hidden;
+}
+/* ---------- Les panneaux montent en entrant dans l'écran ---------- */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    main:not(.peer) .grid > .panel {
+      animation: enter linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 140px;
+    }
+  }
+}
+@keyframes enter {
+  from {
+    opacity: 0.15;
+    translate: 0 34px;
+    scale: 0.965;
+  }
+}
+.fresh .tile {
+  animation: come 0.45s var(--ease) both;
+}
+.fresh .tile:nth-child(2n) {
+  animation-delay: 0.07s;
+}
+.fresh .tile:nth-child(n + 3) {
+  animation-delay: 0.14s;
+}
 /* Passage d'une page à l'autre */
 header.bar {
   view-transition-name: barre;
@@ -2269,7 +2656,7 @@ html[data-go='day']::view-transition-new(root) {
 /* Une carte devient la page, et inversement */
 ::view-transition-group(carte) {
   background: var(--panel);
-  border-radius: 8px;
+  border-radius: var(--r);
   overflow: clip;
 }
 ::view-transition-old(carte),

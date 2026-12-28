@@ -8,7 +8,7 @@ export async function state(env, u, days = 400) {
     q = (s, ...b) => env.DB.prepare(s).bind(...b),
     [plans, ws, runs, daily, coros, comments, props, grants, ai, meta, slots, subs, garmin] = (
       await env.DB.batch([
-        q('SELECT id, data, active FROM plans WHERE user_id=? ORDER BY created DESC', u.id),
+        q('SELECT id, data, active, created FROM plans WHERE user_id=? ORDER BY created DESC', u.id),
         q(
           'SELECT w.id, w.date, w.data, w.watch FROM workouts w JOIN plans p ON p.id=w.plan_id WHERE w.user_id=?1 AND p.user_id=?1 AND p.active=1 ORDER BY w.date',
           u.id,
@@ -36,7 +36,7 @@ export async function state(env, u, days = 400) {
     ).map(r => r.results);
   const M = Object.fromEntries(meta.map(m => [m.id, JSON.parse(m.data)])),
     at = Object.fromEntries(slots.map(s => [s.date, s])),
-    P = plans.map(p => ({ id: p.id, active: p.active, ...JSON.parse(p.data) }));
+    P = plans.map(p => ({ id: p.id, active: p.active, created: p.created, ...JSON.parse(p.data) }));
   const workouts = ws.map(w => {
     const d = JSON.parse(w.data),
       s = at[w.date];

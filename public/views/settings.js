@@ -212,6 +212,7 @@ function notifCard(cls) {
       toggle('La séance du jour', p.matin, v => set({ matin: v }), 'Avec le conseil selon ta nuit'),
       F('Heure d’envoi', hr),
       toggle('Ma note après une sortie', p.bilan, v => set({ bilan: v })),
+      toggle('Les propositions du coach', p.coach !== false, v => set({ coach: v }), 'Quand ton plan mérite un ajustement'),
       toggle('Le bilan de la semaine', p.semaine, v => set({ semaine: v }), 'Le dimanche soir'),
       toggle('Un commentaire ou une proposition de Claude', p.claude, v => set({ claude: v })),
       h(

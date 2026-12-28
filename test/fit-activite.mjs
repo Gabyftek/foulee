@@ -17,11 +17,38 @@ export function fitActivity({ start, km, sec, hr = 150, sport = 1, lapM = 1000, 
   };
   const t0 = start - EPOCH,
     pace = sec / km;
-  const REC = [[253, 'u32'], [2, 'u16'], [3, 'u8'], [5, 'u32'], [6, 'u16']],
-    LAP = [[253, 'u32'], [2, 'u32'], [7, 'u32'], [8, 'u32'], [9, 'u32'], [15, 'u8'], [16, 'u8'], [21, 'u16'], [22, 'u16']],
-    SES = [[253, 'u32'], [2, 'u32'], [5, 'en'], [6, 'en'], [7, 'u32'], [8, 'u32'], [9, 'u32'], [16, 'u8'], [17, 'u8']];
+  const REC = [
+      [253, 'u32'],
+      [2, 'u16'],
+      [3, 'u8'],
+      [5, 'u32'],
+      [6, 'u16'],
+    ],
+    LAP = [
+      [253, 'u32'],
+      [2, 'u32'],
+      [7, 'u32'],
+      [8, 'u32'],
+      [9, 'u32'],
+      [15, 'u8'],
+      [16, 'u8'],
+      [21, 'u16'],
+      [22, 'u16'],
+    ],
+    SES = [
+      [253, 'u32'],
+      [2, 'u32'],
+      [5, 'en'],
+      [6, 'en'],
+      [7, 'u32'],
+      [8, 'u32'],
+      [9, 'u32'],
+      [16, 'u8'],
+      [17, 'u8'],
+    ];
   def(0, 20, REC);
-  for (let s = 0; s <= sec; s += every) data(0, REC, [t0 + s, 2500 + Math.round(50 * Math.sin(s / 300)), hr, Math.round((s / pace) * 1e5), 3000]);
+  for (let s = 0; s <= sec; s += every)
+    data(0, REC, [t0 + s, 2500 + Math.round(50 * Math.sin(s / 300)), hr, Math.round((s / pace) * 1e5), 3000]);
   def(1, 19, LAP);
   const n = Math.ceil((km * 1000) / lapM);
   let at = 0;

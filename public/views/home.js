@@ -2,29 +2,39 @@
 import * as P from '../lib/plan.js';
 import * as A from '../lib/analysis.js';
 import { S, ctx, M, api, ev, wOn } from '../lib/state.js';
-import { h, today, short, fDate, fTime, cap, nf, act, icon, toast, table } from '../lib/ui.js';
+import { h, J, today, short, fDate, fTime, cap, nf, act, icon, toast, table } from '../lib/ui.js';
 import { lines, legend, donut, ring } from '../lib/charts.js';
 import { open, quiet, week, render } from '../lib/nav.js';
 import { RACES, fitOf } from '../lib/context.js';
 import { pop } from '../lib/motion.js';
-import { panel, tile, profile, facts, sendBtn, watchNote, runFacts, dayRow, claudeText, linked, openClaude, askPrompt } from './parts.js';
+import {
+  panel,
+  tile,
+  KC,
+  profile,
+  facts,
+  sendBtn,
+  watchNote,
+  runFacts,
+  dayRow,
+  claudeText,
+  linked,
+  openClaude,
+  askPrompt,
+} from './parts.js';
 import { addPlan } from './addplan.js';
 import { sourceCard, connectForm, garminForm, sync } from './source.js';
 import { skyLine } from './sky.js';
+import { coachPanel, coachAsks, cueLine } from './coach.js';
 const { fPace, fKm, addDays, diffDays, monday } = P;
 
 function tiles() {
   const t = today(),
     c = fitOf(S.user.profile),
     out = [],
-    p = S.plan,
-    m = monday(t),
-    ws = S.workouts.filter(w => monday(w.date) === m && !w.skipped),
-    goal = ws.reduce((x, w) => x + w.km, 0),
-    done = S.runs.filter(r => r.date >= m).reduce((x, r) => x + r.km, 0);
+    p = S.plan;
   if (p?.raceDate && p.raceDate >= t)
     out.push(tile(p.name, 'J-' + diffDays(t, p.raceDate), p.target ? 'objectif ' + fTime(p.target) : short(p.raceDate), 'none'));
-  out.push(tile('Cette semaine', fKm(done), goal ? `sur ${Math.round(goal)} km` : 'courus', goal && done >= goal * 0.95 ? 'good' : 'none'));
   const r = S.daily[t]?.load ?? A.loadRatio(S.runs, t, ctx.lthr);
   if (r)
     out.push(
@@ -50,7 +60,56 @@ function tiles() {
       ),
     );
   if (c.vo2max) out.push(tile('VO2max', c.vo2max, S.link?.brand || 'montre', 'none'));
-  return h('div.tiles', out);
+  return out.length ? h('div.tiles', out) : null;
+}
+/* La semaine d'un coup d'œil : un cercle par jour, puis la distance. */
+function strip() {
+  const t = today(),
+    m = monday(t),
+    goal = S.workouts.filter(w => monday(w.date) === m && !w.skipped).reduce((x, w) => x + w.km, 0),
+    done = S.runs.filter(r => r.date >= m && r.date <= addDays(m, 6)).reduce((x, r) => x + r.km, 0),
+    k = goal ? Math.min(1, done / goal) : done ? 1 : 0;
+  return h(
+    'section.strip',
+    { 'aria-label': 'Ta semaine' },
+    h(
+      'div.sd',
+      Array.from({ length: 7 }, (_, i) => {
+        const d = addDays(m, i),
+          w = wOn(d),
+          e = w && !w.skipped && ev(w),
+          ran = S.runs.some(r => r.date === d),
+          st = e
+            ? 'ok t-' + { good: 'gr', warn: 'or', bad: 'rd' }[e.tone]
+            : ran
+              ? 'ok t-cy'
+              : w && !w.skipped
+                ? d < t
+                  ? 'miss'
+                  : 'plan'
+                : 'off',
+          say = e ? `note ${e.v}` : ran ? 'courue' : w && !w.skipped ? w.title : 'repos';
+        return h(
+          'button',
+          {
+            type: 'button',
+            cls: st + (d === t ? ' now' : ''),
+            'data-day': d,
+            'aria-label': `${fDate(d)} : ${say}`,
+            onclick: x => open(d, x.currentTarget),
+          },
+          h('small', J[i][0]),
+          h('span', e || ran ? icon('check') : w && !w.skipped ? h('i', { cls: 'b-' + KC[w.kind] }) : null),
+        );
+      }),
+    ),
+    h(
+      'div.sk',
+      h('p', h('b.n', nf(done, 1)), h('span.muted', goal ? ` / ${Math.round(goal)} km` : ' km cette semaine')),
+      goal ? h('span.small.muted', k >= 1 ? 'Volume atteint' : `encore ${fKm(goal - done)}`) : null,
+    ),
+    goal ? h('div.meter', h('i.b-cy', { w: k * 100 + '%' })) : null,
+  );
 }
 function hero(w, d) {
   if (w && !w.skipped) {
@@ -65,6 +124,7 @@ function hero(w, d) {
       ),
       facts(w),
       r ? null : skyLine(d),
+      r ? null : cueLine(w),
       profile(w),
       h(
         'div.row',
@@ -482,10 +542,11 @@ export function proposals(cls) {
 export function vToday() {
   const t = today(),
     w = wOn(t),
+    ask = coachAsks(),
     err = S.link?.error;
   return [
     h('div.hello', h('h1.sr', 'Tableau de bord'), h('p', `Bonjour ${S.user.name}`), h('p.muted', cap(fDate(t)))),
-    tiles(),
+    strip(),
     err
       ? h(
           'div.alert',
@@ -508,9 +569,12 @@ export function vToday() {
       : null,
     h(
       'div.grid',
+      ask ? coachPanel('c12') : null,
       proposals('c12'),
       hero(w, t),
       advicePanel(w),
+      h('div.c12', tiles()),
+      ask ? null : coachPanel('c12'),
       claudePanel('c12'),
       !S.link && !S.runs.length ? panel('Relie tes sorties', null, 'c12', sourceCard()) : null,
       S.runs.length

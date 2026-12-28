@@ -259,8 +259,12 @@ const priv = {
       'notif',
       v =>
         v === null ||
-        (Number.isInteger(v.heure) && v.heure >= 5 && v.heure <= 12 && ['matin', 'bilan', 'semaine', 'claude'].every(k => bool(v[k]))),
-      v => v && { heure: v.heure, matin: v.matin, bilan: v.bilan, semaine: v.semaine, claude: v.claude },
+        (Number.isInteger(v.heure) &&
+          v.heure >= 5 &&
+          v.heure <= 12 &&
+          ['matin', 'bilan', 'semaine', 'claude'].every(k => bool(v[k])) &&
+          (v.coach === undefined || bool(v.coach))),
+      v => v && { heure: v.heure, matin: v.matin, bilan: v.bilan, semaine: v.semaine, claude: v.claude, coach: v.coach !== false },
     );
     put(
       'shoes',

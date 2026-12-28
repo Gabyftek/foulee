@@ -39,7 +39,7 @@ export function vWeek(m) {
     hrv = mean(x => x.hrv),
     slp = mean(x => x.sleepMin),
     low = H.filter(x => x.hrvState === 'low').length;
-  if (c && !c.seen) {
+  if (c && !c.seen && !S.peek) {
     api('comments/seen', { k }).catch(() => {});
     c.seen = 1;
   }

@@ -72,6 +72,19 @@ Claude propose des changements de plan mais ne les applique pas : la personne ac
 
 Trois critères : distance, allure en équivalent plat (la pente de chaque tour est prise en compte) et fréquence cardiaque. La note globale les combine, ou tu choisis un seul critère.
 
+## Coach
+
+Après chaque synchronisation, Foulée relit les séances et peut proposer un ajustement, un seul à la fois. Rien ne change sans l'accord de la personne, et chaque ajustement s'annule.
+
+- **Douleur signalée** : deux jours de repos, puis des footings courts.
+- **Coupure d'une semaine ou plus** : une semaine facile, puis une semaine allégée.
+- **Fatigue** (charge, VFC, ressenti, sommeil, séances trop coûteuses) : semaine allégée.
+- **Trois séances sautées ou plus en deux semaines** : volume ramené à ce qui est vraiment couru.
+- **Séance clé manquée** : décalée, si un jour évite deux efforts de suite.
+- **Allures** : ralenties après deux séances rapides trop lentes, accélérées après trois séances mieux que prévu avec une FC maîtrisée. L'allure de course ne baisse qu'après trois séances non tenues. Les séances par forte chaleur ou grand vent ne comptent pas pour ralentir.
+
+Dans les dix derniers jours avant la course, le coach ne décale rien et ne touche pas aux allures. Les règles sont dans `public/lib/coach.js`, avec leurs tests dans `test/coach.test.mjs`. Ce sont des repères d'entraînement courants, pas un avis médical.
+
 ## Mettre à jour l'appli
 
 Dépose les nouveaux fichiers dans le dépôt GitHub (« Add file », « Upload files ») : Cloudflare redéploie tout seul et tes données restent en place.

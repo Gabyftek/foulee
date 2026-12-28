@@ -7,6 +7,7 @@ import { notify } from './push.js';
 import { link } from './watch.js';
 import * as X from '../public/lib/context.js';
 import { addDays, monday, diffDays, stepLines, fKm, predict, vdot } from '../public/lib/plan.js';
+import { coachText } from '../public/lib/coach.js';
 import { build } from '../public/lib/import.js';
 const OLD = ['2025-11-25', '2025-06-18', '2025-03-26'],
   NEW = '2026-07-28',
@@ -148,6 +149,7 @@ const run = {
       out.push(
         '## Contexte',
         X.formText(S, D, today),
+        coachText(S, D, today),
         '## Prochaines séances',
         X.planText(S, D, today, addDays(today, 7)),
         ...(last.length ? ['## Tes derniers commentaires', ...last] : []),
@@ -163,7 +165,7 @@ const run = {
   },
   async voir_forme({ env, u }) {
     const { S, D, today } = await load(env, u);
-    return X.formText(S, D, today);
+    return [X.formText(S, D, today), coachText(S, D, today)].filter(Boolean).join('\n\n');
   },
   async voir_plan({ env, u, a }) {
     const { S, D, today } = await load(env, u, 60),

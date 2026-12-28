@@ -16,7 +16,8 @@ const add = (i, km, id = 7000000 + runs.length, type = 'running') => {
     sec = Math.round(km * 295);
   runs.push({ id, d, start, km, sec, type });
 };
-for (let i = 1; i < 200; i += 2) add(i, 8 + (i % 6), 7000000 + i, i % 14 === 1 ? 'trail_running' : i % 10 === 3 ? 'treadmill_running' : 'running');
+for (let i = 1; i < 200; i += 2)
+  add(i, 8 + (i % 6), 7000000 + i, i % 14 === 1 ? 'trail_running' : i % 10 === 3 ? 'treadmill_running' : 'running');
 const stamp = s => new Date(s * 1000).toISOString().slice(0, 19).replace('T', ' ');
 const row = r => ({
   activityId: r.id,
@@ -57,7 +58,11 @@ http
       if (p.has('expire')) tokens = new Set();
       if (p.has('deny')) denyHealth = p.get('deny') === '1';
       if (p.has('run')) add(0, +p.get('run'), 7900000 + runs.length);
-      if (p.has('drop')) runs.splice(runs.findIndex(r => r.id === +p.get('drop')), 1);
+      if (p.has('drop'))
+        runs.splice(
+          runs.findIndex(r => r.id === +p.get('drop')),
+          1,
+        );
       return J({ calls: calls.slice(-60), exchanges: n });
     }
     calls.push(u.pathname + u.search);

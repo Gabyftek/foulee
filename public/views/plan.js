@@ -10,6 +10,7 @@ import { still, swap } from '../lib/motion.js';
 import { panel, tile, DELTA, KC, when } from './parts.js';
 import { addPlan, planForm, bars, takeSemi } from './addplan.js';
 import { editForm } from './edit.js';
+import { coachHint, coachLog } from './coach.js';
 const { fPace, fKm, addDays, monday, dow } = P;
 
 /* ---------- Déplacer une séance ---------- */
@@ -261,7 +262,7 @@ export function sendMany() {
 
 /* ---------- Gérer le plan en cours ---------- */
 const coming = () => S.workouts.filter(w => w.date >= today());
-async function applyAll(p, meta, ws, msg) {
+export async function applyAll(p, meta, ws, msg) {
   const old = S.workouts.filter(w => ws.some(x => x.id === w.id)),
     was = Object.fromEntries(Object.keys(meta).map(k => [k, p[k] ?? null]));
   await api('plans/update', { id: p.id, meta, workouts: ws });
@@ -278,7 +279,7 @@ async function applyAll(p, meta, ws, msg) {
     },
   });
 }
-const weeksMeta = (p, ws) => {
+export const weeksMeta = (p, ws) => {
   const all = S.workouts.map(w => ws.find(x => x.id === w.id) || w);
   return T.weekKm(all).map(w => ({ ...w, phase: p.weeks?.find(x => x.monday === w.monday)?.phase || '' }));
 };
@@ -648,6 +649,7 @@ export function vPlan() {
         )
       : null,
     strays,
+    coachHint(),
     h(
       'div.tiles',
       tile('Avancement', cw >= 0 ? `${cw + 1} / ${ms.length}` : ms.length + '', cw >= 0 ? 'semaines' : 'semaines au total'),
@@ -724,6 +726,7 @@ export function vPlan() {
     ),
     h(
       'div.grid.top',
+      coachLog('c12'),
       p.paces
         ? panel(
             'Tes allures',

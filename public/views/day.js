@@ -26,13 +26,14 @@ import {
 import { editForm } from './edit.js';
 import { proposals } from './home.js';
 import { skyLine } from './sky.js';
+import { cueLine, coachHint } from './coach.js';
 import { shoeOf, setShoe } from './shoes.js';
 const { fPace, fKm, addDays, diffDays } = P;
 
 const CRIT = { tout: 'Globale', allure: 'Allure', fc: 'FC', distance: 'Distance' };
 /* Une très bonne note est fêtée une seule fois. */
 function cheer(e, w) {
-  if (e.all < 95 || still()) return;
+  if (S.peek || e.all < 95 || still()) return;
   let L = [];
   try {
     L = JSON.parse(localStorage.getItem('bravo') || '[]');
@@ -54,6 +55,7 @@ function evalPanels(w, r) {
     opts = Object.fromEntries(Object.entries(CRIT).filter(([k]) => k === 'tout' || e.C.some(c => c.k === k)));
   cheer(e, w);
   return [
+    diffDays(w.date, today()) <= 3 ? h('div.c12', coachHint()) : null,
     panel(
       'Évaluation',
       r.moved ? `Courue ${r.moved > 0 ? 'le lendemain' : 'la veille'}, rattachée à cette séance` : 'Prévu face au réalisé',
@@ -227,7 +229,7 @@ function claudePanel(w, date, cls) {
       .catch(() => {});
   }
   if (c) {
-    if (!c.seen) {
+    if (!c.seen && !S.peek) {
       api('comments/seen', { k }).catch(() => {});
       c.seen = 1;
     }
@@ -432,31 +434,6 @@ function raceCard(w) {
     ),
   );
 }
-/* Glisser vers la gauche ou la droite change de jour. */
-export function swipe(main, day) {
-  let s = null;
-  main.addEventListener(
-    'touchstart',
-    e => {
-      s =
-        day() && e.touches.length === 1 && !e.target.closest('.plot,.scroll,input,textarea,select,.seg,.meter')
-          ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: e.timeStamp }
-          : null;
-    },
-    { passive: true },
-  );
-  main.addEventListener(
-    'touchend',
-    e => {
-      if (!s) return;
-      const dx = e.changedTouches[0].clientX - s.x,
-        dy = e.changedTouches[0].clientY - s.y;
-      if (Math.abs(dx) > 70 && Math.abs(dy) < 45 && e.timeStamp - s.t < 600) open(addDays(day(), dx < 0 ? 1 : -1));
-      s = null;
-    },
-    { passive: true },
-  );
-}
 export function vDay(d) {
   const w = wOn(d),
     t = today(),
@@ -533,6 +510,7 @@ export function vDay(d) {
         h('p.muted', w.skipped ? 'Remplacée par un repos.' : w.why),
         facts(w),
         !r && !w.skipped ? skyLine(d, true) : null,
+        cueLine(w),
         profile(w),
         h(
           'div.row',

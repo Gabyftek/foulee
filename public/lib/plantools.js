@@ -1,13 +1,13 @@
 // Transformer un plan entier : modèle, volume plafonné, allures recalées, dates décalées. Module pur.
 import * as P from './plan.js';
 const { addDays, monday, fPace, totals } = P;
-const redo = (w, steps, ePace, title = w.title, why = w.why) => {
+export const redo = (w, steps, ePace, title = w.title, why = w.why) => {
   const T = totals(steps, ePace);
   return { ...w, title, why, steps, km: +T.km.toFixed(1), sec: Math.round(T.sec) };
 };
 /* Les allures écrites en toutes lettres (« 6 × 1000 m à 3:20 ») suivent. */
-const words = (s, f) => (s || '').replace(/(?<![\d:])([2-7]):([0-5]\d)(?![\d:])/g, (_, a, b) => fPace((+a * 60 + +b) * f));
-const scaled = (s, f) =>
+export const words = (s, f) => (s || '').replace(/(?<![\d:])([2-7]):([0-5]\d)(?![\d:])/g, (_, a, b) => fPace((+a * 60 + +b) * f));
+export const scaled = (s, f) =>
   s.rep
     ? { ...s, sets: s.sets.map(x => scaled(x, f)) }
     : s.p

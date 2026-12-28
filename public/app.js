@@ -3,11 +3,12 @@ import { S, api, load, recall, forget, setPref } from './lib/state.js';
 import { h, $, today, toast, act, icon } from './lib/ui.js';
 import { bind } from './lib/nav.js';
 import { swap, reveal, settled, touch } from './lib/motion.js';
-import { diffDays, monday } from './lib/plan.js';
+import { pager } from './lib/pager.js';
+import { addDays, diffDays, monday } from './lib/plan.js';
 import { sync } from './views/source.js';
 import { gate, logo, onEnter, consent } from './views/gate.js';
 import { vToday } from './views/home.js';
-import { vDay, swipe } from './views/day.js';
+import { vDay } from './views/day.js';
 import { vPlan, folded } from './views/plan.js';
 import { vRuns } from './views/runs.js';
 import { vProg } from './views/progress.js';
@@ -66,7 +67,7 @@ function shell() {
     main,
     links('tabs'),
   );
-  swipe(main, () => (shown?.k === 'seance' && !$('dialog[open]') ? shown.d : null));
+  pager(main, near);
   main.addEventListener('focusout', () => setTimeout(() => S.late && !typing() && quiet(true), 150));
 }
 const live = () => {
@@ -92,21 +93,59 @@ const live = () => {
     ),
   );
 };
+/* Contenu d'une page, avec le lien de retour des pages de détail. */
+const body = c =>
+  [
+    page(c) ? h('a.back', { href: '#' + home }, icon('l'), TABS[home][0]) : null,
+    c.k === 'seance' ? vDay(c.d) : c.k === 'semaine' ? vWeek(c.d) : TABS[c.k][2](),
+  ]
+    .flat(3)
+    .filter(Boolean);
+/* La page qu'on atteint en glissant : l'onglet voisin, le jour ou la semaine d'à côté. */
+function near(dir) {
+  if (!shown || $('dialog[open]')) return null;
+  let c;
+  if (shown.k === 'seance') c = { k: 'seance', d: addDays(shown.d, dir) };
+  else if (shown.k === 'semaine') c = { k: 'semaine', d: addDays(shown.d, 7 * dir) };
+  else c = { k: ORDER[ORDER.indexOf(shown.k) + dir] };
+  if (!c.k || (c.k === 'semaine' && c.d > monday(today()))) return null;
+  return {
+    tab: !page(c),
+    nodes: () => {
+      // Aperçu : rien n'est marqué comme lu ni fêté tant que la page n'est pas atteinte.
+      S.peek = true;
+      try {
+        return body(c);
+      } catch {
+        return [];
+      } finally {
+        S.peek = false;
+      }
+    },
+    commit: () => {
+      if (!page(shown)) spot[shown.k] = scrollY;
+      history.pushState(null, '', '#' + c.k + (c.d ? '/' + c.d : ''));
+      paint();
+      scrollTo(0, 0);
+      navigator.vibrate?.(8);
+    },
+  };
+}
 function paint() {
   const c = cur(),
     main = $('main');
-  let body;
+  let now;
   try {
-    body = c.k === 'seance' ? vDay(c.d) : c.k === 'semaine' ? vWeek(c.d) : TABS[c.k][2]();
+    now = body(c);
   } catch (e) {
     console.error(e);
     api('oops', { where: 'page ' + c.k, msg: `${e.name} ${e.message} ${(e.stack || '').split('\n')[1] || ''}` }).catch(() => {});
-    body = [h('div.alert', h('div', h('b', "Cette page n'a pas pu s'afficher"), h('p.small', String(e.message))))];
+    now = [h('div.alert', h('div', h('b', "Cette page n'a pas pu s'afficher"), h('p.small', String(e.message))))];
   }
   // Les volets ouverts le restent quand la page se redessine.
   const was =
     shown && shown.k === c.k && shown.d === c.d ? [...main.querySelectorAll('details.more[open]')].map(d => d.firstChild.textContent) : [];
-  main.replaceChildren(...[page(c) ? h('a.back', { href: '#' + home }, icon('l'), TABS[home][0]) : null, body].flat(3).filter(Boolean));
+  main.replaceChildren(...now);
   main.querySelectorAll('details.more').forEach(d => {
     if (was.includes(d.firstChild.textContent)) d.open = true;
   });
