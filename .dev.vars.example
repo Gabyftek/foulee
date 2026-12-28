@@ -1,0 +1,4 @@
+# Code demandé une seule fois, pour créer le premier compte (administrateur). Choisis-le toi-même.
+SETUP_CODE=
+# Clé qui chiffre les accès COROS. Au moins 32 caractères aléatoires. Ne la change plus ensuite.
+TOKEN_KEY=
