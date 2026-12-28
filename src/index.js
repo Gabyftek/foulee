@@ -26,7 +26,7 @@ function workout(w) {
   if (!w || !isDate(w.date) || !['E', 'Q', 'L', 'C'].includes(w.kind) || !Array.isArray(w.steps) || !w.steps.length || w.steps.length > 20 || !(w.km > 0 && w.km < 400)) throw new Fail(400, 'Séance incorrecte.');
   const pair = (a, lo, hi) => a == null ? null : Array.isArray(a) && a.length === 2 && a.every(x => Number.isInteger(x) && x >= lo && x <= hi) ? a : (() => { throw new Fail(400, 'Allure ou fréquence hors limites.'); })();
   const step = s => { const q = s.m ?? s.s; if (!['warm', 'work', 'rec', 'cool', 'easy'].includes(s.t) || !Number.isInteger(q) || q <= 0 || q > 400000) throw new Fail(400, 'Étape de séance incorrecte.'); return { t: s.t, ...(s.m ? { m: s.m } : { s: s.s }), p: pair(s.p, 120, 1499), hr: pair(s.hr, 30, 240) }; };
-  const data = { kind: w.kind, title: str(w.title, 120, 'Titre'), why: String(w.why || '').slice(0, 400), km: +w.km, sec: Math.round(+w.sec || 0), skipped: !!w.skipped, steps: w.steps.map(s => s.rep ? { rep: Math.max(1, Math.min(20, s.rep | 0)), sets: (s.sets || []).slice(0, 6).map(step) } : step(s)) };
+  const data = { kind: w.kind, title: str(w.title, 120, 'Titre'), why: String(w.why || '').slice(0, 400), km: +w.km, sec: Math.round(+w.sec || 0), skipped: !!w.skipped, ...(w.rpe ? { rpe: Math.max(1, Math.min(10, w.rpe | 0)) } : {}), ...(w.note ? { note: String(w.note).slice(0, 1000) } : {}), steps: w.steps.map(s => s.rep ? { rep: Math.max(1, Math.min(20, s.rep | 0)), sets: (s.sets || []).slice(0, 6).map(step) } : step(s)) };
   return [w.date, JSON.stringify(data)];
 }
 const insertW = (env, u, plan, w) => { const [d, j] = workout(w), i = id(); return { i, q: env.DB.prepare('INSERT INTO workouts(id,user_id,plan_id,date,data) VALUES(?,?,?,?,?)').bind(i, u.id, plan, d, j) }; };
@@ -65,6 +65,7 @@ const priv = {
   'GET /api/state': ({ env, u }) => state(env, u),
   'POST /api/logout': async ({ env, req }) => { await env.DB.prepare('DELETE FROM logins WHERE id=?').bind(await sha(tokenOf(req))).run(); return json({ ok: true }, 200, { 'Set-Cookie': cookie(req, '', 0) }); },
   'POST /api/profile': async ({ env, u, b }) => { const lt = b.lthr == null || b.lthr === '' ? null : +b.lthr; if (lt !== null && !(lt >= 90 && lt <= 220)) throw new Fail(400, 'La FC au seuil doit être comprise entre 90 et 220 bpm.'); await env.DB.prepare(`UPDATE users SET name=?, profile=json_set(profile,'$.lthr',?) WHERE id=?`).bind(str(b.name, 60, 'Prénom'), lt, u.id).run(); return { ok: true }; },
+  'POST /api/prefs': async ({ env, u, b }) => { const a = [0, 7, 14].includes(b.autopush) ? b.autopush : 0, c = ['tout', 'allure', 'fc', 'distance'].includes(b.crit) ? b.crit : 'tout'; await env.DB.prepare(`UPDATE users SET profile=json_set(profile,'$.autopush',?,'$.crit',?) WHERE id=?`).bind(a, c, u.id).run(); return { ok: true }; },
   'POST /api/feel': async ({ env, u, b }) => { const d = todayOf(b), r = x => x == null ? null : Math.max(1, Math.min(5, x | 0)); await env.DB.prepare('INSERT INTO daily(user_id,date,feel) VALUES(?,?,?) ON CONFLICT DO UPDATE SET feel=excluded.feel').bind(u.id, d, JSON.stringify({ legs: r(b.legs), energy: r(b.energy), pain: !!b.pain })).run(); return { ok: true }; },
   'POST /api/plans': async ({ env, u, b }) => {
     if (!Array.isArray(b.workouts) || !b.workouts.length || b.workouts.length > 260) throw new Fail(400, 'Plan incorrect.'); const m = JSON.stringify(b.meta || {}); if (m.length > 20000) throw new Fail(400, 'Plan trop volumineux.');
@@ -74,19 +75,28 @@ const priv = {
   'POST /api/plans/activate': async ({ env, u, b }) => { if (!(await env.DB.prepare('SELECT 1 FROM plans WHERE id=? AND user_id=?').bind(String(b.id), u.id).first())) throw new Fail(404, 'Plan introuvable.'); await env.DB.prepare('UPDATE plans SET active=(id=?) WHERE user_id=?').bind(b.id, u.id).run(); return { ok: true }; },
   'POST /api/plans/delete': async ({ env, u, b }) => { const p = String(b.id); await env.DB.batch([env.DB.prepare('DELETE FROM workouts WHERE plan_id=? AND user_id=?').bind(p, u.id), env.DB.prepare('DELETE FROM plans WHERE id=? AND user_id=?').bind(p, u.id)]); return { ok: true }; },
   'POST /api/workouts': async ({ env, u, b }) => { const p = await env.DB.prepare('SELECT id FROM plans WHERE user_id=? AND active=1').bind(u.id).first(); if (!p) throw new Fail(400, "Crée d'abord un plan."); const w = insertW(env, u, p.id, b.workout); await w.q.run(); return { id: w.i }; },
-  'POST /api/workouts/save': async ({ env, u, b }) => { const [d, j] = workout(b.workout), r = await env.DB.prepare('UPDATE workouts SET date=?, data=? WHERE id=? AND user_id=? RETURNING id').bind(d, j, String(b.workout.id), u.id).first(); if (!r) throw new Fail(404, 'Séance introuvable.'); return { ok: true }; },
+  'POST /api/workouts/save': async ({ env, u, b }) => {
+    const [d, j] = workout(b.workout), i = String(b.workout.id), o = await env.DB.prepare('SELECT date, data, watch FROM workouts WHERE id=? AND user_id=?').bind(i, u.id).first(); if (!o) throw new Fail(404, 'Séance introuvable.');
+    const sig = x => { const y = JSON.parse(x); return JSON.stringify([y.title, y.steps]); }, w = o.watch && sig(o.data) !== sig(j) ? JSON.stringify({ ...JSON.parse(o.watch), stale: true }) : o.watch;
+    await env.DB.prepare('UPDATE workouts SET date=?, data=?, watch=? WHERE id=? AND user_id=?').bind(d, j, w, i, u.id).run(); return { ok: true };
+  },
+  /* Déplace une séance ; si le jour visé est pris, les deux séances échangent leur date. */
+  'POST /api/workouts/move': async ({ env, u, b }) => {
+    if (!isDate(b.date)) throw new Fail(400, 'Date incorrecte.'); const w = await env.DB.prepare('SELECT id, plan_id, date FROM workouts WHERE id=? AND user_id=?').bind(String(b.id), u.id).first(); if (!w) throw new Fail(404, 'Séance introuvable.');
+    await env.DB.batch([env.DB.prepare('UPDATE workouts SET date=? WHERE user_id=? AND plan_id=? AND date=? AND id<>?').bind(w.date, u.id, w.plan_id, b.date, w.id), env.DB.prepare('UPDATE workouts SET date=? WHERE id=? AND user_id=?').bind(b.date, w.id, u.id)]); return { ok: true };
+  },
   'POST /api/workouts/delete': async ({ env, u, b }) => { await env.DB.prepare('DELETE FROM workouts WHERE id=? AND user_id=?').bind(String(b.id), u.id).run(); return { ok: true }; },
   'POST /api/coros/connect': async ({ env, u, b, url }) => { if (!b.consent) throw new Fail(400, 'Ton accord est nécessaire.'); return { url: await coros.connect(env, u, url.origin) }; },
   'POST /api/coros/sync': async ({ env, u, b }) => { await limit(env, 'sync:' + u.id, 12, 3600); return coros.sync(env, u, todayOf(b)); },
   'POST /api/coros/laps': async ({ env, u, b }) => { await limit(env, 'laps:' + u.id, 40, 3600); return coros.lapsStep(env, u, todayOf(b)); },
-  'POST /api/coros/push': async ({ env, u, b }) => { await limit(env, 'push:' + u.id, 60, 3600); const w = await env.DB.prepare('SELECT * FROM workouts WHERE id=? AND user_id=?').bind(String(b.id), u.id).first(); if (!w) throw new Fail(404, 'Séance introuvable.'); return coros.push(env, u, w, todayOf(b)); },
+  'POST /api/coros/push': async ({ env, u, b }) => { await limit(env, 'push:' + u.id, 120, 3600); const w = await env.DB.prepare('SELECT * FROM workouts WHERE id=? AND user_id=?').bind(String(b.id), u.id).first(); if (!w) throw new Fail(404, 'Séance introuvable.'); return coros.push(env, u, w, todayOf(b)); },
   'POST /api/coros/forget': async ({ env, u, b }) => { await env.DB.prepare('UPDATE workouts SET watch=NULL WHERE id=? AND user_id=?').bind(String(b.id), u.id).run(); return { ok: true }; },
   'POST /api/coros/disconnect': async ({ env, u, b }) => { await coros.disconnect(env, u); if (b.erase) await env.DB.batch([env.DB.prepare(`DELETE FROM activities WHERE user_id=? AND source='coros'`).bind(u.id), env.DB.prepare('UPDATE daily SET health=NULL WHERE user_id=?').bind(u.id), env.DB.prepare(`UPDATE users SET profile=json_remove(profile,'$.coros') WHERE id=?`).bind(u.id)]); return { ok: true }; },
   'POST /api/import': async ({ env, u, b }) => {
     if (!Array.isArray(b.runs) || !b.runs.length || b.runs.length > 40) throw new Fail(400, 'Importe 40 activités au plus à la fois.');
     const rows = b.runs.map(r => {
       if (!isDate(r.date) || !Number.isInteger(r.start) || !(r.km > 0 && r.km < 500) || !(r.sec > 0 && r.sec < 4e5)) throw new Fail(400, 'Activité incorrecte.');
-      const L = (Array.isArray(r.laps) ? r.laps : []).slice(0, 500).map(l => [0, 1, 2, 3, 4].map(i => Math.max(0, Math.round(+l[i]) || 0)));
+      const L = (Array.isArray(r.laps) ? r.laps : []).slice(0, 500).map(l => [0, 1, 2, 3, 4, 5, 6].map(i => Math.max(0, Math.round(+l[i]) || 0)));
       return ['fit-' + r.start, r.date, r.start, String(r.name || 'Course').slice(0, 120), +r.km, Math.round(r.sec), Math.max(0, r.hr | 0), Math.max(0, r.hrmax | 0), JSON.stringify(L)];
     }), v = i => `json_extract(value,'$[${i}]')`;
     const { meta } = await env.DB.prepare(`INSERT OR IGNORE INTO activities SELECT ?1,${v(0)},'fit',${v(1)},${v(2)},100,${[3, 4, 5, 6, 7, 8].map(v)} FROM json_each(?2) WHERE NOT EXISTS(SELECT 1 FROM activities a WHERE a.user_id=?1 AND ABS(a.start-${v(2)})<120)`).bind(u.id, JSON.stringify(rows)).run();

@@ -23,7 +23,7 @@ export function records(t) {
 export function laps(t) {
   const j = JSON.parse(t), g = (j.lapGroups || []).filter(x => x.type !== -1 && x.laps?.length).sort((a, b) => b.laps.length - a.laps.length)[0] || (j.lapGroups || [])[0];
   const total = (j.lapGroups || []).find(x => x.type === -1)?.laps?.[0];
-  const L = (g?.laps || []).filter(l => l.distance > 0 && l.time > 0).map(l => [Math.round(l.distance / 100), Math.round(l.time), l.avgHr || 0, l.maxHr || 0, l.adjustedPace > 0 ? l.adjustedPace : Math.round(l.time / l.distance * 1e5)]);
+  const L = (g?.laps || []).filter(l => l.distance > 0 && l.time > 0).map(l => [Math.round(l.distance / 100), Math.round(l.time), l.avgHr || 0, l.maxHr || 0, l.adjustedPace > 0 ? l.adjustedPace : Math.round(l.time / l.distance * 1e5), Math.round(l.elevGain) || 0, Math.round(l.totalDescent) || 0]);
   return { laps: L, hrmax: total?.maxHr || Math.max(0, ...L.map(l => l[3])) };
 }
 export function fitness(t) {

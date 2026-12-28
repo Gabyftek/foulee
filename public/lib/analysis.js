@@ -1,5 +1,5 @@
 // Rapprochement prévu / réalisé, notes, conseil du jour et tendances. Module pur.
-import { addDays, diffDays, monday, totals, fPace, fKm } from './plan.js';
+import { addDays, diffDays, monday, totals, flat, stepText, hrEasy, fPace, fKm } from './plan.js';
 const sum = (a, f) => a.reduce((t, x) => t + (f(x) || 0), 0);
 const paced = w => w.steps.some(s => (s.t === 'work' && s.p) || s.sets?.some(x => x.t === 'work' && x.p));
 const wavg = (a, f, w) => { const b = a.filter(x => f(x) > 0), t = sum(b, w); return t ? sum(b, x => f(x) * w(x)) / t : 0; };
@@ -11,7 +11,7 @@ export function dayTotal(runs) {
   if (!runs.length) return null;
   const km = sum(runs, r => r.km), sec = sum(runs, r => r.sec), hr = Math.round(wavg(runs, r => r.hr, r => r.sec));
   const laps = runs.flatMap(r => r.laps || []), covered = sum(laps, l => l[0]) / 1000 > km * 0.9;
-  return { km, sec, pace: sec / km, hr, hrmax: Math.max(0, ...runs.map(r => r.hrmax || 0), ...laps.map(l => l[3] || 0)), laps: covered ? laps : [], gap: covered ? gapOf(laps) : sec / km, adjusted: covered, n: runs.length, load: sum(runs, r => r.load) };
+  return { km, sec, pace: sec / km, hr, hrmax: Math.max(0, ...runs.map(r => r.hrmax || 0), ...laps.map(l => l[3] || 0)), laps: covered ? laps : [], gap: covered ? gapOf(laps) : sec / km, adjusted: covered, n: runs.length, up: Math.round(sum(laps, l => l[5])), down: Math.round(sum(laps, l => l[6])), load: sum(runs, r => r.load) };
 }
 const lp = l => l[4] || l[1] / l[0] * 1000;
 function gapOf(laps) { const L = laps.filter(l => l[0] > 0), eq = sum(L, l => l[1] / lp(l)); return eq ? sum(L, l => l[1]) / eq : 0; }
@@ -26,50 +26,65 @@ export function match(workouts, runs, today) {
   return res;
 }
 
-export function score(w, a, ctx) {
-  const T = totals(w.steps, ctx.ePace), r = a.km / w.km, dist = r >= .9 && r <= 1.15 ? 100 : r < .9 ? clamp(100 * (r - .4) / .5) : clamp(100 * (2.2 - r) / 1.05);
-  const cap = ctx.lthr ? ctx.lthr * .87 : null, parts = { Distance: [dist, 50] };
-  const ef = paced(w) ? efforts(a, T) : null;
-  if (w.kind === 'E' || (w.kind === 'L' && !T.workKm)) {
-    const q = a.gap / T.pace; parts.Allure = [q >= .93 ? 100 : clamp(100 * (q - .8) / .13), cap && a.hr ? 20 : 50];
-    if (cap && a.hr) parts['Fréquence cardiaque'] = [a.hr <= cap ? 100 : clamp(100 - (a.hr - cap) / cap * 1100), 30];
-  } else if (ef) {
-    const d = (ef.pace - T.workPace) / T.workPace; parts["Volume d'effort"] = [clamp(100 * ef.km / T.workKm / .9), 25];
-    parts["Allure d'effort"] = [!ef.km ? 0 : d >= -.03 && d <= .015 ? 100 : d > 0 ? clamp(100 - (d - .015) * 1100) : clamp(100 - (-d - .03) * 700), 25];
+/* ---------- Évaluation prévu / réalisé : distance, allure en équivalent plat, fréquence cardiaque ---------- */
+const tone = v => v >= 85 ? 'good' : v >= 60 ? 'warn' : 'bad';
+const WEIGHT = { E: { distance: 40, allure: 25, fc: 35 }, L: { distance: 45, allure: 30, fc: 25 }, Q: { distance: 25, allure: 50, fc: 25 }, C: { distance: 20, allure: 70, fc: 10 } };
+/* FC attendue pendant l'effort, selon l'allure visée par rapport au seuil. */
+function hrWork(w, T, ctx) {
+  const given = flat(w.steps).find(s => s.t === 'work' && s.p && s.hr)?.hr; if (given) return given; if (!ctx.lthr || !ctx.T) return null;
+  const q = T.workPace / ctx.T, r = q >= 1.06 ? [.87, .96] : q >= 1.02 ? [.92, .99] : q >= .97 ? [.95, 1.02] : q >= .9 ? [.96, 1.06] : null; return r && r.map(x => Math.round(x * ctx.lthr));
+}
+export function evaluate(w, a, ctx) {
+  const T = totals(w.steps, ctx.ePace), C = [], P = paced(w) && w.kind !== 'E', ef = P ? efforts(w, a, T) : null, r = a.km / w.km;
+  let d = r >= .9 && r <= 1.15 ? 100 : r < .9 ? clamp(100 * (r - .4) / .5) : clamp(100 * (2.2 - r) / 1.05), dt = `${fKm(a.km)} courus pour ${fKm(w.km)} prévus.`;
+  if (ef && w.kind !== 'C') { d = (d + clamp(100 * ef.km / T.workKm / .9)) / 2; dt += ` Dont ${fKm(ef.km)} d'effort pour ${fKm(T.workKm)} prévus.`; }
+  C.push({ k: 'distance', name: 'Distance', v: d, goal: fKm(w.km), real: fKm(a.km), text: dt });
+  const flatTxt = a.adjusted ? ' en équivalent plat' : '', up = a.up >= 30 ? ` D+ de ${a.up} m pris en compte.` : '';
+  if (P && ef) {
+    const x = ef.km ? (ef.pace - T.workPace) / T.workPace : null, v = x == null ? 0 : x >= -.03 && x <= .015 ? 100 : x > 0 ? clamp(100 - (x - .015) * 1100) : clamp(100 - (-x - .03) * 700), s = Math.round(ef.pace - T.workPace);
+    C.push({ k: 'allure', name: "Allure d'effort", v, goal: fPace(T.workPace) + ' /km', real: ef.km ? fPace(ef.pace) + ' /km' : '–', text: x == null ? `Aucun tour proche de l'allure prévue (${fPace(T.workPace)} /km).` : `${fPace(ef.pace)} /km${flatTxt}${Math.abs(s) < 3 ? ' : dans la cible.' : s > 0 ? ` : ${s} s/km trop lent.` : v === 100 ? ` : ${-s} s/km plus vite que visé, dans la tolérance.` : ` : ${-s} s/km trop rapide.`}${up}` });
+    const t = hrWork(w, T, ctx); if (t && ef.km) { const y = ef.end, v2 = y > t[1] ? clamp(100 - (y - t[1]) / t[1] * 1400) : y >= t[0] || v >= 85 ? 100 : clamp(100 - (t[0] - y) / t[0] * 900); if (y) C.push({ k: 'fc', name: "FC d'effort", v: v2, goal: `${t[0]}–${t[1]} bpm`, real: y + ' bpm', text: y > t[1] ? `${y} bpm, au-dessus de la zone attendue : l'effort t'a coûté plus cher que prévu.` : y >= t[0] ? `${y} bpm, dans la zone attendue.` : v >= 85 ? `${y} bpm, sous la zone attendue alors que l'allure est tenue : bon signe.` : `${y} bpm : tu n'as pas atteint l'intensité prévue.` }); }
+  } else if (!P && (w.kind === 'E' || w.kind === 'L')) {
+    const q = a.gap / T.pace, v = q >= .94 ? 100 : clamp(100 * (q - .8) / .14); C.push({ k: 'allure', name: 'Allure', v, goal: fPace(T.pace) + ' /km', real: fPace(a.gap) + ' /km', text: `${fPace(a.pace)} /km${a.adjusted && Math.abs(a.gap - a.pace) >= 2 ? `, soit ${fPace(a.gap)} en équivalent plat` : ''}.${v < 85 ? ' Trop rapide pour une séance facile.' : ' Bien géré.'}${up}` });
+    const t = flat(w.steps).find(s => s.t === 'easy' && s.hr)?.hr || hrEasy(ctx.lthr); if (t && a.hr) C.push({ k: 'fc', name: 'FC moyenne', v: a.hr <= t[1] ? 100 : clamp(100 - (a.hr - t[1]) / t[1] * 1100), goal: `≤ ${t[1]} bpm`, real: a.hr + ' bpm', text: a.hr <= t[1] ? `${a.hr} bpm : tu es resté en aisance.` : `${a.hr} bpm, soit ${a.hr - t[1]} de trop. Ralentis, surtout dans les côtes.` });
   }
-  const tw = sum(Object.values(parts), p => p[1]), v = Math.round(sum(Object.values(parts), p => p[0] * p[1]) / tw);
-  return { v, parts: Object.fromEntries(Object.entries(parts).map(([k, p]) => [k, Math.round(p[0])])), tone: v >= 85 ? 'good' : v >= 60 ? 'warn' : 'bad', label: v >= 85 ? 'Réussie' : v >= 60 ? 'Partielle' : 'Loin du plan' };
+  C.forEach(c => { c.v = Math.round(c.v); c.tone = tone(c.v); c.w = WEIGHT[w.kind][c.k]; });
+  const all = Math.round(sum(C, c => c.v * c.w) / sum(C, c => c.w)), pick = C.find(c => c.k === ctx.crit), v = pick ? pick.v : all;
+  return { v, all, C, by: pick ? pick.k : 'tout', tone: tone(v), label: v >= 85 ? 'Réussie' : v >= 60 ? 'Partielle' : 'Loin du plan' };
 }
-function efforts(a, T) {
-  if (!a.laps.length) return null;
-  const lim = T.workPace * 1.08, L = a.laps.filter(l => l[0] >= 80 && l[1] >= 15 && lp(l) <= lim), s = sum(L, l => l[1]);
-  return { laps: L, km: sum(L, l => l[0]) / 1000, pace: L.length ? gapOf(L) : 0, hr: Math.round(wavg(L, l => l[2], l => l[1])), s };
+export const score = evaluate;
+const metres = (s, T) => s.m ?? s.s / (s.p ? (s.p[0] + s.p[1]) / 2 : T.workPace) * 1000;
+function efforts(w, a, T) {
+  if (!a.laps.length) return null; const plan = flat(w.steps).filter(s => s.t === 'work' && s.p), min = Math.min(400, ...plan.map(s => metres(s, T))) * .5;
+  const slow = Math.max(...plan.map(s => s.p[1])), lim = Math.max(T.workPace, slow) * 1.07, idx = a.laps.map((l, i) => i).filter(i => a.laps[i][0] >= Math.max(60, min) && a.laps[i][1] >= 12 && lp(a.laps[i]) <= lim), L = idx.map(i => a.laps[i]), s = sum(L, l => l[1]);
+  const long = L.length && T.workKm * T.workPace / plan.length > 360;
+  return { laps: L, idx, km: sum(L, l => l[0]) / 1000, pace: L.length ? gapOf(L) : 0, hr: Math.round(wavg(L, l => l[2], l => l[1])), end: Math.round(long ? wavg(L, l => l[2], l => l[1]) : wavg(L, l => l[3] || l[2], l => l[1])), s };
 }
+/* Chaque répétition prévue face aux tours courus. Les tours automatiques qui se suivent sont regroupés. */
+export function reps(w, a, ctx) {
+  const T = totals(w.steps, ctx.ePace); if (!paced(w) || w.kind === 'E') return null; const ef = efforts(w, a, T); if (!ef?.laps.length) return null;
+  const q = [...ef.idx]; return flat(w.steps).filter(s => s.t === 'work' && s.p).slice(0, 40).map(s => {
+    const need = metres(s, T), g = []; while (q.length && sum(g, i => a.laps[i][0]) < need * .93 && (!g.length || q[0] === g.at(-1) + 1)) g.push(q.shift());
+    const L = g.map(i => a.laps[i]), t = stepText({ ...s, hr: null }); if (!L.length) return { plan: t, miss: true }; const p = gapOf(L), m = sum(L, l => l[0]);
+    return { plan: t, m, sec: sum(L, l => l[1]), pace: sum(L, l => l[1]) / m * 1000, gap: p, hr: Math.round(wavg(L, l => l[2], l => l[1])), max: Math.max(...L.map(l => l[3])), up: Math.round(sum(L, l => l[5])), d: p < s.p[0] - 1 ? Math.round(p - s.p[0]) : p > s.p[1] + 1 ? Math.round(p - s.p[1]) : 0 };
+  });
+}
+export const effortIdx = (w, a, ctx) => paced(w) && w.kind !== 'E' ? new Set(efforts(w, a, totals(w.steps, ctx.ePace))?.idx) : new Set();
 /* Baisse de rendement (allure ajustée / FC) entre les deux moitiés, sur les parties faciles. */
 export function drift(a, limit) {
   const L = a.laps.filter(l => l[0] >= 700 && l[2] > 0 && lp(l) > limit); if (L.length < 6) return null;
   const h = Math.floor(L.length / 2), g = x => ({ hr: wavg(x, l => l[2], l => l[1]), p: gapOf(x) }), A = g(L.slice(0, h)), B = g(L.slice(-h));
   return { pct: (1 - (1 / B.p / B.hr) / (1 / A.p / A.hr)) * 100, A, B };
 }
+/* Observations au-delà des trois critères. */
 export function analyse(w, a, ctx) {
-  const T = totals(w.steps, ctx.ePace), out = [], r = a.km / w.km, easy = w.kind === 'E' || w.kind === 'L', add = (tone, title, text) => out.push({ tone, title, text });
-  add(r >= .9 && r <= 1.15 ? 'good' : 'warn', 'Distance', `${fKm(a.km)} courus pour ${fKm(w.km)} prévus.`);
-  if (T.workPace && w.kind !== 'E' && !paced(w)) add('none', 'Efforts', "Séance à l'effort : seule la distance est notée, car l'allure en côte ne se compare pas.");
-  else if (T.workPace && w.kind !== 'E') {
-    const ef = efforts(a, T);
-    if (!ef) add('none', 'Efforts', "Les tours de cette sortie ne sont pas disponibles, donc l'analyse se limite aux totaux.");
-    else if (!ef.km) add('bad', 'Efforts', `Aucun tour proche de l'allure prévue (${fPace(T.workPace)} /km).`);
-    else {
-      const d = Math.round(ef.pace - T.workPace);
-      add(ef.km >= T.workKm * .85 ? 'good' : 'warn', "Volume d'effort", `${fKm(ef.km)} d'effort pour ${fKm(T.workKm)} prévus${ef.hr ? `, à ${ef.hr} bpm de moyenne` : ''}.`);
-      { const pr = Math.abs(d) / T.workPace; add(d <= 0 ? (pr <= .03 ? 'good' : 'warn') : pr <= .015 ? 'good' : pr <= .05 ? 'warn' : 'bad', "Allure d'effort", `${fPace(ef.pace)} /km en équivalent plat pour ${fPace(T.workPace)} visés${Math.abs(d) < 3 ? ' : dans la cible.' : d > 0 ? ` : ${d} s/km trop lent.` : ` : ${-d} s/km trop rapide.`}`); }
-      const big = ef.laps.filter(l => l[0] >= 350); if (big.length >= 3) { const g = Math.round(lp(big.at(-1)) - lp(big[0])); add(g <= 6 ? 'good' : 'warn', 'Régularité', `Premier effort à ${fPace(lp(big[0]))}, dernier à ${fPace(lp(big.at(-1)))} /km.${g > 6 ? ' Pars un peu moins vite la prochaine fois.' : ''}`); }
-    }
-  } else {
-    const q = a.gap / T.pace; add(q >= .93 ? 'good' : 'warn', 'Allure', `${fPace(a.pace)} /km${a.adjusted && Math.abs(a.gap - a.pace) >= 3 ? `, soit ${fPace(a.gap)} en équivalent plat` : ''}.${q < .93 ? ' Trop rapide pour un footing facile.' : ''}`);
+  const T = totals(w.steps, ctx.ePace), out = [], easy = w.kind === 'E' || w.kind === 'L', add = (tone, title, text) => out.push({ tone, title, text });
+  if (w.kind === 'Q' && !paced(w)) add('none', "Séance à l'effort", "Seule la distance est notée : l'allure en côte ne se compare pas à un objectif.");
+  if (paced(w) && w.kind !== 'E') {
+    const ef = efforts(w, a, T); if (!ef) add('none', 'Tours manquants', "Les tours de cette sortie ne sont pas disponibles : seule la distance est notée.");
+    else { const big = ef.laps.filter(l => l[0] >= 350); if (big.length >= 3 && w.kind === 'Q') { const g = Math.round(lp(big.at(-1)) - lp(big[0])); add(g <= 6 ? 'good' : 'warn', 'Régularité', `Premier effort à ${fPace(lp(big[0]))}, dernier à ${fPace(lp(big.at(-1)))} /km.${g > 6 ? ' Pars un peu moins vite la prochaine fois.' : ''}`); } }
   }
-  if (easy && a.hr && ctx.lthr) { const cap = Math.round(ctx.lthr * .87); if (!T.workKm || w.kind === 'E') add(a.hr <= cap ? 'good' : a.hr <= cap * 1.04 ? 'warn' : 'bad', 'Fréquence cardiaque', `${a.hr} bpm de moyenne, pour un plafond de ${cap} en aisance.`); }
-  if (easy) { const d = drift(a, T.workPace ? T.workPace * 1.08 : 0); if (d) add(d.pct <= 5 ? 'good' : d.pct <= 8 ? 'warn' : 'bad', 'Dérive cardiaque', `${Math.round(d.A.hr)} puis ${Math.round(d.B.hr)} bpm, dénivelé pris en compte. ${d.pct <= 1 ? 'Ton rendement est stable.' : `Ton rendement baisse de ${nf(d.pct)} %${d.pct <= 5 ? ', ce qui reste normal.' : ' : fatigue, chaleur ou départ trop rapide.'}`}`); }
+  if (easy) { const d = drift(a, T.workPace ? T.workPace * 1.08 : 0); if (d) add(d.pct <= 5 ? 'good' : d.pct <= 8 ? 'warn' : 'bad', 'Dérive cardiaque', `${Math.round(d.A.hr)} puis ${Math.round(d.B.hr)} bpm entre les deux moitiés. ${d.pct <= 1 ? 'Ton rendement est stable.' : `Ton rendement baisse de ${nf(d.pct)} %${d.pct <= 5 ? ', ce qui reste normal.' : ' : fatigue, chaleur ou départ trop rapide.'}`}`); }
   return out;
 }
 
@@ -106,4 +121,11 @@ export function paceAtHr(runs, target, rest, lo, hi) {
 export function zones(runs, lthr) {
   const b = [.8, .89, .95, 1.02].map(f => f * lthr), t = [0, 0, 0, 0, 0], put = (hr, s) => { if (hr) t[b.filter(x => hr >= x).length] += s; };
   runs.forEach(r => r.laps?.length ? r.laps.forEach(l => put(l[2], l[1])) : put(r.hr, r.sec)); return { t, bounds: b.map(Math.round) };
+}
+
+/* Forme (42 jours) et fatigue (7 jours) : moyennes mobiles de la charge quotidienne. */
+export function fitness(runs, today, lthr, n = 90) {
+  const first = runs[0]?.date; if (!first || diffDays(first, today) < 30) return []; const by = {}; runs.forEach(r => { by[r.date] = (by[r.date] || 0) + loadOf(r, lthr); });
+  let c = 0, f = 0; const seed = Math.min(42, diffDays(first, today)); for (let i = 0; i < seed; i++) c += (by[addDays(first, i)] || 0) / seed; f = c; const out = [];
+  for (let d = first; d <= today; d = addDays(d, 1)) { const x = by[d] || 0; c += (x - c) / 42; f += (x - f) / 7; out.push({ date: d, fit: c, fat: f }); } return out.slice(-n);
 }

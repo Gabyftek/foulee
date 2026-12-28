@@ -96,13 +96,13 @@ export const sync = (env, user, today) => session(env, user, async (cl, c) => {
   // Données de forme : facultatives, une absence ne bloque pas le reste.
   const opt = async (n, a) => { try { return await cl.call(n, a); } catch (e) { if (e.dead || e.status === 429) throw e; return ''; } };
   const [fit, load, rec, hrv, health, pr] = [await opt('queryEvoLab', {}), await opt('queryEvoLab', { section: 'trainingLoad' }), await opt('queryEvoLab', { section: 'recovery' }), await opt('querySleepHrv', { days: 7 }), await opt('queryDailyHealthData', { days: 7 }), await opt('queryPersonalRecords', { sport: 'run' })];
-  const days = R.daily({}, { load, hrv, health, recovery: rec }, today), prof = JSON.parse(user.profile); if (fit) prof.coros = { ...R.fitness(fit), prs: R.prs(pr) };
+  const days = R.daily({}, { load, hrv, health, recovery: rec }, today), prof = JSON.parse(user.profile); if (fit) prof.coros = { ...R.fitness(fit), prs: R.prs(pr) }; if (fit && prof.coros.vo2max) { const f = prof.coros; Object.assign(days[today] ||= {}, { vo2: f.vo2max, p5: f.p5, p10: f.p10, semi: f.semi, marathon: f.marathon }); }
   await env.DB.batch([env.DB.prepare(`INSERT INTO daily(user_id,date,health) SELECT ?,key,value FROM json_each(?) WHERE true ON CONFLICT DO UPDATE SET health=json_patch(COALESCE(health,'{}'),excluded.health)`).bind(user.id, JSON.stringify(days)),
     env.DB.prepare(`UPDATE users SET profile=json_set(profile,'$.coros',json(?)) WHERE id=?`).bind(JSON.stringify(prof.coros || null), user.id), env.DB.prepare('UPDATE coros SET synced=?, full=1 WHERE user_id=?').bind(now(), user.id)]);
   return { ok: true };
 });
 export const lapsStep = (env, user, today) => session(env, user, async cl => {
-  const { results } = await env.DB.prepare(`SELECT id, sport FROM activities WHERE user_id=? AND source='coros' AND laps IS NULL AND date>=? ORDER BY date DESC LIMIT 9`).bind(user.id, addDays(today, -60)).all();
+  const { results } = await env.DB.prepare(`SELECT id, sport FROM activities WHERE user_id=? AND source='coros' AND laps IS NULL AND date>=? ORDER BY date DESC LIMIT 9`).bind(user.id, addDays(today, -90)).all();
   for (const a of results.slice(0, 8)) {
     let L; try { L = R.laps(await cl.call('queryActivityLapData', { labelId: a.id, sportType: a.sport })); } catch (e) { if (e.dead || e.status === 429) throw e; L = { laps: [], hrmax: 0 }; }
     await env.DB.prepare('UPDATE activities SET laps=?, hrmax=? WHERE user_id=? AND id=?').bind(JSON.stringify(L.laps), L.hrmax, user.id, a.id).run();

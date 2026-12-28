@@ -33,11 +33,11 @@ const around = (p, d = 2) => [Math.round(p) - d, Math.round(p) + d];
 const mean = a => (a[0] + a[1]) / 2;
 export function flat(steps) { return steps.flatMap(s => s.rep ? Array.from({ length: s.rep }, () => s.sets).flat() : [s]); }
 export function totals(steps, ePace) {
-  let m = 0, s = 0, wm = 0, ws = 0;
-  for (const x of flat(steps)) {
+  let m = 0, s = 0, wm = 0, ws = 0; const F = flat(steps), paced = F.some(x => x.t === 'work' && x.p);
+  for (const x of F) {
     const p = x.p ? mean(x.p) : x.t === 'rec' ? ePace * 1.25 : ePace;
     const dm = x.m ?? x.s / p * 1000, ds = x.s ?? x.m / 1000 * p;
-    m += dm; s += ds; if (x.t === 'work') { wm += dm; ws += ds; }
+    m += dm; s += ds; if (x.t === 'work' && (x.p || !paced)) { wm += dm; ws += ds; }
   }
   return { km: m / 1000, sec: s, workKm: wm / 1000, workPace: wm ? ws / wm * 1000 : 0, pace: m ? s / m * 1000 : 0 };
 }
@@ -157,7 +157,7 @@ export const fKm = k => (Math.round(k * 10) / 10).toLocaleString('fr-FR') + ' km
 const NAMES = { warm: 'Échauffement', cool: 'Retour au calme', easy: 'Course facile', rec: 'Récupération', work: 'Effort' };
 export function stepText(s) {
   const q = s.m ? (s.m >= 1000 ? fKm(s.m / 1000) : s.m + ' m') : fDur(s.s);
-  const i = s.p ? `${fPace(s.p[0])}–${fPace(s.p[1])} /km` : s.hr ? `${s.hr[0]}–${s.hr[1]} bpm` : s.t === 'rec' ? 'en trottinant' : "à l'effort";
+  const i = s.p ? `${fPace(s.p[0])}–${fPace(s.p[1])} /km${s.hr ? `, ${s.hr[0]}–${s.hr[1]} bpm` : ''}` : s.hr ? `${s.hr[0]}–${s.hr[1]} bpm` : s.t === 'rec' ? 'en trottinant' : s.t === 'work' ? "à l'effort" : 'facile';
   return { name: NAMES[s.t], qty: q, target: i };
 }
 export const stepLines = steps => steps.map(s => s.rep ? `${s.rep} × (${s.sets.map(x => { const t = stepText(x); return `${t.qty} ${t.target}`; }).join(', puis ')})` : (t => `${t.name} : ${t.qty}, ${t.target}`)(stepText(s)));
@@ -165,6 +165,6 @@ export const stepLines = steps => steps.map(s => s.rep ? `${s.rep} × (${s.sets.
 /* ---------- Format COROS ---------- */
 export function toCoros(w) {
   const T = { warm: 1, work: 2, easy: 2, rec: 3, cool: 4 };
-  const sec = s => ({ sectionType: T[s.t], targetType: s.m ? 1 : 2, targetValue: s.m || s.s, ...(s.p ? { intensityType: 2, intensityValueStart: s.p[0], intensityValueEnd: s.p[1] } : s.hr ? { intensityType: 1, intensityValueStart: s.hr[0], intensityValueEnd: s.hr[1] } : {}) });
+  const sec = s => ({ sectionType: T[s.t], targetType: s.m ? 1 : 2, targetValue: s.m || s.s, ...(s.p && (s.t === 'work' || !s.hr) ? { intensityType: 2, intensityValueStart: s.p[0], intensityValueEnd: s.p[1] } : s.hr ? { intensityType: 1, intensityValueStart: s.hr[0], intensityValueEnd: s.hr[1] } : {}) });
   return { sportType: 1, courseName: w.title.slice(0, 100), courseDescription: (w.why || w.title) + '\n' + stepLines(w.steps).join('\n'), sections: w.steps.map(s => s.rep ? { intervalGroup: true, repeats: Math.min(20, s.rep), sets: s.sets.map(sec) } : sec(s)) };
 }

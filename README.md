@@ -43,7 +43,25 @@ Choisis l'adresse définitive avant d'inviter du monde : si elle change, il faud
 ## Montres
 
 - **COROS** : connexion officielle, sans clé à demander. Les sorties se mettent à jour à l'ouverture de l'appli, une fois par heure au plus, ou sur demande. L'envoi vers la montre passe par le calendrier COROS, jusqu'à 90 jours à l'avance.
-- **Garmin et autres** : import des fichiers `.fit` ou `.zip`. La connexion automatique demande un accès au Garmin Connect Developer Program (offre Starter), que l'hébergeur doit demander lui-même.
+- **Garmin et autres** : import des fichiers `.fit` ou `.zip`. Chaque séance peut aussi être téléchargée en `.fit`, à copier dans le dossier `GARMIN/NewFiles` de la montre. La connexion automatique demande un accès au Garmin Connect Developer Program (offre Starter), que l'hébergeur doit demander lui-même.
+
+## Importer un plan
+
+Dans **Plan**, choisis « Importer ». Foulée lit :
+
+- un fichier Foulée `.json` (fait avec « Exporter ») ou l'ancienne appli HTML ;
+- un tableau `.csv` : date, titre, séance ;
+- du texte collé, une séance par ligne : `2027-01-05 | VMA | 3 km échauffement + 5 x 1200 m à 3:20 récup 90 s + 2 km retour au calme`, ou « Semaine 1 » puis « Mardi : … ».
+
+Un aperçu montre tout avant l'import, y compris les passages non compris. Pour un PDF ou une photo, copie la consigne proposée et donne-la à une IA avec ton plan.
+
+## Évaluation d'une séance
+
+Trois critères : distance, allure en équivalent plat (la pente de chaque tour est prise en compte) et fréquence cardiaque. La note globale les combine, ou tu choisis un seul critère.
+
+## Mettre à jour l'appli
+
+Dépose les nouveaux fichiers dans le dépôt GitHub (« Add file », « Upload files ») : Cloudflare redéploie tout seul et tes données restent en place.
 
 ## Ce que fait l'hébergeur
 

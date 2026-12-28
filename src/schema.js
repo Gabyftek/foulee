@@ -13,6 +13,11 @@ const SQL = [
   `CREATE TABLE IF NOT EXISTS workouts(id TEXT PRIMARY KEY, user_id TEXT NOT NULL, plan_id TEXT NOT NULL, date TEXT NOT NULL, data TEXT NOT NULL, watch TEXT)`,
   `CREATE INDEX IF NOT EXISTS wo_plan ON workouts(user_id, plan_id, date)`,
 ];
+/* Version 2 : les tours COROS gardent aussi le dénivelé ; ceux déjà lus sont redemandés une seule fois. */
+async function upgrade(db) {
+  if (await db.prepare(`SELECT 1 FROM kv WHERE k='v2'`).first()) return;
+  await db.batch([db.prepare(`UPDATE activities SET laps=NULL WHERE source='coros' AND laps IS NOT NULL AND json_array_length(laps,'$[0]')<7`), db.prepare(`INSERT OR IGNORE INTO kv VALUES('v2','1')`)]);
+}
 let ready;
-export const schema = db => ready ||= db.prepare(`SELECT 1 FROM sqlite_master WHERE name='wo_plan'`).first().then(x => x || db.batch(SQL.map(s => db.prepare(s)))).catch(e => { ready = null; throw e; });
+export const schema = db => ready ||= db.prepare(`SELECT 1 FROM sqlite_master WHERE name='wo_plan'`).first().then(x => x || db.batch(SQL.map(s => db.prepare(s)))).then(() => upgrade(db)).catch(e => { ready = null; throw e; });
 export const TABLES = ['logins', 'codes', 'oauth', 'coros', 'activities', 'daily', 'plans', 'workouts'];

@@ -30,7 +30,7 @@ export function parseFit(buf) {
   const laps = msgs[19].filter(l => l[2] >= t0 - 1 && l[2] <= t1 + 1 && l[9] > 0).map(l => {
     const m = l[9] / 100, sec = (l[8] || l[7]) / 1000, up = l[21] || 0, dn = l[22] || 0;
     let net = up - dn; const r = recs.filter(x => x[253] >= l[2] && x[253] <= l[253]), alt = r.map(x => x[78] ?? x[2]).filter(x => x != null); if (alt.length > 1) net = (alt.at(-1) - alt[0]) / 5;
-    return [Math.round(m), Math.round(sec), l[15] || 0, l[16] || 0, Math.round(sec / m * 1000 / grade(net / m))];
+    return [Math.round(m), Math.round(sec), l[15] || 0, l[16] || 0, Math.round(sec / m * 1000 / grade(net / m)), up === 65535 ? 0 : up, dn === 65535 ? 0 : dn];
   });
   const start = t0 + EPOCH, km = (s[9] || 0) / 100000, sec = (s[8] || s[7]) / 1000; if (!(km > 0 && sec > 0)) throw new Error('Cette activité ne contient pas de distance.');
   const d = new Date(start * 1000), date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
