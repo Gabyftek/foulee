@@ -1,8 +1,9 @@
 // Vérifie le serveur de bout en bout, sur une base vide et avec un faux COROS.
 // Dans la racine du projet :
 //   node test/mock-coros.mjs &
+//   node test/mock-garmin.mjs &
 //   npx wrangler dev --port 8787 --test-scheduled --var OAUTH_TEST_BACK:http://127.0.0.1:9922/cb --var CLAUDE_TEST_URL:http://127.0.0.1:9923 --var PUSH_TEST_URL:http://127.0.0.1:9924
-// .dev.vars doit contenir SETUP_CODE=installe-moi, un TOKEN_KEY de test et COROS_TEST_URL=http://127.0.0.1:9911/mcp
+// .dev.vars doit contenir SETUP_CODE=installe-moi, un TOKEN_KEY de test, COROS_TEST_URL=http://127.0.0.1:9911/mcp et GARMIN_TEST_URL=http://127.0.0.1:9912
 // Puis, dans test/serveur : npm install && node tout.mjs
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -483,6 +484,72 @@ t(
     )
   ).includes('"u": 1'),
 );
+{
+console.log('Garmin');
+const G = 'http://127.0.0.1:9912',
+  KEY = 'cle-garmin-de-test-123',
+  L = user(),
+  gset = async q => (await fetch(G + '/_set?' + q)).json();
+await L('signup', { email: 'l@x.fr', name: 'Lea', key, code: (await A('invite', {})).link.split('=')[1], consent: true });
+t('accord sur le risque obligatoire', await fails(L('garmin/connect', { key: KEY, consent: true }), /accords/));
+t('clé refusée par Garmin', await fails(L('garmin/connect', { key: 'mauvaise-cle-123', consent: true, risk: true }), /refuse cette clé/));
+t('clé illisible', await fails(L('garmin/connect', { key: 'a b', consent: true, risk: true }), /illisible/));
+t('COROS déjà reliée : pas de Garmin', await fails(A('garmin/connect', { key: KEY, consent: true, risk: true }), /Déconnecte d'abord COROS/));
+await L('garmin/connect', { key: '  ' + KEY + '\n', consent: true, risk: true });
+let gs = await L('state');
+t('Garmin reliée, COROS non', gs.garmin && !gs.coros && !gs.garmin.full);
+t('Garmin reliée : pas de COROS', await fails(L('coros/connect', { consent: true }), /Déconnecte d'abord Garmin/));
+t('la clé est chiffrée dans la base', !(await sql('SELECT data FROM garmin')).includes(KEY));
+t('la clé ne revient jamais au navigateur', !JSON.stringify(g).includes(KEY) && !JSON.stringify(await L('export')).includes(KEY));
+await L('garmin/sync', { today });
+gs = await L('state');
+const G0 = gs.runs.length;
+t('un an de sorties Garmin', G0 === 100 && gs.runs.every(r => r.source === 'garmin' && r.id.startsWith('gar-') && r.km > 0 && r.hrmax === 171));
+t('tapis et trail reconnus', gs.runs.some(r => r.sport === 101) && gs.runs.some(r => r.sport === 102));
+t('cadence et charge gardées', gs.runs[0].meta.cad === 172 && gs.runs[0].meta.load === 96 && gs.runs[0].meta.stride === 1.19);
+const d1 = gs.daily[add(today, -1)];
+t('sommeil, VFC, repos et VO2max', d1.rhr === 47 && d1.sleepMin === 450 && d1.hrv === 62 && d1.hrvState === 'ok' && d1.vo2 === 51.3);
+t('seuil et VO2max au profil', gs.user.profile.garmin.lthr === 172 && gs.user.profile.garmin.vo2max === 51.3);
+t('pas de verrou ni d’erreur', gs.garmin.full === 1 && !gs.garmin.error);
+let more = true,
+  k = 0;
+while (more && k < 80) (more = (await L('garmin/laps', { today })).more), k++;
+gs = await L('state');
+const recent = gs.runs.filter(r => r.date >= add(today, -90)),
+  laps = JSON.parse(recent.at(-1).laps);
+t('tours lus dans les fichiers .FIT', recent.every(r => r.laps) && laps.length > 5 && laps[0][0] === 1000 && laps[0][2] === 148);
+await L('plans', mk('Garmin'));
+t('pas d’envoi vers la montre COROS', await fails(L('coros/push', { id: (await L('state')).workouts[0].id, today }), /COROS/));
+await gset('expire=1');
+await gset('run=12');
+await sql('UPDATE garmin SET synced=1, full=1');
+await L('garmin/sync', { today });
+gs = await L('state');
+t('jeton expiré renouvelé, nouvelle sortie là', gs.runs.length === G0 + 1 && !gs.garmin.error);
+await gset('drop=7000001');
+await sql('UPDATE garmin SET synced=1');
+await L('garmin/sync', { today });
+t('sortie supprimée chez Garmin retirée', !(await L('state')).runs.some(r => r.id === 'gar-7000001'));
+await gset('deny=1');
+await sql('UPDATE garmin SET synced=1');
+await L('garmin/sync', { today });
+t('santé refusée : les sorties passent quand même', !(await L('state')).garmin.error);
+await gset('deny=0');
+await gset('revoke=1');
+await sql('UPDATE garmin SET synced=1');
+t('clé supprimée chez Garmin', await fails(L('garmin/sync', { today }), /refuse cette clé/));
+gs = await L('state');
+t('demande une nouvelle clé, garde les sorties', gs.garmin.error === 'reconnect' && gs.runs.length >= G0);
+await gset('revoke=0');
+await L('garmin/connect', { key: KEY, consent: true, risk: true });
+t('nouvelle clé : erreur effacée', !(await L('state')).garmin.error);
+await L('garmin/disconnect', { erase: true });
+gs = await L('state');
+t('déconnexion avec effacement', !gs.garmin && gs.runs.length === 0 && !gs.user.profile.garmin && gs.plans.length === 1);
+await L('garmin/connect', { key: KEY, consent: true, risk: true });
+await L('account/delete', { key });
+t('compte supprimé : la clé aussi', (await sql('SELECT COUNT(*) n FROM garmin')).includes('"n": 0'));
+}
 console.log(ok, 'vérifications réussies');
 fake.close();
 ps.close();

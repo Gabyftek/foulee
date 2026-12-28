@@ -1,6 +1,6 @@
 // Travail en arrière-plan, toutes les dix minutes : relève les nouvelles sorties, commente, prévient.
 import { all, now, local, DAY } from './util.js';
-import { poll, lapsStep } from './coros.js';
+import { link } from './watch.js';
 import { send } from './push.js';
 import { load, commentDay, commentWeek } from './claude.js';
 import * as X from '../public/lib/context.js';
@@ -27,15 +27,15 @@ async function work(env, u, d, save) {
   const pf = JSON.parse(u.profile),
     nt = pf.notif,
     { date: today, h } = local(pf.tz),
-    c = await env.DB.prepare('SELECT full, error FROM coros WHERE user_id=?').bind(u.id).first(),
+    c = await link(env, u.id),
     ai = await env.DB.prepare('SELECT 1 FROM aikey WHERE user_id=? AND error IS NULL').bind(u.id).first(),
     H = nt?.heure ?? 7;
   let added = [];
   if (c?.full && c.error !== 'reconnect') {
     const dawn = h >= 5 && d.h !== today; // une fois par matin : sommeil, VFC et récupération
-    added = (await poll(env, u, today, dawn)).added.filter(x => diffDays(x, today) <= 2);
+    added = (await c.mod.poll(env, u, today, dawn)).added.filter(x => diffDays(x, today) <= 2);
     if (dawn) d.h = today;
-    if (added.length || dawn) for (let i = 0; i < 3 && (await lapsStep(env, u, today)).more; i++);
+    if (added.length || dawn) for (let i = 0; i < 3 && (await c.mod.lapsStep(env, u, today)).more; i++);
   }
   const sun = dow(today) === 6,
     wk = sun ? monday(today) : addDays(monday(today), -7),

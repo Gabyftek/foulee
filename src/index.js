@@ -2,6 +2,8 @@ import { Fail, rand, sha, same, now, isDate, json, all, limit, DAY } from './uti
 import { schema, TABLES, EXPORT } from './schema.js';
 import { state } from './state.js';
 import * as coros from './coros.js';
+import * as garmin from './garmin.js';
+import { link } from './watch.js';
 import * as claude from './claude.js';
 import * as oauth from './oauth.js';
 import * as push from './push.js';
@@ -126,6 +128,22 @@ async function schedule(env, uid) {
   if ((p.notif && r.subs) || (r.ai && p.auto !== false))
     await exec(env, `INSERT INTO jobs(user_id,next) VALUES(?1,?2) ON CONFLICT DO UPDATE SET next=MIN(next,?2)`, uid, nextAt(p));
   else await exec(env, 'DELETE FROM jobs WHERE user_id=?', uid);
+}
+/* Efface ce qui est venu d'une montre : sorties, données de forme et repères. */
+const erase = (env, uid, source) =>
+  env.DB.batch([
+    env.DB.prepare(`DELETE FROM runmeta WHERE user_id=?1 AND id IN (SELECT id FROM activities WHERE user_id=?1 AND source=?2)`).bind(
+      uid,
+      source,
+    ),
+    env.DB.prepare('DELETE FROM activities WHERE user_id=? AND source=?').bind(uid, source),
+    env.DB.prepare('UPDATE daily SET health=NULL WHERE user_id=?').bind(uid),
+    env.DB.prepare(`UPDATE users SET profile=json_remove(profile,?) WHERE id=?`).bind('$.' + source, uid),
+  ]);
+/* Un compte n'a qu'une montre à la fois : sinon chaque sortie pourrait arriver en double. */
+async function only(env, u, brand) {
+  const l = await link(env, u.id);
+  if (l && l.brand !== brand) throw new Fail(409, `Déconnecte d'abord ${l.brand} : un compte ne suit qu'une montre.`);
 }
 const wipe = (env, uid) =>
   env.DB.batch([
@@ -374,6 +392,7 @@ const priv = {
   },
   'POST /api/coros/connect': async ({ env, u, b, url }) => {
     if (!b.consent) throw new Fail(400, 'Ton accord est nécessaire.');
+    await only(env, u, 'COROS');
     return { url: await coros.connect(env, u, url.origin) };
   },
   'POST /api/coros/sync': async ({ env, u, b }) => {
@@ -398,15 +417,27 @@ const priv = {
   },
   'POST /api/coros/disconnect': async ({ env, u, b }) => {
     await coros.disconnect(env, u);
-    if (b.erase)
-      await env.DB.batch([
-        env.DB.prepare(
-          `DELETE FROM runmeta WHERE user_id=?1 AND id IN (SELECT id FROM activities WHERE user_id=?1 AND source='coros')`,
-        ).bind(u.id),
-        env.DB.prepare(`DELETE FROM activities WHERE user_id=? AND source='coros'`).bind(u.id),
-        env.DB.prepare('UPDATE daily SET health=NULL WHERE user_id=?').bind(u.id),
-        env.DB.prepare(`UPDATE users SET profile=json_remove(profile,'$.coros') WHERE id=?`).bind(u.id),
-      ]);
+    if (b.erase) await erase(env, u.id, 'coros');
+    return { ok: true };
+  },
+  'POST /api/garmin/connect': async ({ env, u, b }) => {
+    if (!b.consent || !b.risk) throw new Fail(400, 'Tes deux accords sont nécessaires.');
+    await limit(env, 'garmin:' + u.id, 10, 900);
+    await only(env, u, 'Garmin');
+    await garmin.connect(env, u, b.key);
+    return { ok: true };
+  },
+  'POST /api/garmin/sync': async ({ env, u, b }) => {
+    await limit(env, 'sync:' + u.id, 12, 3600);
+    return garmin.sync(env, u, todayOf(b));
+  },
+  'POST /api/garmin/laps': async ({ env, u, b }) => {
+    await limit(env, 'laps:' + u.id, 150, 3600);
+    return garmin.lapsStep(env, u, todayOf(b));
+  },
+  'POST /api/garmin/disconnect': async ({ env, u, b }) => {
+    await garmin.disconnect(env, u);
+    if (b.erase) await erase(env, u.id, 'garmin');
     return { ok: true };
   },
   'POST /api/import': async ({ env, u, b }) => {

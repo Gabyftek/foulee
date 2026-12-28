@@ -1,8 +1,8 @@
-// Provenance des sorties : liaison COROS, fichiers, synchronisation et envoi vers la montre.
+// Provenance des sorties : liaison COROS ou Garmin, fichiers, synchronisation et envoi vers la montre.
 import { addDays } from '../lib/plan.js';
 import { S, api, load, toSend } from '../lib/state.js';
 import { parseFit, readFiles } from '../lib/fit.js';
-import { h, $, today, toast, act, sheet } from '../lib/ui.js';
+import { h, $, today, toast, act, sheet, F } from '../lib/ui.js';
 import { quiet, render } from '../lib/nav.js';
 
 export function connectForm() {
@@ -39,6 +39,55 @@ export function connectForm() {
         },
         'Continuer vers COROS',
       ),
+    ),
+  );
+}
+export function garminForm() {
+  const key = h('input', { type: 'password', autocomplete: 'off', placeholder: 'Colle ta clé ici' }),
+    ok = h('input', { type: 'checkbox' }),
+    risk = h('input', { type: 'checkbox' });
+  const d = sheet(
+    'Relier ton compte Garmin',
+    h(
+      'form.stack',
+      {
+        onsubmit: act(async () => {
+          if (!ok.checked || !risk.checked) throw new Error('Coche les deux cases pour continuer.');
+          await api('garmin/connect', { key: key.value.trim(), consent: true, risk: true });
+          d.close();
+          await quiet();
+          toast('Garmin est relié. Je récupère tes sorties…');
+          sync(true).catch(e => toast(e.message));
+        }, 'Vérification…'),
+      },
+      h(
+        'p',
+        'Foulée va lire et enregistrer tes sorties de course (date, distance, durée, fréquence cardiaque, tours), ton sommeil, ta VFC, ta fréquence de repos, ta VO2max et ton seuil. Elle ne peut rien écrire dans ton compte Garmin.',
+      ),
+      h(
+        'p',
+        'Pour obtenir ta clé : ouvre la page ci-dessous, connecte-toi à Garmin, crée une clé personnelle (choisis un an), puis copie-la. Garmin ne la montre qu’une fois.',
+      ),
+      h(
+        'a.btn',
+        { href: 'https://connect.garmin.com/app/settings/personalApiToken', target: '_blank', rel: 'noopener' },
+        'Créer ma clé chez Garmin',
+      ),
+      F('Ta clé personnelle', key, 'Elle est enregistrée chiffrée et ne s’affiche plus ensuite.'),
+      h(
+        'div.alert',
+        h(
+          'div',
+          h('b', 'À lire avant de continuer'),
+          h(
+            'p.small',
+            'Garmin réserve cette clé à ton usage personnel, avec tes propres outils. La confier à Foulée, hébergée par la personne qui t’a invité, sort probablement de ses conditions : Garmin peut désactiver la clé. C’est ton compte, à toi de décider.',
+          ),
+        ),
+      ),
+      h('label.check', ok, "J'accepte que Foulée enregistre ces données, dont des données de santé, pour suivre mon entraînement."),
+      h('label.check', risk, "J'ai lu l'avertissement et je relie quand même mon compte Garmin."),
+      h('button.btn.main.wide', 'Relier Garmin'),
     ),
   );
 }
@@ -87,18 +136,21 @@ export function sourceCard() {
   const i = picker();
   return h(
     'div.stack',
-    S.coros
+    S.link
       ? null
       : h(
           'div.stack',
           h('h3', 'Tu as une COROS'),
           h('p.muted', 'Tes sorties arrivent toutes seules et tes séances partent sur la montre.'),
           h('button.btn.main', { onclick: connectForm }, 'Relier COROS'),
+          h('h3', 'Tu as une Garmin'),
+          h('p.muted', 'Tes sorties arrivent toutes seules. Les séances passent sur la montre par un fichier.'),
+          h('button.btn', { onclick: garminForm }, 'Relier Garmin'),
         ),
-    h('h3', S.coros ? 'Importer un fichier' : 'Tu as une Garmin ou une autre montre'),
+    h('h3', S.link ? 'Importer un fichier' : 'Une autre montre, ou sans liaison'),
     h(
       'p.muted',
-      "Sur le site Garmin Connect, ouvre une activité, puis choisis d'exporter le fichier d'origine. Importe ici le .zip ou le .fit obtenu.",
+      "Exporte le fichier d'origine d'une activité (depuis le site Garmin Connect, par exemple), puis importe ici le .zip ou le .fit obtenu.",
     ),
     h('button.btn', { onclick: () => i.click() }, 'Importer des activités'),
     i,
@@ -112,12 +164,13 @@ const pill = on => {
   $('.live')?.classList.toggle('sync', on);
 };
 export async function sync(force) {
-  if (busy || !S.coros) return;
-  if (!force && Date.now() / 1000 - S.coros.synced < 3600) return laps().then(autoPush);
+  const link = S.link;
+  if (busy || !link) return;
+  if (!force && Date.now() / 1000 - link.synced < 3600) return laps().then(autoPush);
   busy = true;
   pill(true);
   try {
-    await api('coros/sync', { today: today() });
+    await api(link.src + '/sync', { today: today() });
     await quiet();
   } catch (e) {
     await load().catch(() => {});
@@ -132,15 +185,19 @@ export async function sync(force) {
   laps().then(autoPush);
 }
 async function laps() {
-  if (busy) return;
-  const need = S.runs.some(
-    r => r.source === 'coros' && ((!r.laps && r.date >= addDays(today(), -90)) || (!r.meta?.at && r.date >= addDays(today(), -21))),
-  );
+  if (busy || !S.link) return;
+  const src = S.link.src,
+    need = S.runs.some(
+      r =>
+        r.source === src &&
+        ((!r.laps && r.date >= addDays(today(), -90)) || (src === 'coros' && !r.meta?.at && r.date >= addDays(today(), -21))),
+    );
   if (!need) return;
   busy = true;
   pill(true);
   try {
-    for (let i = 0; i < 20; i++) if (!(await api('coros/laps', { today: today() })).more) break;
+    // Garmin se lit un fichier à la fois : plus de passages que pour COROS.
+    for (let i = 0; i < (src === 'garmin' ? 70 : 20); i++) if (!(await api(src + '/laps', { today: today() })).more) break;
     if (!$('dialog[open]')) await quiet();
   } catch {
   } finally {

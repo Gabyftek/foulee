@@ -4,7 +4,8 @@ import { h, toast, act, icon, sheet, F, opt, ask, toggle } from '../lib/ui.js';
 import { quiet } from '../lib/nav.js';
 import * as N from '../lib/notif.js';
 import { panel, linked, openClaude, askPrompt, when } from './parts.js';
-import { sourceCard, sync } from './source.js';
+import { sourceCard, garminForm, sync } from './source.js';
+import { fitOf } from '../lib/context.js';
 import { cityForm } from './sky.js';
 import { shoePanel } from './shoes.js';
 import { gate, derive_ } from './gate.js';
@@ -188,7 +189,7 @@ function notifCard(cls) {
       return box.replaceChildren(
         h(
           'p.muted',
-          'La séance du jour le matin, ta note après chaque sortie, le bilan du dimanche. Foulée relève alors tes sorties COROS toutes les heures, même fermée.',
+          'La séance du jour le matin, ta note après chaque sortie, le bilan du dimanche. Foulée relève alors les sorties de ta montre toutes les heures, même fermée.',
         ),
         h(
           'button.btn.main',
@@ -250,14 +251,14 @@ function notifCard(cls) {
 /* ---------- Page ---------- */
 export function vSet() {
   const u = S.user,
-    c = S.coros,
+    c = S.link,
     name = h('input', { value: u.name, maxlength: 60, autocomplete: 'given-name' }),
     lt = h('input', {
       type: 'number',
       min: 90,
       max: 220,
       value: u.profile.lthr ?? '',
-      placeholder: u.profile.coros?.lthr ? `${u.profile.coros.lthr} (COROS)` : 'Inconnue',
+      placeholder: fitOf(u.profile).lthr ? `${fitOf(u.profile).lthr} (${c?.brand || 'montre'})` : 'Inconnue',
     }),
     people = h('div.list'),
     cr = opt('crit', { tout: 'Note globale', allure: 'Allure en équivalent plat', fc: 'Fréquence cardiaque', distance: 'Distance' }),
@@ -343,26 +344,29 @@ export function vSet() {
               'div.stack',
               h(
                 'p',
-                h('b', c.error ? 'COROS : à vérifier' : 'COROS est relié'),
+                h('b', c.error ? `${c.brand} : à vérifier` : `${c.brand} est relié`),
                 h('span.muted.small', ' ' + (c.synced ? `Mis à jour ${when(c.synced)}` : 'Première synchronisation à venir')),
               ),
               h(
                 'div.row',
                 h('button.btn', { onclick: act(() => sync(true), 'Synchronisation…') }, 'Synchroniser'),
+                c.src === 'garmin' && c.error === 'reconnect' ? h('button.btn.main', { onclick: garminForm }, 'Changer de clé') : null,
                 h(
                   'button.link.danger',
                   {
                     onclick: () => {
                       const e = h('input', { type: 'checkbox' });
                       ask(
-                        'Déconnecter COROS',
+                        'Déconnecter ' + c.brand,
                         [
-                          "Foulée n'aura plus accès à ton compte COROS.",
-                          h('label.check', e, 'Effacer aussi les sorties et données COROS déjà enregistrées ici'),
+                          c.src === 'garmin'
+                            ? 'Foulée efface ta clé. Supprime-la aussi dans Garmin Connect pour qu’elle ne serve plus à personne.'
+                            : "Foulée n'aura plus accès à ton compte COROS.",
+                          h('label.check', e, `Effacer aussi les sorties et données ${c.brand} déjà enregistrées ici`),
                         ],
                         'Déconnecter',
                         async () => {
-                          await api('coros/disconnect', { erase: e.checked });
+                          await api(c.src + '/disconnect', { erase: e.checked });
                           await quiet();
                         },
                       );
@@ -390,9 +394,9 @@ export function vSet() {
             }),
           },
           F('Prénom', name),
-          F('FC au seuil (bpm)', lt, 'Celle que tu tiens environ une heure à fond. Laisse vide pour utiliser celle de COROS.'),
+          F('FC au seuil (bpm)', lt, 'Celle que tu tiens environ une heure à fond. Laisse vide pour utiliser celle de ta montre.'),
           F('Noter mes séances selon', cr),
-          c ? F('Envoyer mes séances à COROS automatiquement', ap, "À l'ouverture de l'appli.") : null,
+          c?.src === 'coros' ? F('Envoyer mes séances à COROS automatiquement', ap, "À l'ouverture de l'appli.") : null,
           h('button.btn.main', 'Enregistrer'),
         ),
       ),
@@ -458,13 +462,13 @@ export const privacy = () =>
     h(
       'div.stack',
       [
-        'Foulée enregistre ton prénom, ton adresse e-mail, tes sorties, ton plan, ton ressenti et, si tu relies COROS, tes données de forme, de sommeil et de fréquence cardiaque.',
+        'Foulée enregistre ton prénom, ton adresse e-mail, tes sorties, ton plan, ton ressenti et, si tu relies COROS ou Garmin, tes données de forme, de sommeil et de fréquence cardiaque.',
         "Ces données servent uniquement à afficher et adapter ton entraînement. Elles ne sont ni vendues, ni utilisées pour de la publicité. Il n'y a aucun outil de mesure d'audience.",
         'Elles ne sortent de Foulée que si tu le demandes. Si tu relies Claude, ou si tu ajoutes une clé API, tes séances, ta fréquence cardiaque, ton sommeil et ton plan sont envoyés à Anthropic pour écrire les commentaires. Si tu choisis une ville, ton navigateur demande la météo à Open-Meteo. Si tu actives les notifications, leur texte chiffré passe par le service de ton navigateur.',
-        'Les autres membres du groupe ne voient pas tes données. La personne qui héberge Foulée gère le serveur, chez Cloudflare, et peut techniquement accéder à la base. Les accès à COROS et à Claude y sont enregistrés chiffrés.',
+        'Les autres membres du groupe ne voient pas tes données. La personne qui héberge Foulée gère le serveur, chez Cloudflare, et peut techniquement accéder à la base. Les accès à COROS et à Claude, et la clé Garmin, y sont enregistrés chiffrés.',
         "Tes positions GPS ne sont pas enregistrées. Le journal technique du serveur garde quelques jours les adresses des pages demandées et les messages d'erreur.",
         'Ton téléphone garde une copie du dernier affichage pour ouvrir Foulée sans réseau. Elle est effacée quand tu te déconnectes.',
-        "Tes données restent tant que ton compte existe. Tu peux les télécharger, retirer ton accord en déconnectant COROS ou Claude, ou tout supprimer dans les réglages. Pour toute question, écris à la personne qui t'a invité. Tu peux aussi saisir la CNIL.",
+        "Tes données restent tant que ton compte existe. Tu peux les télécharger, retirer ton accord en déconnectant ta montre ou Claude, ou tout supprimer dans les réglages. Pour toute question, écris à la personne qui t'a invité. Tu peux aussi saisir la CNIL.",
         "Les conseils de Foulée et les commentaires de Claude sont des repères d'entraînement, pas un avis médical. Claude peut se tromper.",
       ].map(x => h('p', x)),
     ),

@@ -4,7 +4,7 @@ import { Fail, json, limit, local, now } from './util.js';
 import { bearer } from './oauth.js';
 import { load, commentBody, saveComment } from './claude.js';
 import { notify } from './push.js';
-import { poll, lapsStep } from './coros.js';
+import { link } from './watch.js';
 import * as X from '../public/lib/context.js';
 import { addDays, monday, diffDays, stepLines, fKm, predict, vdot } from '../public/lib/plan.js';
 import { build } from '../public/lib/import.js';
@@ -111,14 +111,14 @@ const shown = c =>
   `Commentaire enregistré le ${new Date(c.created * 1000).toISOString().slice(0, 10)} : ${c.body.resume} ${c.body.texte} ${c.body.conseil}`.trim();
 /* Va chercher les nouvelles sorties avant de répondre, pour que la personne n'ait pas à ouvrir l'appli. */
 async function refresh(env, u, today) {
-  const c = await env.DB.prepare('SELECT synced, full FROM coros WHERE user_id=? AND error IS NOT ?').bind(u.id, 'reconnect').first();
-  if (!c?.full) return '';
+  const c = await link(env, u.id);
+  if (!c?.full || c.error === 'reconnect') return '';
   try {
-    if (now() - c.synced > 600) await poll(env, u, today, now() - c.synced > 6 * 3600);
-    for (let i = 0; i < 3 && (await lapsStep(env, u, today)).more; i++);
+    if (now() - c.synced > 600) await c.mod.poll(env, u, today, now() - c.synced > 6 * 3600);
+    for (let i = 0; i < 3 && (await c.mod.lapsStep(env, u, today)).more; i++);
     return '';
   } catch (e) {
-    return `Les dernières sorties n'ont pas pu être récupérées depuis COROS (${e.message}). Il en manque peut-être.`;
+    return `Les dernières sorties n'ont pas pu être récupérées depuis ${c.brand} (${e.message}). Il en manque peut-être.`;
   }
 }
 const run = {

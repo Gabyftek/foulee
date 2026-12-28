@@ -70,24 +70,25 @@ function shell() {
   main.addEventListener('focusout', () => setTimeout(() => S.late && !typing() && quiet(true), 150));
 }
 const live = () => {
-  const c = S.coros;
-  if (!c) return h('a.live', { cls: 'bad', href: '#reglages' }, 'Relier COROS');
+  const c = S.link;
+  if (!c) return h('a.live', { cls: 'bad', href: '#reglages' }, 'Relier ma montre');
   const d = c.synced ? new Date(c.synced * 1000) : null;
   return h(
     'button.live',
-    { cls: (c.error ? 'bad ' : '') + (S.syncing ? 'sync' : ''), title: 'Synchroniser avec COROS', onclick: act(() => sync(true)) },
+    { cls: (c.error ? 'bad ' : '') + (S.syncing ? 'sync' : ''), title: 'Synchroniser avec ' + c.brand, onclick: act(() => sync(true)) },
     h('i'),
     h(
       'span',
       c.error
-        ? 'COROS à vérifier'
+        ? c.brand + ' à vérifier'
         : d
-          ? 'COROS ' +
+          ? c.brand +
+            ' ' +
             d.toLocaleString(
               'fr-FR',
               diffDays(d.toISOString().slice(0, 10), today()) ? { day: 'numeric', month: 'short' } : { hour: '2-digit', minute: '2-digit' },
             )
-          : 'COROS',
+          : c.brand,
     ),
   );
 };
@@ -290,7 +291,7 @@ async function begin() {
   if (at) document.getElementById(at)?.scrollIntoView({ block: 'start' });
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (tz && tz !== S.user.profile.tz) setPref({ tz }).catch(() => {});
-  const first = S.fresh && S.coros && !S.coros.synced;
+  const first = S.fresh && S.link && !S.link.synced;
   S.fresh = false;
   sync(first)?.catch?.(e => toast(e.message));
 }

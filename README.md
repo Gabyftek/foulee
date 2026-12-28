@@ -43,7 +43,11 @@ Choisis l'adresse définitive avant d'inviter du monde : si elle change, il faud
 ## Montres
 
 - **COROS** : connexion officielle, sans clé à demander. Les sorties se mettent à jour à l'ouverture de l'appli, une fois par heure au plus, ou sur demande. Avec les notifications activées, elles arrivent aussi quand l'appli est fermée. L'envoi vers la montre passe par le calendrier COROS, jusqu'à 90 jours à l'avance.
-- **Garmin et autres** : import des fichiers `.fit` ou `.zip`. Chaque séance peut aussi être téléchargée en `.fit`, à copier dans le dossier `GARMIN/NewFiles` de la montre. La connexion automatique demande un accès au Garmin Connect Developer Program (offre Starter), que l'hébergeur doit demander lui-même.
+- **Garmin** : connexion par la clé personnelle de chacun (API personnelle Garmin Connect, lecture seule), à créer sur Garmin Connect et à coller dans les réglages. Elle apporte les sorties, leurs tours et les mesures de repos. Elle n'envoie rien vers la montre : chaque séance se télécharge en `.fit`, à copier dans le dossier `GARMIN/NewFiles`.
+  Attention : Garmin prévoit cette clé pour l'usage de son seul titulaire, dans ses propres outils. La coller dans une appli hébergée par quelqu'un d'autre sort probablement de ce cadre ; Garmin peut la désactiver. La clé est gardée chiffrée, n'est jamais réaffichée et s'efface avec la déconnexion ou le compte.
+- **Autres montres** : import des fichiers `.fit` ou `.zip`.
+
+Un compte suit une seule montre à la fois.
 
 ## Ajouter un plan
 
@@ -81,6 +85,7 @@ Tu stockes des données de santé d'autres personnes. L'appli recueille leur acc
 - COROS présente ce service comme destiné aux assistants IA et peut en changer le format. L'appli affiche alors une erreur de synchronisation au lieu d'enregistrer des données fausses.
 - COROS permet de remplacer une séance envoyée, pas de la supprimer : Foulée signale celles qui restent, à effacer dans l'app COROS.
 - Les séances multisport ne sont pas lues.
+- La connexion Garmin s'appuie sur des formats de réponse non documentés par Garmin : un changement de leur côté peut l'interrompre.
 - Un kilomètre automatique mélange parfois effort et récupération : lance la séance depuis la montre pour une analyse précise.
 - L'offre gratuite de Cloudflare limite le temps de calcul par demande. Si l'erreur 1102 apparaît, il faut l'offre payante.
 
@@ -92,4 +97,4 @@ npm test            # calculs, lecture de plans, lecture de COROS
 npx wrangler dev    # local ; secrets de test dans .dev.vars, d'après .dev.vars.example
 ```
 
-Aucune étape de construction : `public/` est servi tel quel, `src/` est le serveur. `test/serveur/` vérifie le serveur complet (comptes, COROS simulé, connexion de Claude avec les clients officiels, notifications) : voir son en-tête. Ne définis jamais en ligne les variables dont le nom contient `TEST` : elles détournent les connexions vers les faux services.
+Aucune étape de construction : `public/` est servi tel quel, `src/` est le serveur. `test/serveur/` vérifie le serveur complet (comptes, COROS et Garmin simulés, connexion de Claude avec les clients officiels, notifications) : voir son en-tête. Ne définis jamais en ligne les variables dont le nom contient `TEST` : elles détournent les connexions vers les faux services.

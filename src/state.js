@@ -6,7 +6,7 @@ const day = n => new Date(Date.now() + n * DAY * 1000).toISOString().slice(0, 10
 export async function state(env, u, days = 400) {
   const since = day(-days),
     q = (s, ...b) => env.DB.prepare(s).bind(...b),
-    [plans, ws, runs, daily, coros, comments, props, grants, ai, meta, slots, subs] = (
+    [plans, ws, runs, daily, coros, comments, props, grants, ai, meta, slots, subs, garmin] = (
       await env.DB.batch([
         q('SELECT id, data, active FROM plans WHERE user_id=? ORDER BY created DESC', u.id),
         q(
@@ -31,6 +31,7 @@ export async function state(env, u, days = 400) {
         ),
         q('SELECT date, wid, title, sig FROM slots WHERE user_id=? AND date>=? ORDER BY date', u.id, day(-1)),
         q('SELECT COUNT(*) n FROM pushsubs WHERE user_id=?', u.id),
+        q('SELECT synced, full, error FROM garmin WHERE user_id=?', u.id),
       ])
     ).map(r => r.results);
   const M = Object.fromEntries(meta.map(m => [m.id, JSON.parse(m.data)])),
@@ -47,6 +48,7 @@ export async function state(env, u, days = 400) {
   return {
     user: { name: u.name, email: u.email, admin: !!u.admin, profile: JSON.parse(u.profile) },
     coros: coros[0] || null,
+    garmin: garmin[0] || null,
     plans: P.filter(p => p.active >= 0).map(p => ({ ...p, active: p.active === 1 })),
     trash: P.filter(p => p.active < 0).map(({ id, name, deletedAt, raceDate }) => ({ id, name, deletedAt, raceDate })),
     workouts,

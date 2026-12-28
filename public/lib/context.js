@@ -22,6 +22,8 @@ export const RACES = {
 const REFM = { '5 km': 5000, '10 km': 10000, '15 km': 15000, 'Half marathon': 21097.5, Marathon: 42195 };
 export const KIND = { E: 'Endurance', Q: 'Qualité', L: 'Sortie longue', C: 'Course' };
 /* Meilleur chrono de moins de dix-huit mois, celui qui donne le meilleur niveau. */
+/* Repères de forme fournis par la montre reliée. */
+export const fitOf = prof => prof.coros || prof.garmin || {};
 export const bestRef = (prof, today) =>
   (prof.coros?.prs || [])
     .filter(p => diffDays(p.date, today) < 548 && REFM[p.name])
@@ -35,8 +37,8 @@ export function derive(S, today) {
     best = bestRef(pf, today),
     paces = plan?.paces || (best ? P.paces(P.vdot(best.m, best.sec)) : null),
     ctx = {
-      lthr: pf.lthr || pf.coros?.lthr || null,
-      T: paces?.T || pf.coros?.threshold || null,
+      lthr: pf.lthr || fitOf(pf).lthr || null,
+      T: paces?.T || fitOf(pf).threshold || null,
       ePace: paces ? (paces.E[0] + paces.E[1]) / 2 : 330,
       crit: pf.crit || 'tout',
     },
@@ -105,7 +107,7 @@ export function dossier(S, X, date, today, full = true) {
       );
     obs.forEach(o => L.push(`${o.title} : ${o.text}`));
   }
-  const m = runs.map(r => r.meta).find(x => x?.at) || {};
+  const m = runs.map(r => r.meta).find(x => x?.at) || runs.map(r => r.meta).find(x => x?.load || x?.cad) || {};
   if (m.wx)
     L.push(
       `Conditions : ${nf(m.wx[0])} °C${m.wx[1] != null ? `, ressenti ${nf(m.wx[1])} °C` : ''}${m.wx[2] != null ? `, humidité ${nf(m.wx[2])} %` : ''}${m.wx[3] != null ? `, vent ${nf(m.wx[3])} km/h` : ''}.`,
@@ -113,7 +115,7 @@ export function dossier(S, X, date, today, full = true) {
   const more = [
     m.hrr && `FC à l'arrêt ${m.hrr[0]}, puis ${m.hrr[1]} après 1 min${m.hrr[2] ? ` et ${m.hrr[2]} après 2 min` : ''}`,
     m.cad && `cadence ${nf(m.cad)} pas/min`,
-    m.load && `charge COROS ${nf(m.load)}`,
+    m.load && `charge ${runs.some(r => r.source === 'garmin') ? 'Garmin' : 'COROS'} ${nf(m.load)}`,
     m.te && `effet aérobie ${nf(m.te, 1)}${m.an ? `, anaérobie ${nf(m.an, 1)}` : ''}`,
     m.strap
       ? 'FC mesurée à la ceinture ou au brassard'
@@ -167,7 +169,7 @@ const weekLine = (S, m) => {
   return `- semaine du ${m} : ${nf(sum(R, r => r.km))} km en ${new Set(R.map(r => r.date)).size} jours${W.length ? `, ${nf(sum(W, w => w.km))} km prévus` : ''}`;
 };
 export function formText(S, X, today) {
-  const c = S.user.profile.coros || {},
+  const c = fitOf(S.user.profile),
     { plan, ctx } = X,
     L = [`Nous sommes le ${long(today)} (${today}).`];
   if (plan) {

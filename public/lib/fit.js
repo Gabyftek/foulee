@@ -1,18 +1,19 @@
-// Lecteur minimal de fichiers .FIT (Garmin, COROS, Suunto, Wahoo…). Tout se passe dans le navigateur.
+// Lecteur minimal de fichiers .FIT (Garmin, COROS, Suunto, Wahoo…). Sert dans le navigateur et, pour Garmin, sur le serveur.
 const EPOCH = 631065600;
+/* Type FIT : taille, lecture, valeur « absente ». */
 const TY = {
-  0: [1, 'Uint8', 255],
-  1: [1, 'Int8', 127],
-  2: [1, 'Uint8', 255],
-  0x83: [2, 'Int16', 32767],
-  0x84: [2, 'Uint16', 65535],
-  0x85: [4, 'Int32', 2147483647],
-  0x86: [4, 'Uint32', 4294967295],
-  0x88: [4, 'Float32', NaN],
-  0x89: [8, 'Float64', NaN],
-  10: [1, 'Uint8', 0],
-  0x8b: [2, 'Uint16', 0],
-  0x8c: [4, 'Uint32', 0],
+  0: [1, (v, o) => v.getUint8(o), 255],
+  1: [1, (v, o) => v.getInt8(o), 127],
+  2: [1, (v, o) => v.getUint8(o), 255],
+  0x83: [2, (v, o, le) => v.getInt16(o, le), 32767],
+  0x84: [2, (v, o, le) => v.getUint16(o, le), 65535],
+  0x85: [4, (v, o, le) => v.getInt32(o, le), 2147483647],
+  0x86: [4, (v, o, le) => v.getUint32(o, le), 4294967295],
+  0x88: [4, (v, o, le) => v.getFloat32(o, le), NaN],
+  0x89: [8, (v, o, le) => v.getFloat64(o, le), NaN],
+  10: [1, (v, o) => v.getUint8(o), 0],
+  0x8b: [2, (v, o, le) => v.getUint16(o, le), 0],
+  0x8c: [4, (v, o, le) => v.getUint32(o, le), 0],
 };
 export function parseFit(buf) {
   const v = new DataView(buf);
@@ -20,7 +21,10 @@ export function parseFit(buf) {
   let o = v.getUint8(0);
   const end = Math.min(buf.byteLength, o + v.getUint32(4, true)),
     defs = {},
-    msgs = { 18: [], 19: [], 20: [] };
+    msgs = { 18: [], 19: [] },
+    // Les points de la trace, des milliers par sortie, vont dans deux listes simples : heure et altitude.
+    when = [],
+    alts = [];
   let last = 0;
   while (o < end) {
     const h = v.getUint8(o++);
@@ -35,43 +39,71 @@ export function parseFit(buf) {
     if (!(h & 0x80) && h & 0x40) {
       const le = v.getUint8(o + 1) === 0,
         g = v.getUint16(o + 2, le),
-        n = v.getUint8(o + 4);
+        n = v.getUint8(o + 4),
+        keep = msgs[g],
+        rec = g === 20,
+        used = [];
+      let size = 0;
       o += 5;
-      const f = [];
-      let dev = 0;
-      for (let i = 0; i < n; i++, o += 3) f.push([v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2)]);
+      for (let i = 0; i < n; i++, o += 3) {
+        const num = v.getUint8(o),
+          len = v.getUint8(o + 1),
+          t = TY[v.getUint8(o + 2)];
+        // Seuls l'heure et, pour les points de la trace, l'altitude sont utiles hors des tours et du résumé.
+        if (t && len === t[0] && (num === 253 || keep || (rec && (num === 2 || num === 78)))) used.push([num, size, t[1], t[2]]);
+        size += len;
+      }
       if (h & 0x20) {
         const k = v.getUint8(o++);
-        for (let i = 0; i < k; i++, o += 3) dev += v.getUint8(o + 1);
+        for (let i = 0; i < k; i++, o += 3) size += v.getUint8(o + 1);
       }
-      defs[id] = { le, g, f, dev };
+      defs[id] = { le, keep, rec, used, size };
       continue;
     }
     const d = defs[id];
     if (!d) throw new Error('Fichier .FIT endommagé.');
-    const m = {},
-      keep = msgs[d.g];
-    for (const [num, size, bt] of d.f) {
-      if (o + size > buf.byteLength) throw new Error('Fichier .FIT incomplet.');
-      const t = TY[bt];
-      if (t && size === t[0]) {
-        const x = v['get' + t[1]](o, d.le);
-        if (x !== t[2] && !Number.isNaN(x)) m[num] = x;
-      }
-      o += size;
+    if (o + d.size > buf.byteLength) throw new Error('Fichier .FIT incomplet.');
+    const m = d.keep ? {} : null;
+    let t = 0,
+      low = null,
+      high = null;
+    for (const [num, at, read, none] of d.used) {
+      const x = read(v, o + at, d.le);
+      if (x === none || Number.isNaN(x)) continue;
+      if (num === 253) t = x;
+      if (m) m[num] = x;
+      else if (num === 2) low = x;
+      else if (num === 78) high = x;
     }
-    o += d.dev;
-    if (m[253]) last = m[253];
-    else if (ts) m[253] = ts;
-    if (keep) keep.push(m);
+    o += d.size;
+    if (t) last = t;
+    else if (ts) {
+      t = ts;
+      if (m) m[253] = ts;
+    }
+    if (m) d.keep.push(m);
+    else if (d.rec && (high ?? low) !== null) {
+      when.push(t);
+      alts.push(high ?? low);
+    }
   }
   const S = msgs[18],
     s = S.find(x => x[5] === 1) || S[0];
   if (!s) throw new Error('Aucune activité dans ce fichier.');
   if (s[5] !== 1) throw new Error("Cette activité n'est pas une course à pied.");
-  const recs = msgs[20],
-    t0 = s[2],
+  const t0 = s[2],
     t1 = t0 + (s[7] || 0) / 1000;
+  /* Premier point à partir d'une heure donnée (les points se suivent dans le temps). */
+  const from = t => {
+    let a = 0,
+      z = when.length;
+    while (a < z) {
+      const i = (a + z) >> 1;
+      if (when[i] < t) a = i + 1;
+      else z = i;
+    }
+    return a;
+  };
   const laps = msgs[19]
     .filter(l => l[2] >= t0 - 1 && l[2] <= t1 + 1 && l[9] > 0)
     .map(l => {
@@ -80,9 +112,13 @@ export function parseFit(buf) {
         up = l[21] || 0,
         dn = l[22] || 0;
       let net = up - dn;
-      const r = recs.filter(x => x[253] >= l[2] && x[253] <= l[253]),
-        alt = r.map(x => x[78] ?? x[2]).filter(x => x != null);
-      if (alt.length > 1) net = (alt.at(-1) - alt[0]) / 5;
+      let a = -1,
+        z = -1;
+      for (let i = from(l[2]); i < when.length && when[i] <= l[253]; i++) {
+        if (a < 0) a = i;
+        z = i;
+      }
+      if (z > a) net = (alts[z] - alts[a]) / 5;
       return [
         Math.round(m),
         Math.round(sec),

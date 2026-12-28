@@ -176,7 +176,7 @@ function evalPanels(w, r) {
 /* La sortie, ses conditions et la paire portée. */
 function runPanel(date, a, cls, title, sub) {
   const runs = S.runs.filter(r => r.date === date),
-    m = runs.map(r => r.meta).find(x => x?.at) || {},
+    m = runs.map(r => r.meta).find(x => x?.at) || runs.map(r => r.meta).find(x => x?.load || x?.cad) || {},
     x = m.wx,
     pf = S.user.profile.shoes?.filter(s => !s.off) || [],
     cur = shoeOf(runs[0]),
@@ -204,7 +204,7 @@ function runPanel(date, a, cls, title, sub) {
       rows: [
         m.cad && ['Cadence', `${nf(m.cad)} pas/min`],
         m.hrr && ['Récupération en 1 min', `−${m.hrr[0] - m.hrr[1]} bpm`],
-        m.load && ['Charge COROS', nf(m.load)],
+        m.load && [`Charge ${runs.some(r => r.source === 'garmin') ? 'Garmin' : 'COROS'}`, nf(m.load)],
         x && ['Météo', `${nf(x[0])} °C${x[3] != null ? `, vent ${nf(x[3])} km/h` : ''}${x[2] != null ? `, humidité ${nf(x[2])} %` : ''}`],
       ],
     }),
@@ -542,6 +542,7 @@ export function vDay(d) {
             ? h(
                 'button.btn',
                 {
+                  cls: S.link?.src === 'garmin' && !r ? 'main' : null,
                   onclick: () =>
                     save(
                       `${w.date} ${w.title}.fit`.replace(/[^\p{L}\d ._-]/gu, '').replace(/ +/g, ' '),

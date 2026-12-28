@@ -5,17 +5,17 @@ import { S, ctx, M, api, ev, wOn } from '../lib/state.js';
 import { h, today, short, fDate, fTime, cap, nf, act, icon, toast, table } from '../lib/ui.js';
 import { lines, legend, donut, ring } from '../lib/charts.js';
 import { open, quiet, week, render } from '../lib/nav.js';
-import { RACES } from '../lib/context.js';
+import { RACES, fitOf } from '../lib/context.js';
 import { pop } from '../lib/motion.js';
 import { panel, tile, profile, facts, sendBtn, watchNote, runFacts, dayRow, claudeText, linked, openClaude, askPrompt } from './parts.js';
 import { addPlan } from './addplan.js';
-import { sourceCard, connectForm, sync } from './source.js';
+import { sourceCard, connectForm, garminForm, sync } from './source.js';
 import { skyLine } from './sky.js';
 const { fPace, fKm, addDays, diffDays, monday } = P;
 
 function tiles() {
   const t = today(),
-    c = S.user.profile.coros,
+    c = fitOf(S.user.profile),
     out = [],
     p = S.plan,
     m = monday(t),
@@ -49,7 +49,7 @@ function tiles() {
         x.hrvState === 'low' ? 'warn' : 'good',
       ),
     );
-  if (c?.vo2max) out.push(tile('VO2max', c.vo2max, 'COROS', 'none'));
+  if (c.vo2max) out.push(tile('VO2max', c.vo2max, S.link?.brand || 'montre', 'none'));
   return h('div.tiles', out);
 }
 function hero(w, d) {
@@ -70,7 +70,7 @@ function hero(w, d) {
         'div.row',
         h(
           'button.btn',
-          { cls: r ? 'main' : S.coros ? '' : 'main', onclick: x => open(w.date, x.currentTarget.closest('.panel')) },
+          { cls: r ? 'main' : S.link?.src === 'coros' ? '' : 'main', onclick: x => open(w.date, x.currentTarget.closest('.panel')) },
           r ? "Voir l'évaluation" : 'Voir le détail',
         ),
         r ? null : sendBtn(w, 'main'),
@@ -482,7 +482,7 @@ export function proposals(cls) {
 export function vToday() {
   const t = today(),
     w = wOn(t),
-    err = S.coros?.error;
+    err = S.link?.error;
   return [
     h('div.hello', h('h1.sr', 'Tableau de bord'), h('p', `Bonjour ${S.user.name}`), h('p.muted', cap(fDate(t)))),
     tiles(),
@@ -491,12 +491,17 @@ export function vToday() {
           'div.alert',
           h(
             'div',
-            h('b', err === 'reconnect' ? 'COROS demande de te reconnecter' : 'La dernière synchronisation a échoué'),
-            h('p.small', err === 'reconnect' ? 'Ton autorisation a expiré.' : err),
+            h('b', err === 'reconnect' ? `${S.link.brand} demande de te reconnecter` : 'La dernière synchronisation a échoué'),
+            h(
+              'p.small',
+              err !== 'reconnect' ? err : S.link.src === 'garmin' ? 'Ta clé a expiré ou a été supprimée.' : 'Ton autorisation a expiré.',
+            ),
           ),
           h(
             'button.btn',
-            { onclick: err === 'reconnect' ? connectForm : act(() => sync(true), 'Synchronisation…') },
+            {
+              onclick: err !== 'reconnect' ? act(() => sync(true), 'Synchronisation…') : S.link.src === 'garmin' ? garminForm : connectForm,
+            },
             err === 'reconnect' ? 'Reconnecter' : 'Réessayer',
           ),
         )
@@ -507,7 +512,7 @@ export function vToday() {
       hero(w, t),
       advicePanel(w),
       claudePanel('c12'),
-      !S.coros && !S.runs.length ? panel('Relie tes sorties', null, 'c12', sourceCard()) : null,
+      !S.link && !S.runs.length ? panel('Relie tes sorties', null, 'c12', sourceCard()) : null,
       S.runs.length
         ? [volume(10, 'c8'), intensity(last28(), 'Temps passé sur 28 jours', 'c4'), weekPanel('c4'), lastPanel('c4'), goalPanel('c4')]
         : null,

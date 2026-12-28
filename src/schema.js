@@ -35,6 +35,10 @@ const STEPS = [
     `INSERT OR IGNORE INTO slots SELECT user_id, json_extract(watch,'$.date'), CAST(json_extract(watch,'$.id') AS TEXT), id, COALESCE(json_extract(data,'$.title'),''), CASE WHEN json_extract(watch,'$.stale') THEN 'ancien' ELSE '' END, COALESCE(json_extract(watch,'$.at'),0) FROM workouts WHERE watch IS NOT NULL AND json_extract(watch,'$.id') IS NOT NULL AND json_extract(watch,'$.date') IS NOT NULL`,
     `UPDATE workouts SET watch=NULL WHERE watch IS NOT NULL AND json_extract(watch,'$.unsure') IS NULL`,
   ],
+  // 4 : liaison Garmin. La clé personnelle est chiffrée ; « accepted » date l'accord donné sur le risque.
+  [
+    `CREATE TABLE IF NOT EXISTS garmin(user_id TEXT PRIMARY KEY, data TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0, full INTEGER NOT NULL DEFAULT 0, busy INTEGER NOT NULL DEFAULT 0, error TEXT, accepted INTEGER NOT NULL)`,
+  ],
 ];
 async function migrate(db) {
   let v = 0;
@@ -62,6 +66,7 @@ export const TABLES = [
   'codes',
   'oauth',
   'coros',
+  'garmin',
   'activities',
   'daily',
   'plans',
