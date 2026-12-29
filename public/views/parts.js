@@ -109,8 +109,16 @@ export const panel = (title, sub, cls, ...kids) =>
 export const tile = (label, value, sub, tone) =>
   h('div.tile', h('span.lb', label), h('b.n', value), sub ? h('span', { class: 'pill ' + (DELTA[tone] || 'mu') }, sub) : null);
 
+/* Étapes dépliées, chacune avec sa place dans la séance : id commun aux répétitions d'une même étape, n sur of. */
+const unroll = L =>
+  L.flatMap((s, i) =>
+    s.rep
+      ? Array.from({ length: s.rep }, (_, n) => s.sets.map((x, j) => ({ s: x, id: `${i}.${j}`, n: n + 1, of: s.rep }))).flat()
+      : [{ s, id: String(i) }],
+  );
 export function profile(w) {
-  const steps = P.flat(w.steps),
+  const U = unroll(w.steps),
+    steps = U.map(u => u.s),
     dur = s => s.s ?? (s.m / 1000) * (s.p ? (s.p[0] + s.p[1]) / 2 : ctx.ePace),
     tot = steps.reduce((t, s) => t + dur(s), 0),
     T = S.plan?.paces,
@@ -130,33 +138,115 @@ export function profile(w) {
   const flat = !steps.some(s => s.t === 'work'),
     marks = flat && w.km >= 3 && w.km <= 50 ? Array.from({ length: Math.ceil(w.km) - 1 }, (_, i) => ((i + 1) / w.km) * 640) : [];
   let x = 0;
-  return h(
-    'svg.prof',
-    {
-      cls: 'k-' + KC[w.kind] + ' ' + (steps.some(s => s.t === 'work') ? '' : 'lo'),
-      viewBox: '0 0 640 104',
-      preserveAspectRatio: 'none',
-      role: 'img',
-      'aria-label': 'Profil de la séance : ' + P.stepLines(w.steps).join(' ; '),
-    },
-    steps.map(s => {
-      const wd = Math.max(1, (dur(s) / tot) * W),
-        H = ht(s),
-        e = h(s.t === 'work' ? 'rect.wk' : s.t === 'rec' ? 'rect.rc' : 'rect.ez', { x, y: 104 - H, width: wd, height: H });
-      x += wd + gap;
-      return e;
-    }),
-    marks.map(x => h('rect.km', { x: x - 1, y: 0, width: 2, height: 104 })),
-  );
+  const spans = [],
+    svg = h(
+      'svg.prof',
+      {
+        cls: 'k-' + KC[w.kind] + ' ' + (steps.some(s => s.t === 'work') ? '' : 'lo'),
+        viewBox: '0 0 640 104',
+        preserveAspectRatio: 'none',
+        role: 'img',
+        'aria-label': 'Profil de la séance : ' + P.stepLines(w.steps).join(' ; '),
+      },
+      steps.map(s => {
+        const wd = Math.max(1, (dur(s) / tot) * W),
+          H = ht(s),
+          e = h(s.t === 'work' ? 'rect.wk' : s.t === 'rec' ? 'rect.rc' : 'rect.ez', { x, y: 104 - H, width: wd, height: H });
+        spans.push([x, x + wd, H]);
+        x += wd + gap;
+        return e;
+      }),
+      marks.map(x => h('rect.km', { x: x - 1, y: 0, width: 2, height: 104 })),
+    );
+  /* Survol à la souris, ou toucher : l'étape s'éclaire et son allure s'affiche au-dessus. */
+  const tip = h('div.pf-t', { role: 'status' }),
+    box = h('div.pf', svg, tip),
+    bars = [...svg.querySelectorAll('rect:not(.km)')];
+  let at = null;
+  const row = id => document.querySelectorAll('main .lanes [data-s]').forEach(e => e.classList.toggle('hot', e.dataset.s === id));
+  const show = (i, id = U[i]?.id, all) => {
+    const key = i == null ? null : i + (all ? '*' : '');
+    if (key === at) return;
+    at = key;
+    box.classList.toggle('on', i != null);
+    bars.forEach((b, k) => b.classList.toggle('hot', i != null && (all ? U[k].id === id : k === i)));
+    if (box.closest('.hero')) row(i == null ? null : id);
+    if (i == null) return;
+    const { s, n, of } = U[i],
+      t = P.stepText(s),
+      soft = !s.p && s.t !== 'rec' && s.t !== 'work' && T,
+      [a, b, H] = spans[i],
+      R = svg.getBoundingClientRect(),
+      side = R.left - box.getBoundingClientRect().left;
+    tip.replaceChildren(
+      h('b.n', s.p ? `${fPace(s.p[0])}–${fPace(s.p[1])} /km` : soft ? `${fPace(T.E[0])}–${fPace(T.E[1])} /km` : t.target),
+      h('span', of ? (all ? `${t.name}, ${of} fois` : `${t.name} ${n} sur ${of}`) : t.name),
+      h(
+        'span.n',
+        [t.qty, s.m && !s.lap ? `environ ${P.fDur(Math.round(dur(s) / 5) * 5)}` : null, s.hr ? `${s.hr[0]}–${s.hr[1]} bpm` : null]
+          .filter(Boolean)
+          .join(', '),
+      ),
+    );
+    // Centrée sur la barre, sans sortir de la page.
+    const W2 = tip.offsetWidth / 2,
+      mid = side + ((a + b) / 1280) * R.width,
+      half = W2 + 6;
+    tip.style.left = Math.max(side + half, Math.min(side + R.width - half, mid)) + 'px';
+    tip.style.bottom = `calc(${(H / 104) * 100}% + 8px)`;
+  };
+  const over = e => {
+    const r = svg.getBoundingClientRect(),
+      x = ((e.clientX - r.left) / r.width) * 640,
+      i = spans.findIndex(p => x <= p[1] + gap / 2);
+    show(i < 0 ? spans.length - 1 : i);
+  };
+  svg.addEventListener('pointermove', e => e.pointerType === 'mouse' && over(e));
+  svg.addEventListener('pointerleave', e => e.pointerType === 'mouse' && show(null));
+  svg.addEventListener('click', e => {
+    over(e);
+    if (e.pointerType === 'mouse') return;
+    const off = x => {
+      if (svg.contains(x.target)) return;
+      show(null);
+      document.removeEventListener('pointerdown', off);
+    };
+    document.addEventListener('pointerdown', off);
+  });
+  box.step = id => show(id == null ? null : U.findIndex(u => u.id === id), id, true);
+  return box;
 }
 export function stepsList(steps) {
-  const li = s => {
+  // Survoler une ligne éclaire les barres qui lui correspondent.
+  const lit = id => () => document.querySelector('main .hero .pf')?.step(id);
+  const li = (s, id) => {
     const t = P.stepText(s);
-    return h('li', h('span', t.name), h('span.t.q.n', t.qty), h('span.muted', ''), h('span.t.muted.n', t.target));
+    return h(
+      'li',
+      { 'data-s': id, onmouseenter: lit(id), onmouseleave: lit(null) },
+      h('span', t.name),
+      h('span.t.q.n', t.qty),
+      h('span.muted', ''),
+      h('span.t.muted.n', t.target),
+    );
   };
   return h(
     'ol.lanes',
-    steps.map(s => (s.rep ? h('li', h('div.rep', h('b', `Répète ${s.rep} fois`), h('ul', s.sets.map(li)))) : li(s))),
+    steps.map((s, i) =>
+      s.rep
+        ? h(
+            'li',
+            h(
+              'div.rep',
+              h('b', `Répète ${s.rep} fois`),
+              h(
+                'ul',
+                s.sets.map((x, j) => li(x, `${i}.${j}`)),
+              ),
+            ),
+          )
+        : li(s, String(i)),
+    ),
   );
 }
 export const facts = (w, extra) => {
