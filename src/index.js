@@ -7,6 +7,7 @@ import * as garmin from './garmin.js';
 import { link } from './watch.js';
 import * as claude from './claude.js';
 import * as coach from './coach.js';
+import * as avis from './avis.js';
 import * as people from './people.js';
 import * as oauth from './oauth.js';
 import * as push from './push.js';
@@ -207,6 +208,8 @@ async function only(env, u, brand) {
 const wipe = (env, uid) =>
   env.DB.batch([
     ...TABLES.map(t => env.DB.prepare(`DELETE FROM ${t} WHERE user_id=?`).bind(uid)),
+    env.DB.prepare('DELETE FROM avis WHERE author=?').bind(uid),
+    env.DB.prepare(`DELETE FROM asks WHERE kind='member' AND k LIKE ?`).bind(uid + '|%'),
     env.DB.prepare('DELETE FROM users WHERE id=?').bind(uid),
   ]);
 
@@ -764,7 +767,7 @@ const priv = {
     if (!u.admin) throw new Fail(403, 'Réservé à la personne qui gère le groupe.');
     const x = await one(env, 'SELECT * FROM users WHERE id=?', url.searchParams.get('id') || '');
     if (!x) throw new Fail(404, 'Compte introuvable.');
-    const r = await people.view(env, x);
+    const r = await people.view(env, x, u);
     await exec(
       env,
       `UPDATE users SET profile=json_set(profile,'$.partage.vu',?) WHERE id=? AND json_extract(profile,'$.partage') IS NOT NULL`,
@@ -777,11 +780,12 @@ const priv = {
     if (!u.admin) throw new Fail(403, 'Réservé à la personne qui gère le groupe.');
     const x = await one(env, 'SELECT id, admin FROM users WHERE id=?', String(b.id));
     if (!x || x.admin) throw new Fail(404, 'Compte introuvable.');
-    await limit(env, 'suivi:' + x.id, 2, 7 * DAY);
-    await exec(env, `UPDATE users SET profile=json_set(profile,'$.demande',?) WHERE id=?`, now(), x.id);
+    const c = b.coach === true;
+    await limit(env, (c ? 'suivi-coach:' : 'suivi:') + x.id, 2, 7 * DAY);
+    await exec(env, `UPDATE users SET profile=json_set(profile,?,?) WHERE id=?`, c ? '$.demandeCoach' : '$.demande', now(), x.id);
     const msg = push
       .send(env, x.id, {
-        title: `${u.name} aimerait suivre ton plan`,
+        title: c ? `${u.name} veut te donner un avis sur tes séances` : `${u.name} aimerait suivre ton plan`,
         body: 'Tu choisis ce que tu partages dans Foulée.',
         url: '/#jour',
         tag: 'partage',
@@ -793,13 +797,45 @@ const priv = {
   },
   /* Le choix du membre, et lui seul. */
   'POST /api/partage': async ({ env, u, b }) => {
-    const v = { plan: b.plan === true, forme: b.forme === true, on: now() };
+    const old = JSON.parse(u.profile).partage || {},
+      answered = typeof b.coach === 'boolean',
+      plan = b.plan === true,
+      // Un avis porte sur le plan et les séances : sans eux, il s'arrête aussi.
+      v = {
+        plan,
+        forme: b.forme === true,
+        coach: plan && (answered ? b.coach : !!old.coach),
+        ...(old.vu ? { vu: old.vu } : {}),
+        on: now(),
+      };
     await exec(
       env,
-      `UPDATE users SET profile=json_remove(json_set(profile,'$.partage',json(?)),'$.demande') WHERE id=?`,
+      `UPDATE users SET profile=json_remove(json_set(profile,'$.partage',json(?)),'$.demande'${answered ? ",'$.demandeCoach'" : ''}) WHERE id=?`,
       JSON.stringify(v.plan || v.forme ? v : { plan: false, forme: false }),
       u.id,
     );
+    if (!v.coach) await avis.forget(env, u.id);
+    return { ok: true };
+  },
+  /* ---------- Avis pour un membre ---------- */
+  'POST /api/avis/ask': async ({ env, u, b }) => {
+    if (!u.admin) throw new Fail(403, 'Réservé à la personne qui gère le groupe.');
+    return coach.askMember(env, u, b);
+  },
+  'POST /api/avis/send': async ({ env, u, b }) => {
+    const { x, k, body } = await avis.send(env, u, b);
+    await push
+      .notify(env, x.id, 'claude', {
+        title: `${u.name} t’a écrit un avis`,
+        body: body.resume,
+        url: (k[0] === 's' ? '/#semaine/' : '/#seance/') + k.slice(2),
+        tag: 'avis',
+      })
+      .catch(() => 0);
+    return { ok: true };
+  },
+  'POST /api/avis/delete': async ({ env, u, b }) => {
+    await avis.drop(env, u, b.id);
     return { ok: true };
   },
   'POST /api/invite': async ({ env, u, b, url }) => {

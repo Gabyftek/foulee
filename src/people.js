@@ -1,16 +1,25 @@
 // Ce que la personne qui gère le groupe peut voir d'un membre : seulement ce que ce membre a accepté de partager.
 import { load } from './claude.js';
 import { Fail } from './util.js';
+import { agreed, recent } from './avis.js';
 import { evaluate } from '../public/lib/analysis.js';
 import { stepLines, addDays, monday } from '../public/lib/plan.js';
 import { fitOf } from '../public/lib/context.js';
 
 const round = x => Math.round(x * 10) / 10;
-export async function view(env, u) {
+export async function view(env, u, me) {
   const sh = JSON.parse(u.profile).partage || {};
   if (!sh.plan && !sh.forme) throw new Fail(403, `${u.name} ne partage pas son suivi avec toi.`);
   const { S, D, today } = await load(env, u, 120),
-    out = { name: u.name, today, since: sh.on || null, shares: { plan: !!sh.plan, forme: !!sh.forme } };
+    out = {
+      name: u.name,
+      today,
+      since: sh.on || null,
+      shares: { plan: !!sh.plan, forme: !!sh.forme, coach: agreed(u) },
+      id: u.id,
+      asked: JSON.parse(u.profile).demandeCoach || null,
+    };
+  if (out.shares.coach) out.recent = await recent(env, me, u, S, D, today);
   if (sh.plan) {
     const p = D.plan;
     // Ni ressenti, ni notes personnelles, ni fréquence cardiaque : le plan, ce qui a été couru, et la note.

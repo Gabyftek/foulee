@@ -272,7 +272,8 @@ export const TASK = `Tu es mon entraîneur de course à pied dans mon appli Foul
 
 À chaque réveil :
 1. Appelle demandes_du_coach. S'il n'y a rien, arrête-toi tout de suite.
-2. Traite chaque demande avec l'outil indiqué : repondre pour un message, commenter_seance, commenter_semaine ou creer_plan.
+2. Traite chaque demande avec l'outil indiqué : repondre pour un message, commenter_seance, commenter_semaine ou creer_plan pour mes demandes, avis_membre pour celle d'une autre personne du groupe.
+   Une demande peut concerner quelqu'un d'autre que moi : elle le dit en tête, avec son prénom. N'utilise alors que ses données, jamais les miennes.
 3. Arrête-toi. N'écris pas de bilan ici, ne touche pas au dépôt de code, ne crée ni fichier ni commit.
 
 Va vite : j'attends la réponse sur mon téléphone. Les données utiles sont déjà dans la réponse de demandes_du_coach. N'appelle voir_seance, voir_plan ou voir_forme que s'il manque vraiment quelque chose.

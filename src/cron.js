@@ -105,6 +105,7 @@ async function clean(env) {
     ...['logins', 'codes', 'oauth', 'oreq', 'grants', 'shares'].map(x => q(`DELETE FROM ${x} WHERE expires<?`, t)),
     q('DELETE FROM attempts WHERE reset<?', t),
     q('DELETE FROM asks WHERE created<?', t - DAY),
+    q('DELETE FROM avis WHERE created<?', t - 30 * DAY),
     q(`DELETE FROM proposals WHERE date<? OR status<>'new'`, new Date((t - 2 * DAY) * 1000).toISOString().slice(0, 10)),
     q('DELETE FROM slots WHERE date<?', new Date((t - 3 * DAY) * 1000).toISOString().slice(0, 10)),
     q(`DELETE FROM workouts WHERE plan_id IN (SELECT id FROM plans WHERE active=-1 AND json_extract(data,'$.deletedAt')<?)`, t - 30 * DAY),

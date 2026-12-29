@@ -5,6 +5,7 @@ import { bearer } from './oauth.js';
 import { load, commentBody, saveComment, checkPlan, saveDraft, planMeta } from './claude.js';
 import { notify } from './push.js';
 import { pending, reply, done } from './coach.js';
+import { keep } from './avis.js';
 import { link } from './watch.js';
 import * as X from '../public/lib/context.js';
 import { addDays, monday, diffDays, stepLines, fKm, predict, vdot } from '../public/lib/plan.js';
@@ -13,7 +14,7 @@ import { build, PROMPT } from '../public/lib/import.js';
 const OLD = ['2025-11-25', '2025-06-18', '2025-03-26'],
   NEW = '2026-07-28',
   META = 'io.modelcontextprotocol/',
-  INFO = { name: 'foulee', title: 'Foulée', version: '3.2.0' };
+  INFO = { name: 'foulee', title: 'Foulée', version: '3.3.0' };
 const ABOUT = `Foulée est le carnet d'entraînement de course à pied de la personne : son plan, ses sorties, sa forme. Tu y joues le rôle de son entraîneur.
 Quand une tâche te réveille pour le coach : appelle demandes_du_coach, puis réponds à chaque demande avec l'outil indiqué.
 Pour commenter les séances : appelle seances_a_commenter, puis commenter_seance une fois par séance reçue, puis commenter_semaine si un bilan est demandé. Les commentaires s'affichent dans l'appli.
@@ -51,6 +52,18 @@ const TOOLS = [
       texte: { type: 'string', maxLength: 4000, description: 'Ta réponse, en texte simple, le plus souvent deux à cinq phrases' },
     },
     ['demande', 'texte'],
+    true,
+  ),
+  tool(
+    'avis_membre',
+    'Avis pour un membre',
+    'Dépose un avis sur la séance ou la semaine d’une autre personne du groupe, seulement pour une demande de ce type reçue par demandes_du_coach. L’avis est relu avant de lui être envoyé.',
+    {
+      demande: { type: 'integer', description: 'Numéro de la demande, donné par demandes_du_coach' },
+      prenom: { type: 'string', maxLength: 60, description: 'Prénom de la personne concernée, exactement comme dans la demande' },
+      ...body,
+    },
+    ['demande', 'prenom', 'resume', 'commentaire'],
     true,
   ),
   tool(
@@ -140,6 +153,15 @@ ${X.PLAN_RULES}`,
   ),
 ];
 
+/* Pendant un avis pour un membre, un commentaire à la même date viserait la mauvaise personne : on l'arrête. */
+async function mine(env, u, k) {
+  const r = await env.DB.prepare(
+    `SELECT id FROM asks WHERE user_id=?1 AND kind='member' AND taken>?2 AND k LIKE ?3 AND NOT EXISTS(SELECT 1 FROM asks WHERE user_id=?1 AND kind IN ('comment','week') AND k=?4)`,
+  )
+    .bind(u.id, now() - 900, '%|' + k, k.slice(2))
+    .first();
+  if (r) throw new Fail(400, `La demande ${r.id} concerne une autre personne. Utilise avis_membre, pas cet outil.`);
+}
 const day = (v, what = 'date') => {
   if (!/^\d{4}-\d\d-\d\d$/.test(v || '') || Number.isNaN(Date.parse(v)))
     throw new Fail(400, `${what} : écris la date sous la forme AAAA-MM-JJ.`);
@@ -177,6 +199,18 @@ const run = {
         }),
       );
     return 'Réponse envoyée.';
+  },
+  async avis_membre({ env, u, a, wait }) {
+    const { name, b } = await keep(env, u, a);
+    wait(
+      notify(env, u.id, 'claude', {
+        title: `L’avis pour ${name} est prêt`,
+        body: 'Relis-le, puis envoie-le. ' + b.resume,
+        url: '/#jour',
+        tag: 'avis',
+      }),
+    );
+    return `Avis pour ${name} enregistré. ${u.name} le relira avant l'envoi.`;
   },
   async seances_a_commenter({ env, u, a }) {
     const today = local(JSON.parse(u.profile).tz).date,
@@ -235,6 +269,7 @@ const run = {
       { S, D } = await load(env, u, 60),
       x = X.dayOf(S, D, d);
     if (!x.act) throw new Fail(400, `Aucune sortie n'est enregistrée pour le ${d}. Vérifie la date avec seances_a_commenter.`);
+    await mine(env, u, 'j:' + x.date);
     const fresh = !S.comments.some(c => c.k === 'j:' + x.date);
     await saveComment(env, u.id, 'j:' + x.date, b, 'claude');
     await done(env, u.id, 'comment', x.date, d);
@@ -255,6 +290,7 @@ const run = {
     const b = commentBody(a),
       { S } = await load(env, u, 60);
     if (!S.runs.some(r => r.date >= m && r.date <= addDays(m, 6))) throw new Fail(400, 'Aucune sortie enregistrée cette semaine-là.');
+    await mine(env, u, 's:' + m);
     const fresh = !S.comments.some(c => c.k === 's:' + m);
     await saveComment(env, u.id, 's:' + m, b, 'claude');
     await done(env, u.id, 'week', m);

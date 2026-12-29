@@ -57,6 +57,11 @@ const STEPS = [
     `CREATE TABLE IF NOT EXISTS asks(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, kind TEXT NOT NULL, k TEXT NOT NULL, data TEXT, created INTEGER NOT NULL, taken INTEGER)`,
     `CREATE INDEX IF NOT EXISTS as_user ON asks(user_id, id)`,
   ],
+  // 9 : avis sur la séance d'un membre (user_id), à relire par qui l'a demandé (author) avant l'envoi.
+  [
+    `CREATE TABLE IF NOT EXISTS avis(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, author TEXT NOT NULL, k TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS av_author ON avis(author)`,
+  ],
 ];
 async function migrate(db) {
   let v = 0;
@@ -104,5 +109,6 @@ export const TABLES = [
   'chat',
   'hook',
   'asks',
+  'avis',
 ];
-export const EXPORT = ['activities', 'daily', 'plans', 'workouts', 'comments', 'proposals', 'runmeta', 'routes', 'chat'];
+export const EXPORT = ['activities', 'daily', 'plans', 'workouts', 'comments', 'proposals', 'runmeta', 'routes', 'chat', 'avis'];

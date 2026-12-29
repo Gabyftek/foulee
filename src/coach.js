@@ -2,6 +2,7 @@
 // Rien n'est facturé à part : ces réveils comptent dans l'abonnement Claude de la personne.
 import { Fail, seal, open, now, all, limit, DAY } from './util.js';
 import { load, isDay, text } from './claude.js';
+import { check, brief } from './avis.js';
 import * as X from '../public/lib/context.js';
 import { addDays, monday, diffDays, GOALS } from '../public/lib/plan.js';
 import { PROMPT } from '../public/lib/import.js';
@@ -145,6 +146,8 @@ export async function askPlan(env, u, b) {
     throw new Fail(400, 'Choisis une course entre 10 jours et 8 mois.');
   return request(env, u.id, 'plan', '', o);
 }
+/* Pour un membre qui a donné son accord. */
+export const askMember = async (env, u, b) => request(env, u.id, 'member', await check(env, b));
 /* Après une synchronisation : un seul réveil pour tout ce qui vient d'arriver. */
 export async function auto(env, uid, L) {
   const ids = [];
@@ -199,6 +202,16 @@ export async function pending(env, u) {
     );
   if (!L.length) return 'Aucune demande en attente. Tu peux t’arrêter.';
   L.sort((a, b) => a.id - b.id);
+  // Une seule personne par réponse : d'abord ses propres demandes, puis celles des membres, une par une. Le reste redevient libre.
+  const others = L.filter(a => a.kind === 'member'),
+    own = L.filter(a => a.kind !== 'member'),
+    later = own.length ? others : others.slice(1);
+  if (later.length) await env.DB.batch(later.map(a => env.DB.prepare('UPDATE asks SET taken=NULL WHERE id=?').bind(a.id)));
+  if (!own.length)
+    return (
+      (await brief(env, u, others[0], later.length)) || (later.length ? pending(env, u) : 'Aucune demande en attente. Tu peux t’arrêter.')
+    );
+  L.splice(0, L.length, ...own);
   const { S, D, today } = await load(env, u),
     chat = L.filter(a => a.kind === 'chat'),
     out = [
@@ -231,6 +244,8 @@ export async function pending(env, u) {
         `# Demande ${a.id} : écrire un plan\nTermine par creer_plan. La première séance est demain au plus tôt.\n\n${X.planAsk(JSON.parse(a.data))}\n\n${X.PLAN_RULES}\n\nFormat du champ seances. ${PROMPT}`,
       );
   }
+  if (later.length)
+    out.push(`Quand tu as fini, rappelle demandes_du_coach : ${later.length} demande(s) attendent pour une autre personne.`);
   return out.join('\n\n');
 }
 export const done = (env, uid, kind, ...k) =>

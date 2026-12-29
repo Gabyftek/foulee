@@ -3510,3 +3510,18 @@ html[data-go='move']::view-transition-new(root) {
     scroll-margin-bottom: 7rem;
   }
 }
+
+/* Avis pour un membre */
+.av-r {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.8rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--line);
+}
+.av-r > div:first-child {
+  display: grid;
+  min-width: 0;
+}

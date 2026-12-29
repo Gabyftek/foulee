@@ -227,8 +227,8 @@ c = new C1({ name: 'test', version: '1' });
 await c.connect(tr);
 const tools = (await c.listTools()).tools;
 t(
-  'ancien protocole : 10 outils annotés',
-  tools.length === 10 &&
+  'ancien protocole : 11 outils annotés',
+  tools.length === 11 &&
     tools.every(x => x.annotations.title && typeof x.annotations.readOnlyHint === 'boolean' && x.inputSchema.type === 'object') &&
     /entraîneur/.test(c.getInstructions()),
 );
@@ -334,7 +334,7 @@ await c2.connect(
   }),
 );
 const l2 = await c2.listTools();
-t('nouveau protocole : outils', l2.tools.length === 10);
+t('nouveau protocole : outils', l2.tools.length === 11);
 r = await c2.callTool({ name: 'voir_seance', arguments: { date: D[3] } });
 t('nouveau protocole : appel', /Commentaire enregistré le/.test(r.content[0].text));
 console.log('    version négociée :', c2.getNegotiatedProtocolVersion?.() ?? c2.getServerVersion?.());
@@ -613,6 +613,7 @@ console.log('Étape au bouton Lap et itinéraires');
   t('itinéraire supprimé', (await A('state')).routes.length === 0);
 }
 console.log('Suivi du groupe');
+const mondayOf = d => add(d, -((new Date(d + 'T12:00:00Z').getUTCDay() + 6) % 7));
 {
   const P = (await A('people')).people,
     z = P.find(p => p.email === 'z@x.fr');
@@ -641,6 +642,89 @@ console.log('Suivi du groupe');
   t('demande effacée, consultation notée', !zs.user.profile.demande && zs.user.profile.partage.vu > 0);
   await Z('partage', { plan: true, forme: true });
   t('forme partagée', !!(await A('people/view?id=' + z.id)).forme);
+  // Avis de coach pour un membre
+  const zd = add(today, -1),
+    ad = (await A('state')).runs.some(r => r.date === zd);
+  await Z('import', {
+    runs: [
+      {
+        id: 'z1',
+        source: 'fichier',
+        date: zd,
+        start: Date.parse(zd + 'T08:00:00Z') / 1000,
+        sport: 'run',
+        name: 'Chez Zoe',
+        km: 7.7,
+        sec: 2772,
+        hr: 141,
+        hrmax: 160,
+      },
+    ],
+  });
+  t('avis : accord obligatoire', await fails(A('avis/ask', { id: z.id, date: zd }), /accord/));
+  t('avis : réservé à qui gère', await fails(Z('avis/ask', { id: P[0].id, date: zd }), /Réservé/));
+  await A('people/ask', { id: z.id, coach: true });
+  t('accord demandé', (await Z('state')).user.profile.demandeCoach > 0);
+  await Z('partage', { plan: true, forme: false, coach: true });
+  const vz = await A('people/view?id=' + z.id);
+  t('sorties à commenter listées', vz.shares.coach && vz.recent.days.some(x => x.d === zd && x.km === 7.7));
+  t('avis : sortie nécessaire', await fails(A('avis/ask', { id: z.id, date: add(today, 3) }), /Aucune sortie/));
+  await A('avis/ask', { id: z.id, date: zd });
+  await A('chat', { text: 'Et moi, demain ?' });
+  const m1 = await call('demandes_du_coach'),
+    q1 = (await A('asks')).asks.find(x => x.kind === 'chat');
+  t(
+    'd’abord ses propres demandes, sans rien du membre',
+    /Et moi, demain/.test(m1.t) && !/7,7 km|Zoe/.test(m1.t) && /autre personne/.test(m1.t),
+  );
+  await call('repondre', { demande: q1.id, texte: 'Footing.' });
+  const m2 = await call('demandes_du_coach'),
+    q2 = (await A('asks')).asks.find(x => x.kind === 'member');
+  t(
+    'puis le membre, et lui seul',
+    /concerne Zoe, pas Ana/.test(m2.t) && /7,7 km/.test(m2.t) && /Plan Z/.test(m2.t) && !/« Trois »|Et moi|Footing\.|VO2max 55/.test(m2.t),
+  );
+  t('ni douleur, ni ressenti, ni sommeil', !/douleur signalée|jambes|sommeil|VFC/.test(m2.t));
+  if (ad)
+    t(
+      'commenter_seance arrêté : mauvaise personne',
+      /autre personne/.test((await call('commenter_seance', { date: zd, resume: 'x', commentaire: 'y' })).t),
+    );
+  t('mauvais prénom refusé', (await call('avis_membre', { demande: q2.id, prenom: 'Ana', resume: 'x', commentaire: 'y' })).e);
+  await call('avis_membre', {
+    demande: q2.id,
+    prenom: 'Zoe',
+    resume: 'Belle sortie.',
+    commentaire: 'Tu es restée facile.',
+    conseil: 'Continue.',
+  });
+  let as = await A('state');
+  t(
+    'brouillon chez Ana, rien chez Zoe',
+    as.avis.length === 1 &&
+      as.avis[0].name === 'Zoe' &&
+      !as.asks.some(x => x.kind === 'member') &&
+      !(await Z('state')).comments.some(c => c.k === 'j:' + zd) &&
+      !as.comments.some(c => c.body.resume === 'Belle sortie.'),
+  );
+  t('un autre ne peut pas l’envoyer', await fails(Z('avis/send', { id: as.avis[0].id, resume: 'x', commentaire: 'y' }), /n’existe plus/));
+  await A('avis/send', { id: as.avis[0].id, resume: 'Belle sortie !', commentaire: 'Corrigé.', conseil: '' });
+  const zc = (await Z('state')).comments.find(c => c.k === 'j:' + zd);
+  t(
+    'envoyé corrigé, signé, au bon profil',
+    zc.src === 'proche' &&
+      zc.body.de === 'Ana' &&
+      zc.body.texte === 'Corrigé.' &&
+      !(await A('state')).avis.length &&
+      !(await A('state')).comments.some(c => c.body.texte === 'Corrigé.'),
+  );
+  await A('avis/ask', { id: z.id, week: mondayOf(zd) });
+  await Z('partage', { plan: true, coach: false });
+  t(
+    'accord retiré : la demande disparaît',
+    !(await A('asks')).asks.some(x => x.kind === 'member') && (await fails(A('avis/ask', { id: z.id, date: zd }), /accord/)),
+  );
+  await A('chat/clear', {});
   await Z('partage', {});
   t('partage arrêté : accès coupé', await fails(A('people/view?id=' + z.id), /ne partage pas/));
 }

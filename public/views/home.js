@@ -12,7 +12,7 @@ import { activate, asked, waitLine } from './chat.js';
 import { addPlan, draftPanel } from './addplan.js';
 import { sourceCard, connectForm, garminForm, sync } from './source.js';
 import { skyLine } from './sky.js';
-import { shareAsk } from './people.js';
+import { shareAsk, coachAsk, avisPanels } from './people.js';
 import { metricCards } from './metrics.js';
 import { coachPanel, coachAsks, cueLine } from './coach.js';
 const { fPace, fKm, addDays, diffDays, monday } = P;
@@ -404,7 +404,7 @@ function claudePanel(cls) {
       d = c.k.slice(2),
       w = S.workouts.find(x => M[x.id]?.date === d);
     return panel(
-      wk ? 'Le bilan du coach' : 'L’avis du coach',
+      c.src === 'proche' ? `L’avis de ${c.body.de}` : wk ? 'Le bilan du coach' : 'L’avis du coach',
       wk ? `Semaine du ${short(d)}` : `${w ? w.title + ', ' : ''}${fDate(d, { weekday: 'long', day: 'numeric', month: 'long' })}`,
       cls + ' claude',
       { head: c.seen ? null : h('span.pill.vi', 'Nouveau') },
@@ -541,6 +541,8 @@ export function vToday() {
     h(
       'div.grid.home',
       shareAsk('c12'),
+      coachAsk('c12'),
+      avisPanels('c12'),
       draftPanel('c12'),
       ask ? coachPanel('c12') : null,
       proposals('c12'),

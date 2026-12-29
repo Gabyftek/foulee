@@ -37,6 +37,12 @@ async function look() {
   if (!r) return;
   const gone = S.asks.filter(a => !r.asks.some(x => x.id === a.id));
   S.asks = r.asks;
+  if (gone.some(a => a.kind === 'member')) {
+    // La fiche du membre est peut-être ouverte : elle se met à jour sur place.
+    await quiet(true);
+    dispatchEvent(new Event('coach'));
+    return;
+  }
   if (!gone.length) return tick();
   if (gone.some(a => a.kind !== 'chat')) return quiet(true);
   await load().catch(() => {});

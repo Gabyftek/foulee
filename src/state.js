@@ -6,7 +6,7 @@ const day = n => new Date(Date.now() + n * DAY * 1000).toISOString().slice(0, 10
 export async function state(env, u, days = 400) {
   const since = day(-days),
     q = (s, ...b) => env.DB.prepare(s).bind(...b),
-    [plans, ws, runs, daily, coros, comments, props, grants, hook, meta, slots, subs, garmin, routes, host, draft, chat, asks] = (
+    [plans, ws, runs, daily, coros, comments, props, grants, hook, meta, slots, subs, garmin, routes, host, draft, chat, asks, avis] = (
       await env.DB.batch([
         q('SELECT id, data, active, created FROM plans WHERE user_id=? ORDER BY created DESC', u.id),
         q(
@@ -37,6 +37,10 @@ export async function state(env, u, days = 400) {
         q(`SELECT created, json_remove(data,'$.text') data FROM drafts WHERE user_id=?`, u.id),
         q('SELECT id, role, text, day, created FROM chat WHERE user_id=? ORDER BY id DESC LIMIT 80', u.id),
         q('SELECT id, kind, k, created, taken FROM asks WHERE user_id=? AND created>? ORDER BY id', u.id, now() - DAY),
+        q(
+          'SELECT a.id, a.user_id uid, a.k, a.body, a.created, x.name FROM avis a JOIN users x ON x.id=a.user_id WHERE a.author=? ORDER BY a.id',
+          u.id,
+        ),
       ])
     ).map(r => r.results);
   const M = Object.fromEntries(meta.map(m => [m.id, JSON.parse(m.data)])),
@@ -67,6 +71,7 @@ export async function state(env, u, days = 400) {
     draft: draft[0] ? { ...JSON.parse(draft[0].data), created: draft[0].created } : null,
     chat: chat.reverse(),
     asks,
+    avis: avis.map(a => ({ ...a, body: JSON.parse(a.body) })),
     routes: routes.map(r => ({ ...JSON.parse(r.data), id: r.id, created: r.created })),
   };
 }

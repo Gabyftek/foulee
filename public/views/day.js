@@ -220,11 +220,12 @@ function claudePanel(w, date, cls) {
     api('comments/seen', { k }).catch(() => {});
     c.seen = 1;
   }
-  const key = S.claude.coach;
+  const key = S.claude.coach,
+    pal = c?.src === 'proche' && c.body.de;
   if (!c && !key) return activatePanel(cls, 'Claude peut commenter cette séance et en discuter avec toi, ici même.');
   return panel(
-    'Le coach',
-    c ? `Son avis, ${when(c.created)}` : 'Claude lit ta séance et te répond ici',
+    pal ? `L’avis de ${pal}` : 'Le coach',
+    c ? `${pal ? 'Écrit avec l’aide de Claude' : 'Son avis'}, ${when(c.created)}` : 'Claude lit ta séance et te répond ici',
     cls + ' claude',
     key?.error ? h('p.t-or', key.error) : null,
     c ? claudeText(c) : null,
@@ -240,7 +241,9 @@ function claudePanel(w, date, cls) {
           'Comment bien récupérer ?',
           'Qu’est-ce que ça change pour la suite ?',
         ])
-      : h('div.row', h('button.btn', { onclick: activate }, 'Lui répondre ici')),
+      : pal
+        ? null
+        : h('div.row', h('button.btn', { onclick: activate }, 'Lui répondre ici')),
     c
       ? h(
           'div.row',

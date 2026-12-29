@@ -103,7 +103,7 @@ export function vWeek(m) {
       'div.grid',
       c
         ? panel(
-            'Le bilan du coach',
+            c.src === 'proche' ? `Le bilan de ${c.body.de}` : 'Le bilan du coach',
             when(c.created),
             'c12 claude',
             claudeText(c),

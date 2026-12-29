@@ -70,6 +70,8 @@ Claude peut lire les séances et écrire son avis dans Foulée. Deux façons :
 - **Connecteur**, depuis l'appli Claude : dans Claude, ouvre les connecteurs, ajoute un connecteur personnalisé avec l'adresse `https://<ton-adresse>/mcp`, puis donne ton accord dans Foulée. Chacun relie son propre compte. Demande ensuite « commente mes séances », ou crée une tâche planifiée pour que ce soit fait chaque soir.
 - **Coach** : l'onglet Coach guide la création de la tâche. Foulée demande alors un avis dès qu'une sortie arrive.
 
+**Avis pour un membre** : la personne qui gère le groupe peut demander à son propre Claude un avis sur la séance ou la semaine d'un membre, depuis sa fiche. Le membre donne d'abord son accord. L'avis arrive en brouillon, se relit et se corrige, puis s'envoie. Chaque demande ne porte que les données d'une seule personne (jamais ressenti, notes ni adresses), et l'avis est rattaché au membre par le serveur. Le membre ne discute pas avec le Claude d'un autre : un compte Claude est personnel.
+
 Claude propose des changements de plan mais ne les applique pas : la personne accepte ou refuse dans l'appli.
 
 ## Évaluation d'une séance
