@@ -7,6 +7,7 @@ import { S, ctx, api, load, bestRef, basePaces, readCtx } from '../lib/state.js'
 import { h, J, today, short, fDate, fTime, pTime, cap, toast, act, icon, sheet, F, opt } from '../lib/ui.js';
 import { go, quiet } from '../lib/nav.js';
 import * as X from '../lib/context.js';
+import { asked, waitLine } from './chat.js';
 import { linked, openClaude, panel } from './parts.js';
 const { fPace, addDays, monday, diffDays } = P;
 const DIST = { 5000: '5 km', 10000: '10 km', 15000: '15 km', 21097.5: 'Semi-marathon', 42195: 'Marathon' };
@@ -101,7 +102,7 @@ export function claudeForm() {
     }),
     race = h('div.two', F('Date de la course', date), F('Nom', name, 'Facultatif')),
     aim = F('Temps visé', tgt, 'Facultatif'),
-    key = !!S.claude.key;
+    key = !!S.claude.coach;
   goal.value = '10k';
   days.value = '4';
   const vis = () => {
@@ -124,23 +125,13 @@ export function claudeForm() {
     if (bad) throw new Error(bad.text);
     return o;
   };
-  const wait = h(
-    'p.small.muted',
-    { hidden: true, 'aria-live': 'polite' },
-    'Claude écrit ton plan. Compte une à trois minutes et garde Foulée ouverte.',
-  );
   const write = act(async () => {
-    const o = read();
-    wait.hidden = false;
-    try {
-      await api('claude/plan', o);
-    } finally {
-      wait.hidden = true;
-    }
+    await api('claude/plan', read());
     d.close();
     await quiet(true);
-    await openDraft();
-  }, 'Claude écrit ton plan…');
+    go('plan');
+    toast('Ton coach écrit ton plan. Il arrivera ici, compte quelques minutes.');
+  }, 'Je le préviens…');
   const viaApp = act(async () => {
     const o = read();
     await openClaude(
@@ -173,15 +164,13 @@ export function claudeForm() {
         : linked()
           ? h('button.btn.main.wide', icon('talk'), 'Demander à Claude')
           : h('button.btn.main.wide', icon('talk'), 'Ouvrir Claude avec ma demande'),
-      wait,
-      key && linked() ? h('button.btn.wide', { type: 'button', onclick: viaApp }, 'Plutôt en discuter dans Claude') : null,
       h(
         'p.small.muted',
         key
-          ? 'Ta demande, ton niveau et ta forme récente sont envoyés à Claude avec ta clé API, qui est facturée. Tu relis le plan avant de l’utiliser.'
+          ? 'Ton coach lit ton niveau et ta forme, puis écrit le plan. Tu peux fermer Foulée en attendant. Tu le relis avant de l’utiliser.'
           : linked()
             ? 'Claude s’ouvre avec ta demande. Il lit ta forme dans Foulée et dépose le plan, que tu relis ici avant de l’utiliser.'
-            : 'Ta demande est copiée et Claude s’ouvre. Tu colles ensuite sa réponse dans Foulée. Pour éviter le copier-coller, relie Claude dans les réglages.',
+            : 'Ta demande est copiée et Claude s’ouvre. Tu colles ensuite sa réponse dans Foulée. Pour éviter le copier-coller, active le coach dans l’onglet Coach.',
       ),
     ),
   );
@@ -193,6 +182,7 @@ export async function openDraft() {
 }
 export function draftPanel(cls) {
   const x = S.draft;
+  if (asked('plan')) return panel('Ton coach écrit un plan', null, cls + ' claude', waitLine('plan'));
   if (!x) return null;
   return panel(
     'Claude t’a écrit un plan',

@@ -6,7 +6,7 @@ import * as coros from './coros.js';
 import * as garmin from './garmin.js';
 import { link } from './watch.js';
 import * as claude from './claude.js';
-import { talk } from './chat.js';
+import * as coach from './coach.js';
 import * as people from './people.js';
 import * as oauth from './oauth.js';
 import * as push from './push.js';
@@ -180,7 +180,7 @@ async function move(env, u, wid, date) {
 async function schedule(env, uid) {
   const r = await one(
       env,
-      'SELECT profile, (SELECT COUNT(*) FROM aikey WHERE user_id=users.id) ai, (SELECT COUNT(*) FROM pushsubs WHERE user_id=users.id) subs FROM users WHERE id=?',
+      'SELECT profile, (SELECT COUNT(*) FROM hook WHERE user_id=users.id) ai, (SELECT COUNT(*) FROM pushsubs WHERE user_id=users.id) subs FROM users WHERE id=?',
       uid,
     ),
     p = JSON.parse(r.profile);
@@ -621,38 +621,27 @@ const priv = {
     await exec(env, 'DELETE FROM grants WHERE user_id=?', u.id);
     return { ok: true };
   },
-  'POST /api/claude/key': async ({ env, u, b }) => {
-    await limit(env, 'key:' + u.id, 10, 900);
-    if (b.key === null) await exec(env, 'DELETE FROM aikey WHERE user_id=?', u.id);
-    else await claude.setKey(env, u, b.key, b.model);
+  /* ---------- Coach : Foulée note la demande, puis réveille la tâche Claude de la personne ---------- */
+  'POST /api/claude/hook': async ({ env, u, b }) => {
+    await limit(env, 'hook:' + u.id, 10, 900);
+    if (b.url === null) await coach.unhook(env, u);
+    else await coach.setHook(env, u, b);
     await schedule(env, u.id);
     return { ok: true };
   },
-  'POST /api/claude/comment': async ({ env, u, b }) => {
-    await limit(env, 'comment:' + u.id, 20, 3600);
-    if (b.week) {
-      if (!isDate(b.week)) throw new Fail(400, 'Date incorrecte.');
-      return { body: await claude.commentWeek(env, u, b.week) };
-    }
-    if (!isDate(b.date)) throw new Fail(400, 'Date incorrecte.');
-    return { body: await claude.commentDay(env, u, b.date) };
-  },
-  /* ---------- Discussion avec le coach ---------- */
-  'POST /api/chat': async ({ env, u, b, later }) => {
-    await limit(env, 'chat:' + u.id, 60, 3600);
-    const { res, work } = await talk(env, u, b);
-    later(work);
-    return res;
-  },
+  'POST /api/claude/comment': async ({ env, u, b }) => coach.askComment(env, u, b),
+  'POST /api/claude/plan': async ({ env, u, b }) => coach.askPlan(env, u, b),
+  'POST /api/chat': async ({ env, u, b }) => coach.askChat(env, u, b),
   'POST /api/chat/clear': async ({ env, u }) => {
-    await exec(env, 'DELETE FROM chat WHERE user_id=?', u.id);
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM chat WHERE user_id=?').bind(u.id),
+      env.DB.prepare(`DELETE FROM asks WHERE user_id=? AND kind='chat'`).bind(u.id),
+    ]);
     return { ok: true };
   },
-  /* ---------- Plan écrit par Claude : un brouillon, que la personne relit avant de l'utiliser ---------- */
-  'POST /api/claude/plan': async ({ env, u, b }) => {
-    await limit(env, 'plan:' + u.id, 6, 3600);
-    return claude.writePlan(env, u, b);
-  },
+  'GET /api/asks': async ({ env, u }) => coach.waiting(env, u),
+  'POST /api/asks/retry': async ({ env, u }) => coach.retry(env, u),
+  'POST /api/asks/cancel': async ({ env, u, b }) => coach.cancel(env, u, b.id),
   'GET /api/draft': async ({ env, u }) => {
     const r = await one(env, 'SELECT data, created FROM drafts WHERE user_id=?', u.id);
     if (!r) throw new Fail(404, 'Ce plan n’est plus là. Demande-en un nouveau à Claude.');
@@ -887,7 +876,7 @@ export default {
         }
         if (!b || typeof b !== 'object') b = {};
       }
-      const x = { env, req, url, b, ip: req.headers.get('CF-Connecting-IP') || 'local', later: p => ctx.waitUntil(p) };
+      const x = { env, req, url, b, ip: req.headers.get('CF-Connecting-IP') || 'local' };
       let h = Object.hasOwn(open_, key) && open_[key];
       if (!h) {
         h = Object.hasOwn(priv, key) && priv[key];

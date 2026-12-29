@@ -4,6 +4,7 @@ import { Fail, json, limit, local, now } from './util.js';
 import { bearer } from './oauth.js';
 import { load, commentBody, saveComment, checkPlan, saveDraft, planMeta } from './claude.js';
 import { notify } from './push.js';
+import { pending, reply, done } from './coach.js';
 import { link } from './watch.js';
 import * as X from '../public/lib/context.js';
 import { addDays, monday, diffDays, stepLines, fKm, predict, vdot } from '../public/lib/plan.js';
@@ -12,8 +13,9 @@ import { build, PROMPT } from '../public/lib/import.js';
 const OLD = ['2025-11-25', '2025-06-18', '2025-03-26'],
   NEW = '2026-07-28',
   META = 'io.modelcontextprotocol/',
-  INFO = { name: 'foulee', title: 'Foulée', version: '3.1.0' };
+  INFO = { name: 'foulee', title: 'Foulée', version: '3.2.0' };
 const ABOUT = `Foulée est le carnet d'entraînement de course à pied de la personne : son plan, ses sorties, sa forme. Tu y joues le rôle de son entraîneur.
+Quand une tâche te réveille pour le coach : appelle demandes_du_coach, puis réponds à chaque demande avec l'outil indiqué.
 Pour commenter les séances : appelle seances_a_commenter, puis commenter_seance une fois par séance reçue, puis commenter_semaine si un bilan est demandé. Les commentaires s'affichent dans l'appli.
 Pour changer une séance à venir, utilise proposer_modification : la personne accepte ou refuse dans l'appli.
 Pour créer un plan entier : appelle voir_forme, pose au plus deux ou trois questions s'il te manque l'essentiel, puis dépose le plan avec creer_plan. La personne le relit et l'accepte dans l'appli.
@@ -32,7 +34,25 @@ const tool = (name, title, description, properties, required, write) => ({
   inputSchema: { type: 'object', properties, required, additionalProperties: false },
   annotations: { title, readOnlyHint: !write, destructiveHint: false, idempotentHint: write !== 'add', openWorldHint: false },
 });
-export const TOOLS = [
+const TOOLS = [
+  tool(
+    'demandes_du_coach',
+    'Demandes en attente',
+    'Renvoie ce que la personne attend de toi dans Foulée : ses messages au coach, les séances et semaines à commenter, un plan à écrire, avec toutes les données utiles. Dis ensuite ta réponse avec l’outil indiqué pour chaque demande.',
+    {},
+    [],
+  ),
+  tool(
+    'repondre',
+    'Répondre dans la discussion',
+    'Envoie ta réponse au message de la personne, dans la discussion avec le coach de Foulée. C’est la seule façon qu’elle la voie.',
+    {
+      demande: { type: 'integer', description: 'Numéro de la demande, donné par demandes_du_coach' },
+      texte: { type: 'string', maxLength: 4000, description: 'Ta réponse, en texte simple, le plus souvent deux à cinq phrases' },
+    },
+    ['demande', 'texte'],
+    true,
+  ),
   tool(
     'seances_a_commenter',
     'Séances à commenter',
@@ -139,7 +159,25 @@ async function refresh(env, u, today) {
     return `Les dernières sorties n'ont pas pu être récupérées depuis ${c.brand} (${e.message}). Il en manque peut-être.`;
   }
 }
-export const run = {
+const run = {
+  async demandes_du_coach({ env, u }) {
+    const warn = await refresh(env, u, local(JSON.parse(u.profile).tz).date),
+      t = await pending(env, u);
+    return warn ? `${warn}\n\n${t}` : t;
+  },
+  async repondre({ env, u, a, wait }) {
+    const r = await reply(env, u, a.demande, a.texte);
+    if (r.away)
+      wait(
+        notify(env, u.id, 'claude', {
+          title: 'Ton coach t’a répondu',
+          body: r.say.slice(0, 160),
+          url: r.day ? '/#seance/' + r.day : '/#coach',
+          tag: 'coach-chat',
+        }),
+      );
+    return 'Réponse envoyée.';
+  },
   async seances_a_commenter({ env, u, a }) {
     const today = local(JSON.parse(u.profile).tz).date,
       warn = await refresh(env, u, today),
@@ -199,6 +237,7 @@ export const run = {
     if (!x.act) throw new Fail(400, `Aucune sortie n'est enregistrée pour le ${d}. Vérifie la date avec seances_a_commenter.`);
     const fresh = !S.comments.some(c => c.k === 'j:' + x.date);
     await saveComment(env, u.id, 'j:' + x.date, b, 'claude');
+    await done(env, u.id, 'comment', x.date, d);
     if (fresh)
       wait(
         notify(env, u.id, 'claude', {
@@ -218,11 +257,12 @@ export const run = {
     if (!S.runs.some(r => r.date >= m && r.date <= addDays(m, 6))) throw new Fail(400, 'Aucune sortie enregistrée cette semaine-là.');
     const fresh = !S.comments.some(c => c.k === 's:' + m);
     await saveComment(env, u.id, 's:' + m, b, 'claude');
+    await done(env, u.id, 'week', m);
     if (fresh)
       wait(notify(env, u.id, 'claude', { title: 'Ton bilan de semaine est prêt', body: b.resume, url: '/#semaine/' + m, tag: 'claude' }));
     return `Bilan enregistré pour la semaine du ${m}.`;
   },
-  async creer_plan({ env, u, a, wait, here }) {
+  async creer_plan({ env, u, a, wait }) {
     const { S, D, today } = await load(env, u, 60),
       tv = String(a.temps_vise || '')
         .split(':')
@@ -248,18 +288,18 @@ export const run = {
       );
     const meta = planMeta({ name: a.nom, goal: a.objectif, raceDate, target, note: a.explication });
     await saveDraft(env, u.id, { ...meta, text: seances, n: c.n, from: c.from, to: c.to, warn: c.warn });
-    if (!here)
-      wait(
-        notify(env, u.id, 'claude', {
-          title: 'Claude t’a écrit un plan',
-          body: `${meta.name} : ${c.n} séances. Relis-le avant de l’utiliser.`,
-          url: '/#plan',
-          tag: 'claude',
-        }),
-      );
+    await done(env, u.id, 'plan');
+    wait(
+      notify(env, u.id, 'claude', {
+        title: 'Claude t’a écrit un plan',
+        body: `${meta.name} : ${c.n} séances. Relis-le avant de l’utiliser.`,
+        url: '/#plan',
+        tag: 'claude',
+      }),
+    );
     return `Plan déposé : ${c.n} séances, du ${c.from} au ${c.to}. Volumes par semaine : ${c.weeks.map(w => w.km).join(', ')} km.${c.warn.length ? `\nÀ vérifier, et à corriger en renvoyant le plan si ce n'est pas voulu :\n${c.warn.map(x => '- ' + x).join('\n')}` : ''}\nDis à la personne d'ouvrir Foulée, page Plan, pour le relire et l'utiliser. Son plan actuel n'a pas changé.`;
   },
-  async proposer_modification({ env, u, a, wait, here }) {
+  async proposer_modification({ env, u, a, wait }) {
     const d = day(a.date),
       { S, D, today } = await load(env, u, 60);
     if (!D.plan) throw new Fail(400, "La personne n'a pas de plan actif.");
@@ -300,9 +340,7 @@ export const run = {
       env.DB.prepare(`UPDATE proposals SET status='old' WHERE user_id=? AND date=? AND status='new'`).bind(u.id, d),
       env.DB.prepare(`INSERT INTO proposals VALUES(?,?,?,?,'new',?)`).bind(crypto.randomUUID(), u.id, d, JSON.stringify(p), now()),
     ]);
-    // Dans la discussion, la proposition s'affiche tout de suite : pas de notification.
-    if (!here)
-      wait(notify(env, u.id, 'claude', { title: 'Claude propose un changement', body: raison, url: '/#jour', tag: 'proposition' }));
+    wait(notify(env, u.id, 'claude', { title: 'Claude propose un changement', body: raison, url: '/#jour', tag: 'proposition' }));
     return `Proposition enregistrée${p.apres ? ` : ${p.apres.title}, ${fKm(p.apres.km)} (${stepLines(p.apres.steps).join(' ; ')})` : ''}. La personne doit l'accepter dans Foulée pour qu'elle s'applique.`;
   },
 };

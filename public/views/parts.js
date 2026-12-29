@@ -181,8 +181,6 @@ export async function openClaude(prompt) {
   window.open('https://claude.ai/new?q=' + encodeURIComponent(prompt), '_blank', 'noopener');
   toast('Demande copiée. Si Claude s’ouvre sans texte, colle-la.');
 }
-export const askPrompt =
-  'Avec le connecteur Foulée, commente mes séances qui ne le sont pas encore, puis écris le bilan de la semaine s’il manque.';
 export const saveCrit = async k => {
   await setPref({ crit: k });
 };

@@ -3,9 +3,10 @@ import { S, ctx, api, load, setPref, forget } from '../lib/state.js';
 import { h, toast, act, icon, sheet, F, opt, ask, toggle } from '../lib/ui.js';
 import { quiet } from '../lib/nav.js';
 import * as N from '../lib/notif.js';
-import { panel, linked, openClaude, askPrompt, when } from './parts.js';
+import { panel, when } from './parts.js';
+import { activate, setup } from './chat.js';
 import { sourceCard, garminForm, sync } from './source.js';
-import { fitOf } from '../lib/context.js';
+import { fitOf, TASK } from '../lib/context.js';
 import { cityForm } from './sky.js';
 import { personInfo, sharePanel } from './people.js';
 import { shoePanel } from './shoes.js';
@@ -27,44 +28,26 @@ const bye = async () => {
 /* ---------- Claude ---------- */
 function claudeCard(cls) {
   const L = S.claude.links,
-    K = S.claude.key,
-    url = location.origin + '/mcp',
-    daily =
-      'Crée une tâche planifiée : chaque soir à 21 h, avec le connecteur Foulée, commente mes séances qui ne le sont pas encore. Le dimanche soir, écris aussi le bilan de la semaine.';
-  const step = (t, ...k) => h('li', h('b', t), k);
+    K = S.claude.coach;
   return panel(
     'Claude, ton coach',
-    K ? 'Il commente tes séances et te répond dans Foulée' : 'Pour qu’il commente tes séances et te réponde dans Foulée',
+    K ? 'Il commente tes séances et te répond dans Foulée' : 'Avec ton abonnement Claude, sans supplément',
     cls + ' claude',
-    K ? keyOn(K) : keyForm(),
-    h(
-      'details.more',
-      h(
-        'summary',
-        L.length
-          ? `Connecteur Claude, relié le ${when(L[0].created, { day: 'numeric', month: 'long' })}`
-          : 'Autre façon : depuis l’appli Claude, sans clé',
-      ),
-      L.length
-        ? h(
+    K
+      ? coachOn(K)
+      : [
+          h('p', 'Il commente tes séances et répond à tes questions, sans quitter Foulée.'),
+          h('div.row', h('button.btn.main', { onclick: activate }, icon('talk'), 'Activer le coach')),
+        ],
+    L.length
+      ? h(
+          'details.more',
+          h('summary', `Connecteur Claude, relié le ${when(L[0].created, { day: 'numeric', month: 'long' })}`),
+          h(
             'div.stack',
-            h('div.row', h('button.btn.main', { onclick: () => openClaude(askPrompt) }, icon('talk'), 'Commenter mes séances')),
             h(
-              'p.muted',
-              'Tu peux aussi lui parler normalement : « Comment était ma séance d’hier ? », « Allège ma semaine, je suis fatigué ». Ses propositions de changement attendent ton accord sur l’accueil.',
-            ),
-            h(
-              'details.more',
-              h('summary', 'Un commentaire chaque soir, sans y penser'),
-              h(
-                'div.stack',
-                h(
-                  'p.small.muted',
-                  'Avec un abonnement Claude, une tâche planifiée peut le faire toute seule. Colle cette demande dans Claude :',
-                ),
-                h('p.box.small', daily),
-                h('button.btn', { onclick: copy(daily, 'Demande copiée. Colle-la dans Claude.') }, icon('copy'), 'Copier la demande'),
-              ),
+              'p.small.muted',
+              `Dernier passage de Claude le ${when(Math.max(...L.map(x => x.used)))}. Tu peux aussi lui parler de tes séances depuis l’appli Claude.`,
             ),
             h(
               'button.link.danger',
@@ -72,104 +55,25 @@ function claudeCard(cls) {
                 onclick: () =>
                   ask(
                     'Déconnecter Claude',
-                    'Claude ne pourra plus lire tes séances ni écrire dans Foulée. Ses commentaires déjà écrits restent.',
+                    'Claude ne pourra plus lire tes séances ni écrire dans Foulée, et le coach s’arrête. Ses commentaires déjà écrits restent.',
                     'Déconnecter',
                     async () => {
                       await api('claude/disconnect', {});
-                      await quiet();
+                      await quiet(true);
                     },
                   ),
               },
               'Déconnecter Claude',
             ),
-          )
-        : h(
-            'div.stack',
-            h(
-              'ol.steps',
-              step(
-                'Copie l’adresse de Foulée',
-                h('div.row', h('code.box', url), h('button.btn', { onclick: copy(url, 'Adresse copiée.') }, icon('copy'), 'Copier')),
-              ),
-              step(
-                'Ajoute-la dans Claude',
-                h(
-                  'p.muted',
-                  'Sur claude.ai ou dans l’appli : Réglages, Connecteurs, le bouton +, puis « Ajouter un connecteur personnalisé ». Donne-lui le nom Foulée et colle l’adresse.',
-                ),
-                h(
-                  'a.btn',
-                  { href: 'https://claude.ai/customize/connectors', target: '_blank', rel: 'noopener' },
-                  'Ouvrir les connecteurs de Claude',
-                ),
-              ),
-              step('Touche « Connecter »', h('p.muted', 'Tu reviens ici pour donner ton accord, et c’est fini.')),
-            ),
-            h(
-              'p.small.muted',
-              'Un compte Claude gratuit suffit. Claude reçoit alors tes séances, ta FC, ton sommeil et ton plan quand tu lui en parles. Rien ne part tant que tu n’as pas donné ton accord.',
-            ),
           ),
-    ),
+        )
+      : null,
   );
 }
-const MODELS = { 'claude-sonnet-5-6': 'Claude Sonnet, le plus fin', 'claude-haiku-5-5': 'Claude Haiku, le moins cher' };
-export function keyForm(after) {
-  const k = h('input', { type: 'password', autocomplete: 'off', placeholder: 'sk-ant-…' }),
-    m = opt('model', MODELS);
-  return h(
-    'form.stack',
-    {
-      onsubmit: act(async () => {
-        await api('claude/key', { key: k.value.trim(), model: m.value });
-        after?.();
-        await quiet(true);
-        toast('Ton coach est prêt.');
-      }, 'Vérification…'),
-    },
-    h(
-      'ol.steps',
-      h(
-        'li',
-        h('b', 'Crée une clé chez Anthropic'),
-        h('a.btn', { href: 'https://platform.claude.com/settings/keys', target: '_blank', rel: 'noopener' }, 'Ouvrir la page des clés'),
-      ),
-      h('li', h('b', 'Colle-la ici'), h('p.muted', 'Elle est enregistrée chiffrée et ne s’affiche plus ensuite.')),
-    ),
-    h(
-      'details.more',
-      h('summary', 'Combien ça coûte ?'),
-      h(
-        'div.stack',
-        h(
-          'p.small.muted',
-          'L’usage est payé à Anthropic, à part de l’abonnement Claude : un à trois centimes par message ou par avis avec Sonnet, dix fois moins environ avec Haiku. Tu achètes un crédit d’avance, donc pas de mauvaise surprise si tu laisses la recharge automatique coupée.',
-        ),
-        h('p.small.muted', 'Les abonnements Max et Ultra comprennent un crédit API chaque mois, à réclamer une fois.'),
-        h(
-          'a.small',
-          {
-            href: 'https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans',
-            target: '_blank',
-            rel: 'noopener',
-          },
-          'Réclamer ce crédit',
-        ),
-      ),
-    ),
-    F('Clé API', k),
-    F('Modèle', m),
-    h(
-      'p.small.muted',
-      'Tes séances, ta fréquence cardiaque, ton sommeil, ton plan et tes messages sont alors envoyés à Anthropic pour qu’il te réponde.',
-    ),
-    h('button.btn.main.wide', 'Activer le coach'),
-  );
-}
-const keyOn = K =>
+const coachOn = K =>
   h(
     'div.stack',
-    K.error ? h('p.t-or', K.error) : h('p', `Clé enregistrée, avec ${MODELS[K.model]?.split(',')[0] || K.model}.`),
+    K.error ? h('p.t-or', K.error) : h('p', 'Le coach est actif. Chaque demande compte dans les limites de ton abonnement Claude.'),
     toggle(
       'Commenter chaque nouvelle sortie',
       S.user.profile.auto !== false,
@@ -183,20 +87,26 @@ const keyOn = K =>
       'Et le bilan de semaine, le dimanche soir',
     ),
     h(
+      'div.row',
+      h('button.btn', { onclick: copy(TASK, 'Consigne copiée. Colle-la dans ta tâche Claude.') }, icon('copy'), 'Copier la consigne'),
+      h('a.btn', { href: 'https://claude.ai/code/routines', target: '_blank', rel: 'noopener' }, 'Voir la tâche'),
+    ),
+    h('details.more', { open: !!K.error }, h('summary', 'Changer d’adresse ou de jeton'), setup()),
+    h(
       'button.link.danger',
       {
         onclick: () =>
           ask(
-            'Retirer la clé API',
-            'Foulée effacera ta clé et n’écrira plus de commentaire, et la discussion s’arrête.',
-            'Retirer',
+            'Arrêter le coach',
+            'Foulée oublie l’adresse et le jeton de ta tâche. La tâche reste dans ton compte Claude, où tu peux la supprimer.',
+            'Arrêter',
             async () => {
-              await api('claude/key', { key: null });
-              await quiet();
+              await api('claude/hook', { url: null });
+              await quiet(true);
             },
           ),
       },
-      'Retirer la clé',
+      'Arrêter le coach',
     ),
   );
 
@@ -504,7 +414,7 @@ export const privacy = () =>
       [
         'Foulée enregistre ton prénom, ton adresse e-mail, tes sorties, ton plan, ton ressenti et, si tu relies COROS ou Garmin, tes données de forme, de sommeil et de fréquence cardiaque.',
         "Ces données servent uniquement à afficher et adapter ton entraînement. Elles ne sont ni vendues, ni utilisées pour de la publicité. Il n'y a aucun outil de mesure d'audience.",
-        'Elles ne sortent de Foulée que si tu le demandes. Si tu relies Claude, ou si tu ajoutes une clé API, tes séances, ta fréquence cardiaque, ton sommeil, ton plan et tes messages au coach sont envoyés à Anthropic pour te répondre. Si tu choisis une ville, ton navigateur demande la météo à Open-Meteo. Si tu actives les notifications, leur texte chiffré passe par le service de ton navigateur.',
+        'Elles ne sortent de Foulée que si tu le demandes. Si tu relies Claude ou actives le coach, tes séances, ta fréquence cardiaque, ton sommeil, ton plan et tes messages au coach sont envoyés à Anthropic pour te répondre. Si tu choisis une ville, ton navigateur demande la météo à Open-Meteo. Si tu actives les notifications, leur texte chiffré passe par le service de ton navigateur.',
         'Les autres membres du groupe ne voient pas tes données. La personne qui gère Foulée voit ton prénom, ton adresse e-mail, ta date d’inscription et si une montre est reliée. Elle voit ton plan ou ta forme dans l’appli seulement si tu l’acceptes, et tu peux arrêter à tout moment. Elle gère aussi le serveur, chez Cloudflare, et peut techniquement accéder à la base. Les accès à COROS et à Claude, et la clé Garmin, y sont enregistrés chiffrés.',
         "Les positions GPS de tes sorties ne sont pas enregistrées. Tes adresses favorites et tes itinéraires le sont, dans ton compte. Le journal technique du serveur garde quelques jours les adresses des pages demandées et les messages d'erreur.",
         'Ton téléphone garde une copie du dernier affichage pour ouvrir Foulée sans réseau. Elle est effacée quand tu te déconnectes.',

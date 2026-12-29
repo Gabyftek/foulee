@@ -8,7 +8,7 @@ import { open, quiet, week, render } from '../lib/nav.js';
 import { RACES, fitOf } from '../lib/context.js';
 import { pop } from '../lib/motion.js';
 import { panel, KC, profile, facts, sendBtn, watchNote, runFacts, claudeText } from './parts.js';
-import { activate } from './chat.js';
+import { activate, asked, waitLine } from './chat.js';
 import { addPlan, draftPanel } from './addplan.js';
 import { sourceCard, connectForm, garminForm, sync } from './source.js';
 import { skyLine } from './sky.js';
@@ -414,13 +414,13 @@ function claudePanel(cls) {
         h(
           'button.btn',
           { onclick: x => (wk ? week(d, x.currentTarget.closest('.panel')) : open(w?.date || d, x.currentTarget.closest('.panel'))) },
-          wk ? 'Voir la semaine' : S.claude.key ? 'Lui répondre' : 'Voir la séance',
+          wk ? 'Voir la semaine' : S.claude.coach ? 'Lui répondre' : 'Voir la séance',
         ),
       ),
     );
   }
   if (!S.runs.some(r => diffDays(r.date, t) <= 10) || localStorage.getItem('sans-claude')) return null;
-  if (S.claude.key) {
+  if (S.claude.coach) {
     const d = S.runs.filter(r => r.date <= t).at(-1).date;
     return diffDays(d, t) > 2
       ? null
@@ -428,20 +428,22 @@ function claudePanel(cls) {
           'Le coach',
           `Ta sortie de ${d === t ? 'ce jour' : fDate(d, { weekday: 'long' })} n’a pas encore son avis`,
           cls + ' claude',
-          h(
-            'div.row',
-            h(
-              'button.btn.main',
-              {
-                onclick: act(async () => {
-                  await api('claude/comment', { date: d });
-                  await quiet();
-                }, 'Il lit ta séance…'),
-              },
-              icon('talk'),
-              'Avoir son avis',
-            ),
-          ),
+          asked('comment', d)
+            ? waitLine('comment', d)
+            : h(
+                'div.row',
+                h(
+                  'button.btn.main',
+                  {
+                    onclick: act(async () => {
+                      await api('claude/comment', { date: d });
+                      await quiet(true);
+                    }, 'Je le préviens…'),
+                  },
+                  icon('talk'),
+                  'Avoir son avis',
+                ),
+              ),
         );
   }
   return panel(

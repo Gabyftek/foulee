@@ -6,7 +6,7 @@ import { h, J, today, short, fDate, nf, act, icon, toast } from '../lib/ui.js';
 import { ring } from '../lib/charts.js';
 import { week, quiet } from '../lib/nav.js';
 import { panel, tile, dayRow, claudeText, when } from './parts.js';
-import { activatePanel } from './chat.js';
+import { activatePanel, asked, waitLine } from './chat.js';
 import { intensity } from './home.js';
 const { fKm, fPace, addDays, monday, diffDays, dow } = P;
 
@@ -109,7 +109,11 @@ export function vWeek(m) {
             claudeText(c),
             h(
               'div.row',
-              S.claude.key ? h('button.link', { onclick: ask(m) }, 'Demander un nouveau bilan') : null,
+              asked('week', m)
+                ? waitLine('week', m)
+                : S.claude.coach
+                  ? h('button.link', { onclick: ask(m) }, 'Demander un nouveau bilan')
+                  : null,
               h(
                 'button.link.danger',
                 {
@@ -124,13 +128,15 @@ export function vWeek(m) {
           )
         : !R.length
           ? null
-          : S.claude.key
+          : S.claude.coach
             ? panel(
                 'Le bilan du coach',
                 null,
                 'c12 claude',
                 h('p.muted', 'Pas encore de bilan pour cette semaine.'),
-                h('div.row', h('button.btn.main', { onclick: ask(m) }, icon('talk'), 'Écrire le bilan')),
+                asked('week', m)
+                  ? waitLine('week', m)
+                  : h('div.row', h('button.btn.main', { onclick: ask(m) }, icon('talk'), 'Écrire le bilan')),
               )
             : activatePanel('c12', 'Claude peut écrire le bilan de ta semaine, ici même.'),
       panel(

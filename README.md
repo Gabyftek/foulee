@@ -61,14 +61,14 @@ La même séance peut s'écrire en texte, dans un volet du même écran. « Gér
 
 ## Claude
 
-**Créer un plan avec Claude** : « Ajouter un plan » › « Créer avec Claude ». Avec le connecteur, Claude lit la forme et dépose le plan (outil `creer_plan`). Avec une clé API, Foulée le fait écrire directement. Sans l'un ni l'autre, la demande est copiée et la réponse se colle dans l'import. Dans tous les cas le plan reste un brouillon, vérifié (lignes incomprises, hausses de volume, séances dures qui se suivent), que la personne relit avant de l'utiliser.
+**Créer un plan avec Claude** : « Ajouter un plan » › « Créer avec Claude ». Avec le connecteur, Claude lit la forme et dépose le plan (outil `creer_plan`). Avec le coach actif, la demande part directement de Foulée. Sans l'un ni l'autre, la demande est copiée et la réponse se colle dans l'import. Dans tous les cas le plan reste un brouillon, vérifié (lignes incomprises, hausses de volume, séances dures qui se suivent), que la personne relit avant de l'utiliser.
 
-**Le coach dans Foulée** : l'onglet Coach et chaque séance courue permettent de discuter avec Claude, qui connaît le plan, les sorties et la forme. Il faut une clé API (voir plus bas) : l'abonnement Claude et le connecteur ne permettent pas à Foulée d'appeler Claude. La discussion est enregistrée dans la base, exportable, et effaçable depuis l'onglet.
+**Le coach dans Foulée** : l'onglet Coach et chaque séance courue permettent de discuter avec Claude, qui connaît le plan, les sorties et la forme. Il s'appuie sur l'abonnement Claude payant de chacun, sans facturation à part : Foulée note la demande, réveille une [tâche programmée](https://code.claude.com/docs/en/routines) du compte Claude par son déclencheur API, et la tâche lit la demande puis y répond par le connecteur (`demandes_du_coach`, `repondre`). Compte une à deux minutes par réponse, et 30 réveils par heure au plus. Cette fonction de Claude est encore expérimentale. La discussion est enregistrée dans la base, exportable, et effaçable depuis l'onglet.
 
 Claude peut lire les séances et écrire son avis dans Foulée. Deux façons :
 
 - **Connecteur**, depuis l'appli Claude : dans Claude, ouvre les connecteurs, ajoute un connecteur personnalisé avec l'adresse `https://<ton-adresse>/mcp`, puis donne ton accord dans Foulée. Chacun relie son propre compte. Demande ensuite « commente mes séances », ou crée une tâche planifiée pour que ce soit fait chaque soir.
-- **Clé API** : dans **Réglages**, chacun peut enregistrer sa clé. Foulée écrit alors le commentaire dès qu'une sortie arrive, et la discussion s'ouvre. Payant à l'usage.
+- **Coach** : l'onglet Coach guide la création de la tâche. Foulée demande alors un avis dès qu'une sortie arrive.
 
 Claude propose des changements de plan mais ne les applique pas : la personne accepte ou refuse dans l'appli.
 

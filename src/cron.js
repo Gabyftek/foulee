@@ -2,7 +2,8 @@
 import { all, now, local, DAY } from './util.js';
 import { link } from './watch.js';
 import { send } from './push.js';
-import { load, commentDay, commentWeek } from './claude.js';
+import { load } from './claude.js';
+import { auto } from './coach.js';
 import * as X from '../public/lib/context.js';
 import { review } from '../public/lib/coach.js';
 import * as A from '../public/lib/analysis.js';
@@ -29,7 +30,7 @@ async function work(env, u, d, save) {
     nt = pf.notif,
     { date: today, h } = local(pf.tz),
     c = await link(env, u.id),
-    ai = await env.DB.prepare('SELECT 1 FROM aikey WHERE user_id=? AND error IS NULL').bind(u.id).first(),
+    ai = await env.DB.prepare('SELECT 1 FROM hook WHERE user_id=? AND error IS NULL').bind(u.id).first(),
     H = nt?.heure ?? 7;
   let added = [];
   if (c?.full && c.error !== 'reconnect') {
@@ -68,16 +69,12 @@ async function work(env, u, d, save) {
       });
     }
   }
+  const todo = []; // ce que le coach devra commenter
   for (const date of added) {
     const x = X.dayOf(S, D, date);
     if (!x.act) continue;
-    let msg = evalLine(S, D, x);
-    if (ai && pf.auto !== false)
-      try {
-        msg = { title: msg.title, body: (await commentDay(env, u, date)).resume };
-      } catch (e) {
-        console.error('commentaire', e.message);
-      }
+    const msg = evalLine(S, D, x);
+    if (!S.comments.some(c => c.k === 'j:' + date)) todo.push(['comment', date]);
     if (nt && nt.bilan !== false) await send(env, u.id, { ...msg, url: '/#seance/' + (x.w?.date || date), tag: 'seance' });
   }
   // Le coach prévient une seule fois par proposition.
@@ -92,15 +89,11 @@ async function work(env, u, d, save) {
     const R = S.runs.filter(r => r.date >= wk && r.date <= addDays(wk, 6)),
       km = R.reduce((t, r) => t + r.km, 0),
       goal = S.workouts.filter(w => monday(w.date) === wk && !w.skipped).reduce((t, w) => t + w.km, 0);
-    let body = `${fKm(km)} en ${new Set(R.map(r => r.date)).size} jours${goal ? `, pour ${fKm(goal)} prévus` : ''}.`;
-    if (ai && pf.auto !== false && !S.comments.some(c => c.k === 's:' + wk))
-      try {
-        body = (await commentWeek(env, u, wk)).resume;
-      } catch (e) {
-        console.error('bilan', e.message);
-      }
+    const body = `${fKm(km)} en ${new Set(R.map(r => r.date)).size} jours${goal ? `, pour ${fKm(goal)} prévus` : ''}.`;
+    if (!S.comments.some(c => c.k === 's:' + wk)) todo.push(['week', wk]);
     if (nt && nt.semaine !== false) await send(env, u.id, { title: 'Ta semaine en bref', body, url: '/#semaine/' + wk, tag: 'semaine' });
   }
+  if (ai && pf.auto !== false && todo.length) await auto(env, u.id, todo).catch(e => console.error('coach', e.message));
 }
 async function clean(env) {
   const t = now(),
@@ -111,6 +104,7 @@ async function clean(env) {
     q(`INSERT OR REPLACE INTO kv VALUES('clean',?)`, day),
     ...['logins', 'codes', 'oauth', 'oreq', 'grants', 'shares'].map(x => q(`DELETE FROM ${x} WHERE expires<?`, t)),
     q('DELETE FROM attempts WHERE reset<?', t),
+    q('DELETE FROM asks WHERE created<?', t - DAY),
     q(`DELETE FROM proposals WHERE date<? OR status<>'new'`, new Date((t - 2 * DAY) * 1000).toISOString().slice(0, 10)),
     q('DELETE FROM slots WHERE date<?', new Date((t - 3 * DAY) * 1000).toISOString().slice(0, 10)),
     q(`DELETE FROM workouts WHERE plan_id IN (SELECT id FROM plans WHERE active=-1 AND json_extract(data,'$.deletedAt')<?)`, t - 30 * DAY),

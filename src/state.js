@@ -6,7 +6,7 @@ const day = n => new Date(Date.now() + n * DAY * 1000).toISOString().slice(0, 10
 export async function state(env, u, days = 400) {
   const since = day(-days),
     q = (s, ...b) => env.DB.prepare(s).bind(...b),
-    [plans, ws, runs, daily, coros, comments, props, grants, ai, meta, slots, subs, garmin, routes, host, draft, chat] = (
+    [plans, ws, runs, daily, coros, comments, props, grants, hook, meta, slots, subs, garmin, routes, host, draft, chat, asks] = (
       await env.DB.batch([
         q('SELECT id, data, active, created FROM plans WHERE user_id=? ORDER BY created DESC', u.id),
         q(
@@ -23,7 +23,7 @@ export async function state(env, u, days = 400) {
         q('SELECT k, body, src, created, seen FROM comments WHERE user_id=? ORDER BY created DESC LIMIT 80', u.id),
         q(`SELECT id, date, data, created FROM proposals WHERE user_id=? AND status='new' ORDER BY date`, u.id),
         q('SELECT id, created, used FROM grants WHERE user_id=? AND expires>? ORDER BY created DESC', u.id, now()),
-        q('SELECT model, error FROM aikey WHERE user_id=?', u.id),
+        q('SELECT error FROM hook WHERE user_id=?', u.id),
         q(
           'SELECT m.id, m.data FROM runmeta m JOIN activities a ON a.user_id=m.user_id AND a.id=m.id WHERE m.user_id=? AND a.date>=?',
           u.id,
@@ -36,6 +36,7 @@ export async function state(env, u, days = 400) {
         q('SELECT name FROM users WHERE admin=1 AND id<>? ORDER BY created LIMIT 1', u.id),
         q(`SELECT created, json_remove(data,'$.text') data FROM drafts WHERE user_id=?`, u.id),
         q('SELECT id, role, text, day, created FROM chat WHERE user_id=? ORDER BY id DESC LIMIT 80', u.id),
+        q('SELECT id, kind, k, created, taken FROM asks WHERE user_id=? AND created>? ORDER BY id', u.id, now() - DAY),
       ])
     ).map(r => r.results);
   const M = Object.fromEntries(meta.map(m => [m.id, JSON.parse(m.data)])),
@@ -61,10 +62,11 @@ export async function state(env, u, days = 400) {
     daily: Object.fromEntries(daily.map(d => [d.date, { ...JSON.parse(d.health || '{}'), feel: d.feel ? JSON.parse(d.feel) : null }])),
     comments: comments.map(c => ({ ...c, body: JSON.parse(c.body) })),
     proposals: props.map(p => ({ id: p.id, date: p.date, created: p.created, ...JSON.parse(p.data) })),
-    claude: { links: grants.map(g => ({ id: g.id, created: g.created, used: g.used })), key: ai[0] || null },
+    claude: { links: grants.map(g => ({ id: g.id, created: g.created, used: g.used })), coach: (grants.length && hook[0]) || null },
     push: subs[0].n,
     draft: draft[0] ? { ...JSON.parse(draft[0].data), created: draft[0].created } : null,
     chat: chat.reverse(),
+    asks,
     routes: routes.map(r => ({ ...JSON.parse(r.data), id: r.id, created: r.created })),
   };
 }

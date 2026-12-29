@@ -205,7 +205,7 @@ export function vProg() {
     h(
       'div.head',
       h('h1', 'Tes progrès'),
-      S.claude.key
+      S.claude.coach
         ? h(
             'button.btn',
             { onclick: () => askCoach('Fais le point sur ma forme et dis-moi si mon plan est toujours adapté à mon objectif.') },

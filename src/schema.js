@@ -51,6 +51,12 @@ const STEPS = [
     `CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, day TEXT, created INTEGER NOT NULL)`,
     `CREATE INDEX IF NOT EXISTS ch_user ON chat(user_id, id)`,
   ],
+  // 8 : le coach passe par une tâche du compte Claude. « hook » : son adresse et son jeton, chiffrés. « asks » : ce qui attend une réponse.
+  [
+    `CREATE TABLE IF NOT EXISTS hook(user_id TEXT PRIMARY KEY, data TEXT NOT NULL, error TEXT, created INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0)`,
+    `CREATE TABLE IF NOT EXISTS asks(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, kind TEXT NOT NULL, k TEXT NOT NULL, data TEXT, created INTEGER NOT NULL, taken INTEGER)`,
+    `CREATE INDEX IF NOT EXISTS as_user ON asks(user_id, id)`,
+  ],
 ];
 async function migrate(db) {
   let v = 0;
@@ -96,5 +102,7 @@ export const TABLES = [
   'routes',
   'drafts',
   'chat',
+  'hook',
+  'asks',
 ];
 export const EXPORT = ['activities', 'daily', 'plans', 'workouts', 'comments', 'proposals', 'runmeta', 'routes', 'chat'];

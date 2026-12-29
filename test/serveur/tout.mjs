@@ -227,8 +227,8 @@ c = new C1({ name: 'test', version: '1' });
 await c.connect(tr);
 const tools = (await c.listTools()).tools;
 t(
-  'ancien protocole : 8 outils annotés',
-  tools.length === 8 &&
+  'ancien protocole : 10 outils annotés',
+  tools.length === 10 &&
     tools.every(x => x.annotations.title && typeof x.annotations.readOnlyHint === 'boolean' && x.inputSchema.type === 'object') &&
     /entraîneur/.test(c.getInstructions()),
 );
@@ -334,7 +334,7 @@ await c2.connect(
   }),
 );
 const l2 = await c2.listTools();
-t('nouveau protocole : outils', l2.tools.length === 8);
+t('nouveau protocole : outils', l2.tools.length === 10);
 r = await c2.callTool({ name: 'voir_seance', arguments: { date: D[3] } });
 t('nouveau protocole : appel', /Commentaire enregistré le/.test(r.content[0].text));
 console.log('    version négociée :', c2.getNegotiatedProtocolVersion?.() ?? c2.getServerVersion?.());
@@ -381,169 +381,103 @@ q = await form({ grant_type: 'authorization_code', code: ru.searchParams.get('co
 t('code réutilisé : invalid_grant', q.j.error === 'invalid_grant');
 await A('claude/disconnect', {});
 t('déconnexion de Claude', (await raw({ jsonrpc: '2.0', id: 1, method: 'ping' }, {}, x1.j.access_token)).s === 401);
-console.log('Clé API');
-let seen = [],
-  flow = [],
-  answer = '**RÉSUMÉ :** Séance solide.\n\n**COMMENTAIRE :** Tu as tenu.\n\n**CONSEIL :** Repose-toi.';
+console.log('Coach');
+const line = i => `${add(today, i)} | Footing | ${6 + (i % 3)} km facile à 5:20-5:50`,
+  PLAN = [1, 3, 5, 8, 10, 12].map(line).join('\n') + `\n${add(today, 14)} | 10 km | 10 km à 4:30`,
+  URL_ = 'https://api.anthropic.com/v1/claude_code/routines/trig_01TESTTEST/fire',
+  TOK = 'sk-ant-oat01-' + 'j'.repeat(40);
+let fires = [],
+  code_ = 200;
 const fake = http
   .createServer((q, s) => {
-    let b = '';
-    q.on('data', c => (b += c)).on('end', () => {
-      seen.push({ u: q.url, h: q.headers, b });
-      const J = (o, c = 200) => {
-        s.writeHead(c, { 'Content-Type': 'application/json' });
-        s.end(JSON.stringify(o));
-      };
-      if (q.headers['x-api-key'] !== 'sk-ant-' + 'k'.repeat(40)) return J({ error: { message: 'invalid x-api-key' } }, 401);
-      if (q.url.startsWith('/v1/models')) return J({ data: [] });
-      if (JSON.parse(b).stream) {
-        s.writeHead(200, { 'Content-Type': 'text/event-stream' });
-        const n = flow.shift() || [{ type: 'text', text: 'Ça va.' }],
-          ev = o => s.write(`event: ${o.type}\ndata: ${JSON.stringify(o)}\n\n`);
-        if (n === 'coupe') return s.end();
-        ev({ type: 'message_start', message: {} });
-        n.forEach((c, index) => {
-          const { input, text, thinking, ...o } = c;
-          ev({
-            type: 'content_block_start',
-            index,
-            content_block: {
-              ...o,
-              ...(text ? { text: '' } : {}),
-              ...(input ? { input: {} } : {}),
-              ...(thinking ? { thinking: '', signature: '' } : {}),
-            },
-          });
-          if (thinking)
-            (ev({ type: 'content_block_delta', index, delta: { type: 'thinking_delta', thinking } }),
-              ev({ type: 'content_block_delta', index, delta: { type: 'signature_delta', signature: 'SIG' } }));
-          if (text)
-            for (const x of text.match(/[\s\S]{1,7}/g)) ev({ type: 'content_block_delta', index, delta: { type: 'text_delta', text: x } });
-          if (input)
-            for (const x of JSON.stringify(input).match(/[\s\S]{1,9}/g))
-              ev({ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: x } });
-          ev({ type: 'content_block_stop', index });
-        });
-        ev({ type: 'message_delta', delta: { stop_reason: n.some(c => c.input) ? 'tool_use' : 'end_turn' } });
-        ev({ type: 'message_stop' });
-        return s.end();
-      }
-      J({
-        content: [
-          { type: 'thinking', thinking: '…' },
-          { type: 'text', text: answer },
-        ],
-      });
+    q.resume().on('end', () => {
+      fires.push({ u: q.url, h: q.headers });
+      const c = q.headers.authorization === 'Bearer ' + TOK ? code_ : 401;
+      s.writeHead(c, { 'Content-Type': 'application/json', ...(c === 429 ? { 'Retry-After': '1200' } : {}) });
+      s.end('{"type":"routine_fire"}');
     });
   })
   .listen(9923);
-t('clé mal formée refusée', await fails(A('claude/key', { key: 'abc', model: 'claude-sonnet-5-6' }), /ressemble/));
-t('clé refusée par Claude', await fails(A('claude/key', { key: 'sk-ant-' + 'z'.repeat(40), model: 'claude-sonnet-5-6' }), /refuse/));
-await A('claude/key', { key: 'sk-ant-' + 'k'.repeat(40), model: 'claude-sonnet-5-6' });
-const g = await A('claude/comment', { date: D[2] });
-t('commentaire rédigé', g.body.resume === 'Séance solide.' && g.body.texte === 'Tu as tenu.' && g.body.conseil === 'Repose-toi.');
-const rq = seen.at(-1);
-t(
-  'en-têtes et corps attendus',
-  rq.h['anthropic-version'] === '2026-10-21' &&
-    JSON.parse(rq.b).model === 'claude-sonnet-5-6' &&
-    !/temperature/.test(rq.b) &&
-    !JSON.stringify(await A('state')).includes('kkkk') &&
-    !JSON.stringify(await A('export')).includes('kkkk'),
-);
-const line = i => `${add(today, i)} | Footing | ${6 + (i % 3)} km facile à 5:20-5:50`,
-  PLAN = [1, 3, 5, 8, 10, 12].map(line).join('\n') + `\n${add(today, 14)} | 10 km | 10 km à 4:30`;
 {
-  const old = answer;
-  answer = 'EXPLICATION : Un plan court et facile.\n\n' + PLAN + '\n\nBonne route !';
+  // Nouvelle liaison, comme une personne qui relie Claude de nouveau.
+  saved = {};
+  tr = new T1(new URL(B + '/mcp'), { authProvider: provider });
+  c = new C1({ name: 'test', version: '1' });
+  await c.connect(tr).catch(() => {});
+  const id = (await fetch(goTo, { redirect: 'manual' })).headers.get('location').split('=')[1];
+  await tr.finishAuth(new URL((await A('claude/approve', { id, ok: true })).url).searchParams.get('code'));
+  tr = new T1(new URL(B + '/mcp'), { authProvider: provider });
+  c = new C1({ name: 'test', version: '1' });
+  await c.connect(tr);
+  t('adresse étrangère refusée', await fails(A('claude/hook', { url: 'https://pirate.com/v1/x/fire', token: TOK }), /adresse/));
+  t('sans connecteur : refus', await fails(Z('claude/hook', { url: URL_, token: TOK }), /connecteur/));
+  t(
+    'mauvais jeton refusé, rien gardé',
+    (await fails(A('claude/hook', { url: URL_, token: 'sk-ant-oat01-' + 'z'.repeat(40) }), /jeton/)) &&
+      !(await A('state')).claude.coach &&
+      !(await A('state')).chat.length,
+  );
+  await A('claude/hook', { url: `curl -X POST ${URL_} \\`, token: `Bearer ${TOK}` });
+  let s1 = await A('state');
+  t(
+    'activé, premier message parti',
+    s1.claude.coach && s1.asks.length === 1 && s1.chat.length === 1 && fires.at(-1).u === '/v1/claude_code/routines/trig_01TESTTEST/fire',
+  );
+  t('jeton jamais rendu', !JSON.stringify(s1).includes('jjjj') && !JSON.stringify(await A('export')).includes('jjjj'));
+  r = await call('demandes_du_coach');
+  t(
+    'Claude reçoit la demande et la forme',
+    /répondre à son dernier message/.test(r.t) && /Bonjour coach/.test(r.t) && /Volume des 8/.test(r.t),
+  );
+  t('un second réveil ne la reprend pas', /Aucune demande/.test((await call('demandes_du_coach')).t));
+  r = await call('repondre', { demande: s1.asks[0].id, texte: 'Bonjour ! Tu es en forme.' });
+  s1 = await A('state');
+  t(
+    'réponse visible, demande close',
+    !r.e && !s1.asks.length && s1.chat[1].role === 'assistant' && s1.chat[1].text === 'Bonjour ! Tu es en forme.',
+  );
+  t('pas de double réponse', (await call('repondre', { demande: 1, texte: 'x' })).e);
+  await A('chat', { text: 'Pourquoi cette note ?', day: D[2] });
+  await A('claude/comment', { date: D[2] });
+  const n = fires.length;
+  await A('claude/comment', { date: D[2] });
+  t('même demande : un seul réveil', fires.length === n && (await A('asks')).asks.length === 2);
+  r = await call('demandes_du_coach');
+  t(
+    'séance jointe une seule fois, deux demandes',
+    r.t.split('Tours (distance').length === 2 && /commenter_seance avec date=/.test(r.t) && /La séance dont on parle/.test(r.t),
+  );
+  await call('commenter_seance', { date: D[2], resume: 'Séance solide.', commentaire: 'Tu as tenu.' });
+  let q0 = (await A('asks')).asks;
+  t('commentaire : sa demande se ferme', q0.length === 1 && q0[0].kind === 'chat' && q0[0].taken);
+  await A('asks/retry', {});
+  t('relance : de nouveau disponible', /Pourquoi cette note/.test((await call('demandes_du_coach')).t));
+  await A('asks/cancel', { id: q0[0].id });
+  t('annulée avec son message', !(await A('asks')).asks.length && (await A('state')).chat.length === 2);
   await A('claude/plan', { goal: '10k', date: add(today, 14), target: 2700, days: 3, km: 30, more: 'Jamais le mercredi' });
-  answer = old;
-  const s1 = await A('state'),
-    d1 = await A('draft'),
-    q1 = JSON.parse(seen.at(-1).b);
-  t(
-    'plan écrit avec la clé, gardé en brouillon',
-    s1.draft.n === 7 && s1.draft.note === 'Un plan court et facile.' && !s1.draft.text && d1.text.split('\n').length === 7,
-  );
-  t(
-    'la demande contient objectif, contraintes et forme',
-    /10 km/.test(q1.messages[0].content) &&
-      /mercredi/.test(q1.messages[0].content) &&
-      /Volume des 8/.test(q1.messages[0].content) &&
-      /EXPLICATION/.test(q1.system),
-  );
-  t('un plan illisible est refusé', await fails(A('claude/plan', { goal: 'forme', days: 3 }), /inutilisable/));
-  t('le plan en cours ne change pas', s1.workouts.length === (await A('state')).workouts.length);
+  r = await call('demandes_du_coach');
+  t('plan demandé avec ses contraintes', /mercredi/.test(r.t) && /AAAA-MM-JJ/.test(r.t) && /10 % de plus/.test(r.t));
+  r = await call('creer_plan', { nom: 'Mon 10', objectif: '10k', date_course: add(today, 14), explication: 'Court.', seances: PLAN });
+  s1 = await A('state');
+  t('plan déposé, demande close', !r.e && s1.draft.n === 7 && !s1.asks.length);
   await A('draft/delete', {});
-  t('brouillon écarté', !(await A('state')).draft);
-}
-console.log('Discussion');
-{
-  const ask = JAR => async body => {
-    const r = await fetch(B + '/api/chat', {
-        method: 'POST',
-        body: JSON.stringify(body),
-        headers: { Origin: B, 'Content-Type': 'application/json', Cookie: JAR },
-      }),
-      x = await r.text();
-    if (!r.ok) return { e: JSON.parse(x).error };
-    const L = x
-      .trim()
-      .split('\n\n')
-      .map(l => JSON.parse(l.slice(5)));
-    return { t: L.map(l => l.t || '').join(''), s: L.filter(l => l.s).map(l => l.s), ok: L.at(-1).ok, e: L.find(l => l.e)?.e };
-  };
-  const say = ask(A.cookie()),
-    s0 = await A('state'),
-    nx = s0.workouts.find(w => w.date > today && w.kind !== 'C' && !w.skipped);
-  flow = [
-    [
-      { type: 'thinking', thinking: 'Voyons.' },
-      { type: 'text', text: 'Je te propose plus léger.' },
-      { type: 'tool_use', id: 't1', name: 'proposer_modification', input: { date: nx.date, action: 'repos', raison: 'Fatigue.' } },
-    ],
-    [{ type: 'text', text: 'À toi de valider.' }],
-  ];
-  const n0 = seen.length,
-    r1 = await say({ text: 'Je suis fatigué, on allège ?', day: D[2] }),
-    [q1, q2] = seen.slice(n0).map(x => JSON.parse(x.b)),
-    s1 = await A('state');
+  code_ = 429;
   t(
-    'réponse au fil de l’eau, avec état',
-    r1.ok === 1 && r1.t === 'Je te propose plus léger.\n\nÀ toi de valider.' && /changement/.test(r1.s[0]),
+    'limite de l’abonnement : message clair, rien de perdu',
+    (await fails(A('chat', { text: 'Allô ?' }), /20 min/)) && (await A('state')).chat.length === 2,
   );
+  code_ = 404;
   t(
-    'proposition créée, plan inchangé',
-    s1.proposals.some(p => p.date === nx.date && p.action === 'repos') && !s1.workouts.find(w => w.id === nx.id).skipped,
+    'tâche supprimée : signalé',
+    (await fails(A('chat', { text: 'Allô ?' }), /n’existe plus/)) && /n’existe plus/.test((await A('state')).claude.coach.error),
   );
-  t(
-    'Claude reçoit la séance et la forme',
-    /La séance dont vous parlez/.test(q1.system[1].text) &&
-      /Volume des 8/.test(q1.system[1].text) &&
-      q1.messages.at(-1).content.includes(D[2]),
-  );
-  t(
-    'réflexion et résultat rendus au tour suivant',
-    q2.messages.at(-2).content[0].signature === 'SIG' &&
-      q2.messages.at(-2).content[2].input.action === 'repos' &&
-      q2.messages.at(-1).content[0].tool_use_id === 't1' &&
-      !q2.messages.at(-1).content[0].is_error,
-  );
-  t('discussion enregistrée', s1.chat.length === 2 && s1.chat[1].role === 'assistant' && s1.chat[1].day === D[2]);
-  await say({ text: 'Et demain ?' });
-  const q3 = JSON.parse(seen.at(-1).b).messages;
-  t(
-    'la suite garde le fil, tours alternés',
-    q3.length === 3 && q3.map(m => m.role).join() === 'user,assistant,user' && /générale/.test(q3[2].content),
-  );
-  flow = ['coupe'];
-  const r4 = await say({ text: 'Allô ?' });
-  t('réponse coupée : erreur claire, message non gardé', /coupée/.test(r4.e) && (await A('state')).chat.length === 4);
-  t('sans clé : refus', /clé API/.test((await ask(Z.cookie())({ text: 'x' })).e) && !(await Z('state')).chat.length);
-  t('message vide refusé', /Écris/.test((await say({ text: ' ' })).e));
-  t('dans l’export', (await A('export')).chat.length === 4);
+  code_ = 200;
+  await A('chat', { text: 'Et là ?' });
+  t('erreur effacée au retour', !(await A('state')).claude.coach.error);
+  t('sans coach : refus', (await fails(Z('chat', { text: 'x' }), /Active/)) && !(await Z('state')).chat.length);
+  t('message vide refusé', await fails(A('chat', { text: ' ' }), /manquant/));
   await A('chat/clear', {});
-  t('discussion effacée', !(await A('state')).chat.length);
+  t('discussion effacée', !(await A('state')).chat.length && !(await A('state')).asks.length);
 }
 console.log('Notifications');
 const rx = crypto.createECDH('prime256v1');
@@ -607,13 +541,13 @@ await new Promise(r => setTimeout(r, 1500));
 const msgs = got.map(x => dec(x.b));
 console.log(msgs);
 t(
-  'nouvelle sortie relevée, commentée et annoncée',
-  msgs.some(m => m.tag === 'seance' && m.body === 'Séance solide.'),
+  'nouvelle sortie relevée et annoncée',
+  msgs.some(m => m.tag === 'seance'),
 );
 s = await A('state');
 t(
-  'commentaire de la sortie du jour',
-  s.comments.some(c => c.k === 'j:' + s.runs.at(-1).date && c.src === 'cle'),
+  'avis demandé au coach pour la sortie du jour',
+  s.asks.some(a => a.kind === 'comment' && a.k === s.runs.at(-1).date),
 );
 t('proposition du coach annoncée une fois', msgs.filter(m => m.tag === 'coach' && m.url === '/#jour/coach').length === 1);
 await sql('UPDATE jobs SET next=1');
@@ -763,7 +697,10 @@ t(
   t('Garmin reliée, COROS non', gs.garmin && !gs.coros && !gs.garmin.full);
   t('Garmin reliée : pas de COROS', await fails(L('coros/connect', { consent: true }), /Déconnecte d'abord Garmin/));
   t('la clé est chiffrée dans la base', !(await sql('SELECT data FROM garmin')).includes(KEY));
-  t('la clé ne revient jamais au navigateur', !JSON.stringify(g).includes(KEY) && !JSON.stringify(await L('export')).includes(KEY));
+  t(
+    'la clé ne revient jamais au navigateur',
+    !JSON.stringify(await L('state')).includes(KEY) && !JSON.stringify(await L('export')).includes(KEY),
+  );
   await L('garmin/sync', { today });
   gs = await L('state');
   const G0 = gs.runs.length;

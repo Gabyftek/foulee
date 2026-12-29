@@ -1,97 +1,152 @@
 // Discussion avec le coach : l'onglet Coach, et la même conversation sous chaque séance courue.
-import { S, load } from '../lib/state.js';
-import { h, today, short, act, icon, toast, sheet } from '../lib/ui.js';
+import { S, api, load } from '../lib/state.js';
+import { h, today, short, act, icon, toast, sheet, F } from '../lib/ui.js';
 import { go, quiet, open } from '../lib/nav.js';
 import { addDays } from '../lib/plan.js';
+import { TASK } from '../lib/context.js';
 import { still } from '../lib/motion.js';
 import { panel, linked } from './parts.js';
-import { keyForm } from './settings.js';
 import { proposals } from './home.js';
 import { draftPanel } from './addplan.js';
 import { coachHint } from './coach.js';
 
-let live = null; // réponse en cours : { day, said, text, status }
 const kept = {}; // texte commencé, gardé si la page se redessine
+let sending = null, // message en route, pas encore noté par le serveur
+  timer = null;
 const paras = t =>
   t
     .replace(/\*\*|^#+\s*/gm, '')
+    .replace(/ ([?!:;»])/g, '\u00a0$1')
     .split(/\n+/)
     .filter(x => x.trim())
     .map(x => (/^\s*[-•]\s+/.test(x) ? h('p.li', x.replace(/^\s*[-•]\s+/, '')) : h('p', x)));
 const fillAll = () => document.querySelectorAll('.thread').forEach(e => e.fill());
-const follow = () => {
-  const e = [...document.querySelectorAll('.thread .msg.going')].at(-1);
-  if (e && e.offsetHeight < innerHeight * 0.5) e.scrollIntoView({ block: 'nearest', behavior: still() ? 'auto' : 'smooth' });
+const last = () => {
+  const e = [...document.querySelectorAll('.thread .msg')].at(-1);
+  e?.scrollIntoView({ block: e.offsetHeight < innerHeight * 0.5 ? 'nearest' : 'start', behavior: still() ? 'auto' : 'smooth' });
 };
-/* Envoie un message et affiche la réponse au fur et à mesure. */
-async function send(text, day) {
-  if (live) return toast('Laisse-le finir sa réponse.');
-  live = { day, said: text, text: '', status: 'Il réfléchit…' };
-  fillAll();
-  follow();
-  const now = Math.floor(Date.now() / 1000);
-  let ok = false;
-  try {
-    const r = await fetch('/api/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, day }),
-    }).catch(() => {
-      throw new Error('Pas de connexion au serveur. Vérifie ton réseau.');
-    });
-    if (r.status === 401) dispatchEvent(new Event('deconnexion'));
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Le coach ne répond pas. Réessaie dans un instant.');
-    const rd = r.body.getReader(),
-      dec = new TextDecoder();
-    let buf = '';
-    for (;;) {
-      const { value, done } = await rd.read().catch(() => {
-        throw Object.assign(new Error('La connexion s’est coupée. Sa réponse apparaîtra ici dès qu’elle est prête.'), { cut: true });
-      });
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      const L = buf.split('\n\n');
-      buf = L.pop();
-      for (const l of L) {
-        const e = JSON.parse(l.slice(5));
-        if (e.e) throw new Error(e.e);
-        if (e.ok) ok = true;
-        if (e.t) {
-          live.text += e.t;
-          live.status = '';
-        }
-        if (e.s) live.status = e.s;
-      }
-      fillAll();
-      follow();
-    }
-    if (!ok) throw Object.assign(new Error('La connexion s’est coupée. Sa réponse apparaîtra ici dès qu’elle est prête.'), { cut: true });
-    S.chat.push({ role: 'user', text, day, created: now }, { role: 'assistant', text: live.text, day, created: now + 1 });
-  } catch (e) {
-    if (!e.cut) kept[day || ''] = text;
-    toast(e.message);
+/* ---------- Attendre une réponse ---------- */
+async function look() {
+  if (document.hidden) return;
+  if (!S.asks?.length) {
+    clearInterval(timer);
+    timer = null;
+    return;
   }
-  live = null;
-  // Une proposition ou un plan a pu arriver avec la réponse.
-  const had = S.proposals.length + !!S.draft;
+  const r = await api('asks').catch(() => null);
+  if (!r) return;
+  const gone = S.asks.filter(a => !r.asks.some(x => x.id === a.id));
+  S.asks = r.asks;
+  if (!gone.length) return tick();
+  if (gone.some(a => a.kind !== 'chat')) return quiet(true);
   await load().catch(() => {});
   fillAll();
-  if (S.proposals.length + !!S.draft > had)
-    [...document.querySelectorAll('.thread > .stack')].at(-1)?.scrollIntoView({ block: 'center', behavior: still() ? 'auto' : 'smooth' });
+  last();
+}
+/* Les lignes d'attente avancent sans redessiner la page. */
+const tick = () => document.querySelectorAll('.wait-l').forEach(e => e.fill());
+const watch = () => {
+  timer ||= setInterval(look, 4000);
+};
+export const asked = (kind, k) => (S.asks || []).find(a => a.kind === kind && (k === undefined || a.k === k));
+/* Où en est une demande, et de quoi relancer si rien ne vient. */
+export function waitLine(kind, k) {
+  if (!S.peek) watch();
+  const e = h('div.wait-l', { 'aria-live': 'polite' });
+  let was = '';
+  e.fill = () => {
+    const a = asked(kind, k),
+      age = a ? Date.now() / 1000 - a.created : 0,
+      st = !a ? 'envoi' : age > 300 ? 'long' : a.taken ? 'lu' : age > 25 ? 'reveil' : 'envoi';
+    if (st === was) return;
+    was = st;
+    if (st !== 'long')
+      return e.replaceChildren(
+        h(
+          'p.wait',
+          h('i'),
+          h('i'),
+          h('i'),
+          h(
+            'span',
+            st === 'lu'
+              ? kind === 'plan'
+                ? 'Il écrit ton plan…'
+                : 'Il a lu, il te répond…'
+              : st === 'reveil'
+                ? 'Il se prépare. Tu peux quitter Foulée, sa réponse arrivera ici.'
+                : 'Je préviens ton coach…',
+          ),
+        ),
+      );
+    e.replaceChildren(
+      h('p', a.taken ? 'Il a lu ta demande, mais n’a pas répondu.' : 'Ton coach ne s’est pas réveillé.'),
+      h(
+        'p.small.muted',
+        'Ouvre ta tâche dans Claude pour voir ce qui bloque, le plus souvent une autorisation à donner au connecteur Foulée.',
+      ),
+      h(
+        'div.row',
+        h(
+          'button.btn',
+          {
+            type: 'button',
+            onclick: act(async () => {
+              await api('asks/retry', {});
+              S.asks = (await api('asks')).asks;
+              tick();
+            }, 'Relance…'),
+          },
+          'Relancer',
+        ),
+        h('a.btn', { href: 'https://claude.ai/code/routines', target: '_blank', rel: 'noopener' }, 'Voir la tâche'),
+        h(
+          'button.link',
+          {
+            type: 'button',
+            onclick: act(async () => {
+              const m = kind === 'chat' && S.chat.filter(m => m.role === 'user').at(-1);
+              await api('asks/cancel', { id: a.id });
+              if (m) kept[a.k] = m.text;
+              await quiet(true);
+            }),
+          },
+          'Annuler',
+        ),
+      ),
+    );
+  };
+  e.fill();
+  return e;
+}
+async function send(text, day) {
+  sending = { role: 'user', text, day };
+  fillAll();
+  last();
+  try {
+    await api('chat', { text, day });
+  } catch (e) {
+    kept[day || ''] = text;
+    toast(e.message);
+  }
+  sending = null;
+  await load().catch(() => {});
+  fillAll();
+  last();
 }
 export function askCoach(text, day = null) {
   go('coach');
   setTimeout(() => send(text, day), 350);
 }
+const busy = () => !!sending || !!asked('chat');
 const bubble = (m, all) =>
   h(
     'div.msg',
-    { cls: (m.role === 'user' ? 'me' : 'co') + (m.live ? ' going' : '') },
+    { cls: m.role === 'user' ? 'me' : 'co' },
     all && m.day && m.role === 'user'
       ? h('button.link.small', { type: 'button', onclick: () => open(m.day) }, `Séance du ${short(m.day)}`)
       : null,
     paras(m.text),
-    m.status ? h('p.wait', h('i'), h('i'), h('i'), h('span', m.status)) : null,
   );
 /* day : seulement ce qui concerne cette séance. Sans lui, toute la conversation. */
 export function thread(day, ideas) {
@@ -133,7 +188,7 @@ export function thread(day, ideas) {
           e.preventDefault();
           const t = ta.value.trim();
           if (!t) return ta.focus();
-          if (live) return toast('Laisse-le finir sa réponse.');
+          if (busy()) return toast('Attends sa réponse, ou annule ta demande.');
           put(t);
         },
       },
@@ -142,23 +197,16 @@ export function thread(day, ideas) {
     ),
     root = h('div.thread', list, more, chips, form);
   root.fill = () => {
-    const L = S.chat.filter(m => !day || m.day === day).slice(day ? -20 : -80),
-      mine = live && (!day || live.day === day);
-    list.replaceChildren(
-      ...L.map(m => bubble(m, !day)),
-      ...(mine
-        ? [
-            bubble({ role: 'user', text: live.said, day: live.day }, !day),
-            bubble({ role: 'assistant', text: live.text, status: live.status, live: true }),
-          ]
-        : []),
-    );
+    const L = [...S.chat, ...(sending ? [sending] : [])].filter(m => !day || m.day === day).slice(day ? -20 : -80),
+      a = asked('chat'),
+      mine = busy() && (!day || (sending ? sending.day : a.k) === day);
+    list.replaceChildren(...L.map(m => bubble(m, !day)), ...(mine ? [h('div.msg.co', waitLine('chat'))] : []));
     list.hidden = !list.childElementCount;
     // Ce qu'il propose se règle ici même, sous sa réponse.
-    more.replaceChildren(...(live || (day && !L.length) ? [] : [...proposals(''), draftPanel('')].filter(Boolean)));
+    more.replaceChildren(...(busy() || (day && !L.length) ? [] : [...proposals(''), draftPanel('')].filter(Boolean)));
     more.hidden = !more.childElementCount;
-    chips.replaceChildren(...(live ? [] : ideas.map(t => h('button.chip', { type: 'button', onclick: () => put(t) }, t))));
-    btn.disabled = !!live;
+    chips.replaceChildren(...(busy() ? [] : ideas.map(t => h('button.chip', { type: 'button', onclick: () => put(t) }, t))));
+    btn.disabled = busy();
     if (kept[day || ''] && !ta.value) {
       ta.value = kept[day || ''];
       requestAnimationFrame(size);
@@ -168,11 +216,89 @@ export function thread(day, ideas) {
   return root;
 }
 
-/* ---------- Sans clé : de quoi l'activer, sans quitter la page ---------- */
+/* ---------- Activation : une tâche du compte Claude, que Foulée réveille ---------- */
+const copy = (txt, msg) =>
+  act(async () => {
+    await navigator.clipboard.writeText(txt);
+    toast(msg);
+  });
+export function setup(after) {
+  const url = h('input', { autocomplete: 'off', placeholder: 'https://api.anthropic.com/v1/…/fire', inputmode: 'url' }),
+    token = h('input', { type: 'password', autocomplete: 'off', placeholder: 'sk-ant-oat…' }),
+    mcp = location.origin + '/mcp',
+    ok = linked(),
+    step = (t, ...k) => h('li', h('b', t), k);
+  return h(
+    'form.stack',
+    {
+      onsubmit: act(async () => {
+        await api('claude/hook', { url: url.value.trim(), token: token.value.trim() });
+        after?.();
+        await quiet(true);
+        go('coach');
+        toast('Ton coach est réveillé. Il t’écrit son premier message.');
+      }, 'Essai avec Claude…'),
+    },
+    h(
+      'ol.steps',
+      step(
+        ok ? 'Foulée est reliée à Claude' : 'Relie Foulée à Claude',
+        ok
+          ? h('p.muted', 'C’est déjà fait.')
+          : [
+              h('p.muted', 'Dans Claude, ajoute un connecteur personnalisé nommé Foulée avec cette adresse, puis touche « Connecter ».'),
+              h(
+                'div.row',
+                h('button.btn', { type: 'button', onclick: copy(mcp, 'Adresse copiée.') }, icon('copy'), 'Copier l’adresse'),
+                h('a.btn', { href: 'https://claude.ai/customize/connectors', target: '_blank', rel: 'noopener' }, 'Ouvrir les connecteurs'),
+              ),
+            ],
+      ),
+      step(
+        'Autorise ses outils',
+        h(
+          'p.muted',
+          'Dans les connecteurs de Claude, ouvre Foulée et règle ses outils sur « Toujours autoriser ». Sinon Claude attend ton accord et ne répond pas.',
+        ),
+        ok
+          ? h('a.btn', { href: 'https://claude.ai/customize/connectors', target: '_blank', rel: 'noopener' }, 'Ouvrir les connecteurs')
+          : null,
+      ),
+      step(
+        'Crée la tâche dans Claude',
+        h('p.muted', 'Plus simple sur ordinateur, ou dans le navigateur du téléphone. Nouvelle tâche, puis :'),
+        h(
+          'ul.dots',
+          h('li', 'colle la consigne copiée ici'),
+          h('li', 'déclencheur : API'),
+          h('li', 'modèle : Sonnet, pour ménager ton abonnement'),
+          h('li', 'dépôt : n’importe lequel des tiens, il ne sera pas modifié'),
+          h('li', 'connecteurs : garde seulement Foulée'),
+        ),
+        h(
+          'div.row',
+          h('button.btn', { type: 'button', onclick: copy(TASK, 'Consigne copiée.') }, icon('copy'), 'Copier la consigne'),
+          h('a.btn', { href: 'https://claude.ai/code/routines', target: '_blank', rel: 'noopener' }, 'Ouvrir les tâches'),
+        ),
+      ),
+      step(
+        'Colle son adresse et son jeton',
+        h('p.muted', 'Claude affiche le jeton une seule fois, à la création. L’adresse est dans le déclencheur API de la tâche.'),
+        F('Adresse', url),
+        F('Jeton', token, 'Enregistré chiffré. Il ne sert qu’à réveiller cette tâche.'),
+      ),
+    ),
+    h('button.btn.main.wide', 'Activer le coach'),
+    h(
+      'p.small.muted',
+      'Il faut un abonnement Claude payant, Pro ou plus. Chaque demande compte dans ses limites. Pour ne jamais payer plus, laisse les crédits d’usage désactivés dans Claude. Tes séances, ta fréquence cardiaque, ton sommeil, ton plan et tes messages sont lus par Claude, chez Anthropic.',
+    ),
+  );
+}
 export const activate = () => {
   const d = sheet(
-    'Activer le coach dans Foulée',
-    keyForm(() => d.close()),
+    'Activer le coach',
+    setup(() => d.close()),
   );
 };
 export const activatePanel = (cls, text) =>
@@ -180,25 +306,19 @@ export const activatePanel = (cls, text) =>
 
 /* ---------- L'onglet ---------- */
 export function vChat() {
-  if (!S.claude.key)
+  if (!S.claude.coach)
     return [
       h('div.head', h('h1', 'Ton coach')),
       panel(
         'Discute avec Claude, ici même',
-        'Il connaît ton plan, tes sorties et ta forme',
+        'Avec ton abonnement Claude, sans supplément',
         'claude gap',
         h(
           'p',
-          'Pose-lui tes questions, raconte-lui une séance, demande-lui d’alléger ta semaine. Il répond dans Foulée, et tu valides chaque changement de plan.',
+          'Écris-lui dans Foulée : il se réveille, lit tes séances et te répond ici, en une ou deux minutes environ. Tu valides chaque changement de plan.',
         ),
-        keyForm(),
+        setup(),
       ),
-      linked()
-        ? h(
-            'p.small.muted.gap',
-            'Ton connecteur Claude marche toujours, mais il ne fonctionne que depuis l’appli Claude. Pour qu’il réponde ici, il faut une clé.',
-          )
-        : null,
     ];
   const t = today(),
     ran = S.runs.some(r => r.date === t || r.date === addDays(t, -1));
@@ -220,8 +340,7 @@ export function vChat() {
                       'button.btn.danger',
                       {
                         onclick: act(async () => {
-                          const r = await fetch('/api/chat/clear', { method: 'POST' });
-                          if (!r.ok) throw new Error('La discussion n’a pas pu être effacée. Réessaie.');
+                          await api('chat/clear', {});
                           d.close();
                           await quiet(true);
                           toast('Discussion effacée.');
@@ -238,7 +357,7 @@ export function vChat() {
         : null,
     ),
     coachHint(),
-    S.claude.key.error ? h('p.t-or', S.claude.key.error, ' ', h('a', { href: '#reglages/claude' }, 'Voir les réglages')) : null,
+    S.claude.coach.error ? h('p.t-or', S.claude.coach.error, ' ', h('a', { href: '#reglages/claude' }, 'Voir les réglages')) : null,
     S.chat.length
       ? null
       : panel(

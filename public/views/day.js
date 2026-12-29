@@ -10,7 +10,7 @@ import { pop, burst, still } from '../lib/motion.js';
 import { workoutFit } from '../lib/workoutfit.js';
 import { panel, DELTA, KIND, profile, stepsList, facts, sendBtn, watchNote, runFacts, claudeText, when } from './parts.js';
 import { editForm } from './edit.js';
-import { thread, activate, activatePanel } from './chat.js';
+import { thread, asked, waitLine, activate, activatePanel } from './chat.js';
 import { proposals } from './home.js';
 import { skyLine } from './sky.js';
 import { cueLine, coachHint } from './coach.js';
@@ -220,14 +220,19 @@ function claudePanel(w, date, cls) {
     api('comments/seen', { k }).catch(() => {});
     c.seen = 1;
   }
-  const key = S.claude.key;
+  const key = S.claude.coach;
   if (!c && !key) return activatePanel(cls, 'Claude peut commenter cette séance et en discuter avec toi, ici même.');
   return panel(
     'Le coach',
     c ? `Son avis, ${when(c.created)}` : 'Claude lit ta séance et te répond ici',
     cls + ' claude',
     key?.error ? h('p.t-or', key.error) : null,
-    c ? claudeText(c) : h('div.row', h('button.btn.main', { onclick: comment(date) }, icon('talk'), 'Avoir son avis')),
+    c ? claudeText(c) : null,
+    asked('comment', date)
+      ? waitLine('comment', date)
+      : c
+        ? null
+        : h('div.row', h('button.btn.main', { onclick: comment(date) }, icon('talk'), 'Avoir son avis')),
     key
       ? thread(date, [
           ...(w ? ['Pourquoi cette note ?'] : []),
@@ -239,7 +244,7 @@ function claudePanel(w, date, cls) {
     c
       ? h(
           'div.row',
-          key ? h('button.link', { onclick: comment(date) }, 'Demander un nouvel avis') : null,
+          key && !asked('comment', date) ? h('button.link', { onclick: comment(date) }, 'Demander un nouvel avis') : null,
           h(
             'button.link.danger',
             {
@@ -259,8 +264,8 @@ function claudePanel(w, date, cls) {
 const comment = date =>
   act(async () => {
     await api('claude/comment', { date });
-    await quiet();
-  }, 'Claude lit ta séance…');
+    await quiet(true);
+  }, 'Je le préviens…');
 /* Face aux sorties comparables. */
 function likePanel(date, cls) {
   const s = A.similar(S.runs, date, ctx.lthr, ctx.rest);
