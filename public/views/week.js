@@ -5,7 +5,8 @@ import { S, ctx, M, api, ev } from '../lib/state.js';
 import { h, J, today, short, fDate, nf, act, icon, toast } from '../lib/ui.js';
 import { ring } from '../lib/charts.js';
 import { week, quiet } from '../lib/nav.js';
-import { panel, tile, dayRow, claudeText, linked, openClaude, when } from './parts.js';
+import { panel, tile, dayRow, claudeText, when } from './parts.js';
+import { activatePanel } from './chat.js';
 import { intensity } from './home.js';
 const { fKm, fPace, addDays, monday, diffDays, dow } = P;
 
@@ -102,7 +103,7 @@ export function vWeek(m) {
       'div.grid',
       c
         ? panel(
-            'Le bilan de Claude',
+            'Le bilan du coach',
             when(c.created),
             'c12 claude',
             claudeText(c),
@@ -121,25 +122,17 @@ export function vWeek(m) {
               ),
             ),
           )
-        : R.length && (S.claude.key || linked())
-          ? panel(
-              'Le bilan de Claude',
-              null,
-              'c12 claude',
-              h('p.muted', 'Pas encore de bilan pour cette semaine.'),
-              h(
-                'div.row',
-                S.claude.key
-                  ? h('button.btn.main', { onclick: ask(m) }, icon('talk'), 'Écrire le bilan')
-                  : h(
-                      'button.btn.main',
-                      { onclick: () => openClaude(`Avec le connecteur Foulée, écris le bilan de ma semaine du ${m} et enregistre-le.`) },
-                      icon('talk'),
-                      'Demander à Claude',
-                    ),
-              ),
-            )
-          : null,
+        : !R.length
+          ? null
+          : S.claude.key
+            ? panel(
+                'Le bilan du coach',
+                null,
+                'c12 claude',
+                h('p.muted', 'Pas encore de bilan pour cette semaine.'),
+                h('div.row', h('button.btn.main', { onclick: ask(m) }, icon('talk'), 'Écrire le bilan')),
+              )
+            : activatePanel('c12', 'Claude peut écrire le bilan de ta semaine, ici même.'),
       panel(
         'Jour après jour',
         null,

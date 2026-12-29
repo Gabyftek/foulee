@@ -8,22 +8,9 @@ import { lines, legend, ring, lapsChart } from '../lib/charts.js';
 import { open, quiet, render } from '../lib/nav.js';
 import { pop, burst, still } from '../lib/motion.js';
 import { workoutFit } from '../lib/workoutfit.js';
-import {
-  panel,
-  DELTA,
-  KIND,
-  profile,
-  stepsList,
-  facts,
-  sendBtn,
-  watchNote,
-  runFacts,
-  claudeText,
-  linked,
-  openClaude,
-  when,
-} from './parts.js';
+import { panel, DELTA, KIND, profile, stepsList, facts, sendBtn, watchNote, runFacts, claudeText, when } from './parts.js';
 import { editForm } from './edit.js';
+import { thread, activate, activatePanel } from './chat.js';
 import { proposals } from './home.js';
 import { skyLine } from './sky.js';
 import { cueLine, coachHint } from './coach.js';
@@ -229,68 +216,44 @@ function claudePanel(w, date, cls) {
       })
       .catch(() => {});
   }
-  if (c) {
-    if (!c.seen && !S.peek) {
-      api('comments/seen', { k }).catch(() => {});
-      c.seen = 1;
-    }
-    return panel(
-      'Le commentaire de Claude',
-      when(c.created),
-      cls + ' claude',
-      claudeText(c),
-      h(
-        'div.row',
-        S.claude.key ? h('button.link', { onclick: comment(date) }, 'Demander un nouvel avis') : null,
-        h(
-          'button.link.danger',
-          {
-            onclick: act(async () => {
-              await api('comments/delete', { k });
-              delete older[k];
-              await quiet();
-              toast('Commentaire supprimé.');
-            }),
-          },
-          'Supprimer',
-        ),
-      ),
-    );
+  if (c && !c.seen && !S.peek) {
+    api('comments/seen', { k }).catch(() => {});
+    c.seen = 1;
   }
-  if (S.claude.key)
-    return panel(
-      'Le commentaire de Claude',
-      null,
-      cls + ' claude',
-      S.claude.key.error ? h('p.t-or', S.claude.key.error) : h('p.muted', 'Pas encore d’avis sur cette séance.'),
-      h('div.row', h('button.btn.main', { onclick: comment(date) }, icon('talk'), 'Commenter cette séance')),
-    );
-  if (linked())
-    return panel(
-      'Le commentaire de Claude',
-      null,
-      cls + ' claude',
-      h('p.muted', 'Pas encore d’avis sur cette séance.'),
-      h(
-        'div.row',
-        h(
-          'button.btn.main',
-          {
-            onclick: () =>
-              openClaude(
-                `Avec le connecteur Foulée, commente ma séance du ${date}${w ? ` (${w.title})` : ''} et enregistre ton commentaire.`,
-              ),
-          },
-          icon('talk'),
-          'Demander à Claude',
-        ),
-      ),
-    );
+  const key = S.claude.key;
+  if (!c && !key) return activatePanel(cls, 'Claude peut commenter cette séance et en discuter avec toi, ici même.');
   return panel(
-    null,
-    null,
-    cls + ' claude slim',
-    h('div.row.between', h('p', 'Claude peut commenter cette séance.'), h('a.btn', { href: '#reglages/claude' }, 'Relier Claude')),
+    'Le coach',
+    c ? `Son avis, ${when(c.created)}` : 'Claude lit ta séance et te répond ici',
+    cls + ' claude',
+    key?.error ? h('p.t-or', key.error) : null,
+    c ? claudeText(c) : h('div.row', h('button.btn.main', { onclick: comment(date) }, icon('talk'), 'Avoir son avis')),
+    key
+      ? thread(date, [
+          ...(w ? ['Pourquoi cette note ?'] : []),
+          'Que puis-je améliorer ?',
+          'Comment bien récupérer ?',
+          'Qu’est-ce que ça change pour la suite ?',
+        ])
+      : h('div.row', h('button.btn', { onclick: activate }, 'Lui répondre ici')),
+    c
+      ? h(
+          'div.row',
+          key ? h('button.link', { onclick: comment(date) }, 'Demander un nouvel avis') : null,
+          h(
+            'button.link.danger',
+            {
+              onclick: act(async () => {
+                await api('comments/delete', { k });
+                delete older[k];
+                await quiet();
+                toast('Commentaire supprimé.');
+              }),
+            },
+            'Supprimer son avis',
+          ),
+        )
+      : null,
   );
 }
 const comment = date =>

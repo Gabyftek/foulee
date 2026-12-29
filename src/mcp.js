@@ -32,7 +32,7 @@ const tool = (name, title, description, properties, required, write) => ({
   inputSchema: { type: 'object', properties, required, additionalProperties: false },
   annotations: { title, readOnlyHint: !write, destructiveHint: false, idempotentHint: write !== 'add', openWorldHint: false },
 });
-const TOOLS = [
+export const TOOLS = [
   tool(
     'seances_a_commenter',
     'Séances à commenter',
@@ -139,7 +139,7 @@ async function refresh(env, u, today) {
     return `Les dernières sorties n'ont pas pu être récupérées depuis ${c.brand} (${e.message}). Il en manque peut-être.`;
   }
 }
-const run = {
+export const run = {
   async seances_a_commenter({ env, u, a }) {
     const today = local(JSON.parse(u.profile).tz).date,
       warn = await refresh(env, u, today),
@@ -222,7 +222,7 @@ const run = {
       wait(notify(env, u.id, 'claude', { title: 'Ton bilan de semaine est prêt', body: b.resume, url: '/#semaine/' + m, tag: 'claude' }));
     return `Bilan enregistré pour la semaine du ${m}.`;
   },
-  async creer_plan({ env, u, a, wait }) {
+  async creer_plan({ env, u, a, wait, here }) {
     const { S, D, today } = await load(env, u, 60),
       tv = String(a.temps_vise || '')
         .split(':')
@@ -248,17 +248,18 @@ const run = {
       );
     const meta = planMeta({ name: a.nom, goal: a.objectif, raceDate, target, note: a.explication });
     await saveDraft(env, u.id, { ...meta, text: seances, n: c.n, from: c.from, to: c.to, warn: c.warn });
-    wait(
-      notify(env, u.id, 'claude', {
-        title: 'Claude t’a écrit un plan',
-        body: `${meta.name} : ${c.n} séances. Relis-le avant de l’utiliser.`,
-        url: '/#plan',
-        tag: 'claude',
-      }),
-    );
+    if (!here)
+      wait(
+        notify(env, u.id, 'claude', {
+          title: 'Claude t’a écrit un plan',
+          body: `${meta.name} : ${c.n} séances. Relis-le avant de l’utiliser.`,
+          url: '/#plan',
+          tag: 'claude',
+        }),
+      );
     return `Plan déposé : ${c.n} séances, du ${c.from} au ${c.to}. Volumes par semaine : ${c.weeks.map(w => w.km).join(', ')} km.${c.warn.length ? `\nÀ vérifier, et à corriger en renvoyant le plan si ce n'est pas voulu :\n${c.warn.map(x => '- ' + x).join('\n')}` : ''}\nDis à la personne d'ouvrir Foulée, page Plan, pour le relire et l'utiliser. Son plan actuel n'a pas changé.`;
   },
-  async proposer_modification({ env, u, a, wait }) {
+  async proposer_modification({ env, u, a, wait, here }) {
     const d = day(a.date),
       { S, D, today } = await load(env, u, 60);
     if (!D.plan) throw new Fail(400, "La personne n'a pas de plan actif.");
@@ -299,7 +300,9 @@ const run = {
       env.DB.prepare(`UPDATE proposals SET status='old' WHERE user_id=? AND date=? AND status='new'`).bind(u.id, d),
       env.DB.prepare(`INSERT INTO proposals VALUES(?,?,?,?,'new',?)`).bind(crypto.randomUUID(), u.id, d, JSON.stringify(p), now()),
     ]);
-    wait(notify(env, u.id, 'claude', { title: 'Claude propose un changement', body: raison, url: '/#jour', tag: 'proposition' }));
+    // Dans la discussion, la proposition s'affiche tout de suite : pas de notification.
+    if (!here)
+      wait(notify(env, u.id, 'claude', { title: 'Claude propose un changement', body: raison, url: '/#jour', tag: 'proposition' }));
     return `Proposition enregistrée${p.apres ? ` : ${p.apres.title}, ${fKm(p.apres.km)} (${stepLines(p.apres.steps).join(' ; ')})` : ''}. La personne doit l'accepter dans Foulée pour qu'elle s'applique.`;
   },
 };

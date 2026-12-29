@@ -38,6 +38,7 @@ function user() {
     if (!o.raw && !r.ok && r.status !== 302) throw Object.assign(new Error(j.error), { status: r.status });
     return j;
   };
+  f.cookie = () => ck;
   return f;
 }
 const fails = async (p, re) => {
@@ -382,6 +383,7 @@ await A('claude/disconnect', {});
 t('déconnexion de Claude', (await raw({ jsonrpc: '2.0', id: 1, method: 'ping' }, {}, x1.j.access_token)).s === 401);
 console.log('Clé API');
 let seen = [],
+  flow = [],
   answer = '**RÉSUMÉ :** Séance solide.\n\n**COMMENTAIRE :** Tu as tenu.\n\n**CONSEIL :** Repose-toi.';
 const fake = http
   .createServer((q, s) => {
@@ -394,6 +396,38 @@ const fake = http
       };
       if (q.headers['x-api-key'] !== 'sk-ant-' + 'k'.repeat(40)) return J({ error: { message: 'invalid x-api-key' } }, 401);
       if (q.url.startsWith('/v1/models')) return J({ data: [] });
+      if (JSON.parse(b).stream) {
+        s.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        const n = flow.shift() || [{ type: 'text', text: 'Ça va.' }],
+          ev = o => s.write(`event: ${o.type}\ndata: ${JSON.stringify(o)}\n\n`);
+        if (n === 'coupe') return s.end();
+        ev({ type: 'message_start', message: {} });
+        n.forEach((c, index) => {
+          const { input, text, thinking, ...o } = c;
+          ev({
+            type: 'content_block_start',
+            index,
+            content_block: {
+              ...o,
+              ...(text ? { text: '' } : {}),
+              ...(input ? { input: {} } : {}),
+              ...(thinking ? { thinking: '', signature: '' } : {}),
+            },
+          });
+          if (thinking)
+            (ev({ type: 'content_block_delta', index, delta: { type: 'thinking_delta', thinking } }),
+              ev({ type: 'content_block_delta', index, delta: { type: 'signature_delta', signature: 'SIG' } }));
+          if (text)
+            for (const x of text.match(/[\s\S]{1,7}/g)) ev({ type: 'content_block_delta', index, delta: { type: 'text_delta', text: x } });
+          if (input)
+            for (const x of JSON.stringify(input).match(/[\s\S]{1,9}/g))
+              ev({ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: x } });
+          ev({ type: 'content_block_stop', index });
+        });
+        ev({ type: 'message_delta', delta: { stop_reason: n.some(c => c.input) ? 'tool_use' : 'end_turn' } });
+        ev({ type: 'message_stop' });
+        return s.end();
+      }
       J({
         content: [
           { type: 'thinking', thinking: '…' },
@@ -442,6 +476,74 @@ const line = i => `${add(today, i)} | Footing | ${6 + (i % 3)} km facile à 5:20
   t('le plan en cours ne change pas', s1.workouts.length === (await A('state')).workouts.length);
   await A('draft/delete', {});
   t('brouillon écarté', !(await A('state')).draft);
+}
+console.log('Discussion');
+{
+  const ask = JAR => async body => {
+    const r = await fetch(B + '/api/chat', {
+        method: 'POST',
+        body: JSON.stringify(body),
+        headers: { Origin: B, 'Content-Type': 'application/json', Cookie: JAR },
+      }),
+      x = await r.text();
+    if (!r.ok) return { e: JSON.parse(x).error };
+    const L = x
+      .trim()
+      .split('\n\n')
+      .map(l => JSON.parse(l.slice(5)));
+    return { t: L.map(l => l.t || '').join(''), s: L.filter(l => l.s).map(l => l.s), ok: L.at(-1).ok, e: L.find(l => l.e)?.e };
+  };
+  const say = ask(A.cookie()),
+    s0 = await A('state'),
+    nx = s0.workouts.find(w => w.date > today && w.kind !== 'C' && !w.skipped);
+  flow = [
+    [
+      { type: 'thinking', thinking: 'Voyons.' },
+      { type: 'text', text: 'Je te propose plus léger.' },
+      { type: 'tool_use', id: 't1', name: 'proposer_modification', input: { date: nx.date, action: 'repos', raison: 'Fatigue.' } },
+    ],
+    [{ type: 'text', text: 'À toi de valider.' }],
+  ];
+  const n0 = seen.length,
+    r1 = await say({ text: 'Je suis fatigué, on allège ?', day: D[2] }),
+    [q1, q2] = seen.slice(n0).map(x => JSON.parse(x.b)),
+    s1 = await A('state');
+  t(
+    'réponse au fil de l’eau, avec état',
+    r1.ok === 1 && r1.t === 'Je te propose plus léger.\n\nÀ toi de valider.' && /changement/.test(r1.s[0]),
+  );
+  t(
+    'proposition créée, plan inchangé',
+    s1.proposals.some(p => p.date === nx.date && p.action === 'repos') && !s1.workouts.find(w => w.id === nx.id).skipped,
+  );
+  t(
+    'Claude reçoit la séance et la forme',
+    /La séance dont vous parlez/.test(q1.system[1].text) &&
+      /Volume des 8/.test(q1.system[1].text) &&
+      q1.messages.at(-1).content.includes(D[2]),
+  );
+  t(
+    'réflexion et résultat rendus au tour suivant',
+    q2.messages.at(-2).content[0].signature === 'SIG' &&
+      q2.messages.at(-2).content[2].input.action === 'repos' &&
+      q2.messages.at(-1).content[0].tool_use_id === 't1' &&
+      !q2.messages.at(-1).content[0].is_error,
+  );
+  t('discussion enregistrée', s1.chat.length === 2 && s1.chat[1].role === 'assistant' && s1.chat[1].day === D[2]);
+  await say({ text: 'Et demain ?' });
+  const q3 = JSON.parse(seen.at(-1).b).messages;
+  t(
+    'la suite garde le fil, tours alternés',
+    q3.length === 3 && q3.map(m => m.role).join() === 'user,assistant,user' && /générale/.test(q3[2].content),
+  );
+  flow = ['coupe'];
+  const r4 = await say({ text: 'Allô ?' });
+  t('réponse coupée : erreur claire, message non gardé', /coupée/.test(r4.e) && (await A('state')).chat.length === 4);
+  t('sans clé : refus', /clé API/.test((await ask(Z.cookie())({ text: 'x' })).e) && !(await Z('state')).chat.length);
+  t('message vide refusé', /Écris/.test((await say({ text: ' ' })).e));
+  t('dans l’export', (await A('export')).chat.length === 4);
+  await A('chat/clear', {});
+  t('discussion effacée', !(await A('state')).chat.length);
 }
 console.log('Notifications');
 const rx = crypto.createECDH('prime256v1');

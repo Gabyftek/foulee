@@ -5,7 +5,8 @@ import * as X from '../lib/context.js';
 import { S, D, ctx } from '../lib/state.js';
 import { h, today, short, fDate, fTime, cap, nf, act, toast, icon, table } from '../lib/ui.js';
 import { lines, legend } from '../lib/charts.js';
-import { panel, linked, openClaude } from './parts.js';
+import { panel } from './parts.js';
+import { askCoach } from './chat.js';
 import { volume, intensity, goalPanel, last28 } from './home.js';
 import { sourceCard } from './source.js';
 import { shoePanel } from './shoes.js';
@@ -204,17 +205,12 @@ export function vProg() {
     h(
       'div.head',
       h('h1', 'Tes progrès'),
-      linked()
+      S.claude.key
         ? h(
             'button.btn',
-            {
-              onclick: () =>
-                openClaude(
-                  'Avec le connecteur Foulée, fais le point sur ma forme et dis-moi si mon plan est toujours adapté à mon objectif.',
-                ),
-            },
+            { onclick: () => askCoach('Fais le point sur ma forme et dis-moi si mon plan est toujours adapté à mon objectif.') },
             icon('talk'),
-            'Faire le point avec Claude',
+            'Faire le point avec le coach',
           )
         : h(
             'button.btn',

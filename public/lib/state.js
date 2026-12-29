@@ -38,6 +38,7 @@ function put(txt) {
   });
   Object.assign(S, d);
   S.routes ||= [];
+  S.chat ||= [];
   // La montre reliée, COROS ou Garmin, sous une seule forme pour l'affichage.
   const src = d.coros ? 'coros' : d.garmin ? 'garmin' : null;
   S.link = src && { ...d[src], src, brand: src === 'coros' ? 'COROS' : 'Garmin' };

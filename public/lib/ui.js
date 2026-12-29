@@ -112,6 +112,7 @@ const ICON = {
   l: 'M15 5l-7 7 7 7',
   r: 'M9 5l7 7-7 7',
   watch: 'M7 7h10v10H7zM9 7l1-4h4l1 4M9 17l1 4h4l1-4',
+  send: 'M12 20V5M5.5 11.5L12 5l6.5 6.5',
   up: 'M12 16V4M7 9l5-5 5 5M4 20h16',
   plus: 'M12 5v14M5 12h14',
   check: 'M5 12l5 5 9-10',

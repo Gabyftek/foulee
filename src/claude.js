@@ -62,40 +62,58 @@ export function parseReply(t) {
   if (!s) throw new Fail(502, 'Claude a renvoyé une réponse vide. Réessaie.');
   return { resume: s.split(/(?<=[.!?])\s/)[0].slice(0, 200), texte: s.slice(0, 2500), conseil: '' };
 }
-async function ask(env, u, prompt, o = {}) {
+export async function keyFor(env, u) {
   const k = await env.DB.prepare('SELECT * FROM aikey WHERE user_id=?').bind(u.id).first();
-  if (!k) throw new Fail(400, "Ajoute d'abord une clé API dans les réglages.");
-  const key = await open(env, k.data),
-    call = extra =>
-      fetch(`${API(env)}/v1/messages`, {
-        method: 'POST',
-        headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: k.model,
-          max_tokens: o.max || 4000,
-          system: o.system || SYSTEM,
-          messages: [{ role: 'user', content: prompt }],
-          ...extra,
-        }),
-        signal: AbortSignal.timeout(o.ms || 90000),
-      });
+  if (!k) throw new Fail(400, "Ajoute d'abord une clé API Claude dans les réglages.");
+  return { ...k, key: await open(env, k.data) };
+}
+export const reason = e =>
+  /credit|billing/i.test(e?.message || '')
+    ? 'Le crédit de ta clé API Claude est épuisé.'
+    : /overloaded|rate_limit/.test(e?.type || '')
+      ? 'Claude est très demandé. Réessaie dans quelques minutes.'
+      : null;
+/* Une demande à l'API Claude, avec des erreurs lisibles. Rend la réponse brute, à lire d'un coup ou au fil de l'eau. */
+export async function call(env, u, k, body, o = {}) {
+  const post = extra =>
+    fetch(`${API(env)}/v1/messages`, {
+      method: 'POST',
+      headers: { 'x-api-key': k.key, 'anthropic-version': '2026-10-21', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: k.model, ...body, ...extra }),
+      signal: AbortSignal.timeout(o.ms || 240000),
+    });
   const bad = async (msg, status = 502) => {
     await env.DB.prepare('UPDATE aikey SET error=? WHERE user_id=?').bind(msg, u.id).run();
     throw new Fail(status, msg);
   };
   let r;
   try {
-    r = await call({ output_config: { effort: o.effort || 'low' } });
-    if (r.status === 400) r = await call({});
+    r = await post({ output_config: { effort: o.effort || 'low' } });
+    if (r.status === 400) r = await post({});
   } catch {
     throw new Fail(504, 'Claude met trop de temps à répondre. Réessaie dans un instant.');
   }
-  const j = await r.json().catch(() => ({}));
-  if (r.status === 401 || r.status === 403) return bad('Claude refuse ta clé API. Remplace-la dans les réglages.', 409);
-  if (/credit|billing/i.test(j.error?.message || '')) return bad('Le crédit de ta clé API Claude est épuisé.', 409);
-  if (r.status === 429 || r.status === 529) throw new Fail(503, 'Claude est très demandé. Réessaie dans quelques minutes.');
-  if (!r.ok) return bad(`Claude a refusé la demande (${r.status}).`);
+  if (!r.ok) {
+    const { error } = await r.json().catch(() => ({}));
+    if (r.status === 401 || r.status === 403) return bad('Claude refuse ta clé API. Remplace-la dans les réglages.', 409);
+    if (/credit|billing/i.test(error?.message || '')) return bad(reason(error), 409);
+    if (r.status === 429 || r.status === 529) throw new Fail(503, 'Claude est très demandé. Réessaie dans quelques minutes.');
+    return bad(`Claude a refusé la demande (${r.status}).`);
+  }
   if (k.error) await env.DB.prepare('UPDATE aikey SET error=NULL WHERE user_id=?').bind(u.id).run();
+  return r;
+}
+async function ask(env, u, prompt, o = {}) {
+  const r = await call(
+      env,
+      u,
+      await keyFor(env, u),
+      { max_tokens: o.max || 4000, system: o.system || SYSTEM, messages: [{ role: 'user', content: prompt }] },
+      { ms: o.ms || 90000, effort: o.effort },
+    ),
+    j = await r.json().catch(() => {
+      throw new Fail(504, 'Claude met trop de temps à répondre. Réessaie dans un instant.');
+    });
   const out = (j.content || [])
     .filter(c => c.type === 'text')
     .map(c => c.text)

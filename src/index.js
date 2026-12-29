@@ -6,6 +6,7 @@ import * as coros from './coros.js';
 import * as garmin from './garmin.js';
 import { link } from './watch.js';
 import * as claude from './claude.js';
+import { talk } from './chat.js';
 import * as people from './people.js';
 import * as oauth from './oauth.js';
 import * as push from './push.js';
@@ -636,6 +637,17 @@ const priv = {
     if (!isDate(b.date)) throw new Fail(400, 'Date incorrecte.');
     return { body: await claude.commentDay(env, u, b.date) };
   },
+  /* ---------- Discussion avec le coach ---------- */
+  'POST /api/chat': async ({ env, u, b, later }) => {
+    await limit(env, 'chat:' + u.id, 60, 3600);
+    const { res, work } = await talk(env, u, b);
+    later(work);
+    return res;
+  },
+  'POST /api/chat/clear': async ({ env, u }) => {
+    await exec(env, 'DELETE FROM chat WHERE user_id=?', u.id);
+    return { ok: true };
+  },
   /* ---------- Plan écrit par Claude : un brouillon, que la personne relit avant de l'utiliser ---------- */
   'POST /api/claude/plan': async ({ env, u, b }) => {
     await limit(env, 'plan:' + u.id, 6, 3600);
@@ -875,7 +887,7 @@ export default {
         }
         if (!b || typeof b !== 'object') b = {};
       }
-      const x = { env, req, url, b, ip: req.headers.get('CF-Connecting-IP') || 'local' };
+      const x = { env, req, url, b, ip: req.headers.get('CF-Connecting-IP') || 'local', later: p => ctx.waitUntil(p) };
       let h = Object.hasOwn(open_, key) && open_[key];
       if (!h) {
         h = Object.hasOwn(priv, key) && priv[key];

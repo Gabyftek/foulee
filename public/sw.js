@@ -30,6 +30,7 @@ const BOX = 'foulee-appli',
     ].map(f => `/lib/${f}.js`),
     ...[
       'addplan',
+      'chat',
       'coach',
       'day',
       'edit',

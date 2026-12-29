@@ -46,6 +46,11 @@ const STEPS = [
   ],
   // 6 : plan écrit par Claude, en attente d'accord.
   [`CREATE TABLE IF NOT EXISTS drafts(user_id TEXT PRIMARY KEY, data TEXT NOT NULL, created INTEGER NOT NULL)`],
+  // 7 : discussion avec le coach. « day » : la séance dont on parle.
+  [
+    `CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, day TEXT, created INTEGER NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS ch_user ON chat(user_id, id)`,
+  ],
 ];
 async function migrate(db) {
   let v = 0;
@@ -90,5 +95,6 @@ export const TABLES = [
   'slots',
   'routes',
   'drafts',
+  'chat',
 ];
-export const EXPORT = ['activities', 'daily', 'plans', 'workouts', 'comments', 'proposals', 'runmeta', 'routes'];
+export const EXPORT = ['activities', 'daily', 'plans', 'workouts', 'comments', 'proposals', 'runmeta', 'routes', 'chat'];

@@ -33,86 +33,88 @@ function claudeCard(cls) {
       'Crée une tâche planifiée : chaque soir à 21 h, avec le connecteur Foulée, commente mes séances qui ne le sont pas encore. Le dimanche soir, écris aussi le bilan de la semaine.';
   const step = (t, ...k) => h('li', h('b', t), k);
   return panel(
-    'Claude, ton entraîneur',
-    L.length
-      ? `Relié le ${when(L[0].created, { day: 'numeric', month: 'long' })}, dernier passage le ${when(Math.max(...L.map(x => x.used)))}`
-      : 'Il lit tes séances et écrit son avis dans Foulée',
+    'Claude, ton coach',
+    K ? 'Il commente tes séances et te répond dans Foulée' : 'Pour qu’il commente tes séances et te réponde dans Foulée',
     cls + ' claude',
-    L.length
-      ? h(
-          'div.stack',
-          h('div.row', h('button.btn.main', { onclick: () => openClaude(askPrompt) }, icon('talk'), 'Commenter mes séances')),
-          h(
-            'p.muted',
-            'Tu peux aussi lui parler normalement : « Comment était ma séance d’hier ? », « Allège ma semaine, je suis fatigué ». Ses propositions de changement attendent ton accord sur l’accueil.',
-          ),
-          h(
-            'details.more',
-            h('summary', 'Un commentaire chaque soir, sans y penser'),
-            h(
-              'div.stack',
-              h(
-                'p.small.muted',
-                'Avec un abonnement Claude, une tâche planifiée peut le faire toute seule. Colle cette demande dans Claude :',
-              ),
-              h('p.box.small', daily),
-              h('button.btn', { onclick: copy(daily, 'Demande copiée. Colle-la dans Claude.') }, icon('copy'), 'Copier la demande'),
-            ),
-          ),
-          h(
-            'button.link.danger',
-            {
-              onclick: () =>
-                ask(
-                  'Déconnecter Claude',
-                  'Claude ne pourra plus lire tes séances ni écrire dans Foulée. Ses commentaires déjà écrits restent.',
-                  'Déconnecter',
-                  async () => {
-                    await api('claude/disconnect', {});
-                    await quiet();
-                  },
-                ),
-            },
-            'Déconnecter Claude',
-          ),
-        )
-      : h(
-          'div.stack',
-          h(
-            'ol.steps',
-            step(
-              'Copie l’adresse de Foulée',
-              h('div.row', h('code.box', url), h('button.btn', { onclick: copy(url, 'Adresse copiée.') }, icon('copy'), 'Copier')),
-            ),
-            step(
-              'Ajoute-la dans Claude',
-              h(
-                'p.muted',
-                'Sur claude.ai ou dans l’appli : Réglages, Connecteurs, le bouton +, puis « Ajouter un connecteur personnalisé ». Donne-lui le nom Foulée et colle l’adresse.',
-              ),
-              h(
-                'a.btn',
-                { href: 'https://claude.ai/customize/connectors', target: '_blank', rel: 'noopener' },
-                'Ouvrir les connecteurs de Claude',
-              ),
-            ),
-            step('Touche « Connecter »', h('p.muted', 'Tu reviens ici pour donner ton accord, et c’est fini.')),
-          ),
-          h(
-            'p.small.muted',
-            'Un compte Claude gratuit suffit. Claude reçoit alors tes séances, ta FC, ton sommeil et ton plan quand tu lui en parles. Rien ne part tant que tu n’as pas donné ton accord.',
-          ),
-        ),
+    K ? keyOn(K) : keyForm(),
     h(
       'details.more',
-      { open: !!K },
-      h('summary', K ? 'Commentaires automatiques avec ta clé API' : 'Autre façon : une clé API Claude'),
-      K ? keyOn(K) : keyForm(),
+      h(
+        'summary',
+        L.length
+          ? `Connecteur Claude, relié le ${when(L[0].created, { day: 'numeric', month: 'long' })}`
+          : 'Autre façon : depuis l’appli Claude, sans clé',
+      ),
+      L.length
+        ? h(
+            'div.stack',
+            h('div.row', h('button.btn.main', { onclick: () => openClaude(askPrompt) }, icon('talk'), 'Commenter mes séances')),
+            h(
+              'p.muted',
+              'Tu peux aussi lui parler normalement : « Comment était ma séance d’hier ? », « Allège ma semaine, je suis fatigué ». Ses propositions de changement attendent ton accord sur l’accueil.',
+            ),
+            h(
+              'details.more',
+              h('summary', 'Un commentaire chaque soir, sans y penser'),
+              h(
+                'div.stack',
+                h(
+                  'p.small.muted',
+                  'Avec un abonnement Claude, une tâche planifiée peut le faire toute seule. Colle cette demande dans Claude :',
+                ),
+                h('p.box.small', daily),
+                h('button.btn', { onclick: copy(daily, 'Demande copiée. Colle-la dans Claude.') }, icon('copy'), 'Copier la demande'),
+              ),
+            ),
+            h(
+              'button.link.danger',
+              {
+                onclick: () =>
+                  ask(
+                    'Déconnecter Claude',
+                    'Claude ne pourra plus lire tes séances ni écrire dans Foulée. Ses commentaires déjà écrits restent.',
+                    'Déconnecter',
+                    async () => {
+                      await api('claude/disconnect', {});
+                      await quiet();
+                    },
+                  ),
+              },
+              'Déconnecter Claude',
+            ),
+          )
+        : h(
+            'div.stack',
+            h(
+              'ol.steps',
+              step(
+                'Copie l’adresse de Foulée',
+                h('div.row', h('code.box', url), h('button.btn', { onclick: copy(url, 'Adresse copiée.') }, icon('copy'), 'Copier')),
+              ),
+              step(
+                'Ajoute-la dans Claude',
+                h(
+                  'p.muted',
+                  'Sur claude.ai ou dans l’appli : Réglages, Connecteurs, le bouton +, puis « Ajouter un connecteur personnalisé ». Donne-lui le nom Foulée et colle l’adresse.',
+                ),
+                h(
+                  'a.btn',
+                  { href: 'https://claude.ai/customize/connectors', target: '_blank', rel: 'noopener' },
+                  'Ouvrir les connecteurs de Claude',
+                ),
+              ),
+              step('Touche « Connecter »', h('p.muted', 'Tu reviens ici pour donner ton accord, et c’est fini.')),
+            ),
+            h(
+              'p.small.muted',
+              'Un compte Claude gratuit suffit. Claude reçoit alors tes séances, ta FC, ton sommeil et ton plan quand tu lui en parles. Rien ne part tant que tu n’as pas donné ton accord.',
+            ),
+          ),
     ),
   );
 }
 const MODELS = { 'claude-sonnet-5-6': 'Claude Sonnet, le plus fin', 'claude-haiku-5-5': 'Claude Haiku, le moins cher' };
-function keyForm() {
+export function keyForm(after) {
   const k = h('input', { type: 'password', autocomplete: 'off', placeholder: 'sk-ant-…' }),
     m = opt('model', MODELS);
   return h(
@@ -120,18 +122,48 @@ function keyForm() {
     {
       onsubmit: act(async () => {
         await api('claude/key', { key: k.value.trim(), model: m.value });
-        await quiet();
-        toast('Clé enregistrée. Tes prochaines séances seront commentées toutes seules.');
+        after?.();
+        await quiet(true);
+        toast('Ton coach est prêt.');
       }, 'Vérification…'),
     },
     h(
-      'p.small.muted',
-      'Foulée demande elle-même le commentaire dès qu’une sortie arrive. Il faut une clé API, payée à l’usage à Anthropic et distincte de l’abonnement Claude : un ou deux centimes par séance avec Sonnet, bien moins avec Haiku.',
+      'ol.steps',
+      h(
+        'li',
+        h('b', 'Crée une clé chez Anthropic'),
+        h('a.btn', { href: 'https://platform.claude.com/settings/keys', target: '_blank', rel: 'noopener' }, 'Ouvrir la page des clés'),
+      ),
+      h('li', h('b', 'Colle-la ici'), h('p.muted', 'Elle est enregistrée chiffrée et ne s’affiche plus ensuite.')),
     ),
-    h('a', { href: 'https://platform.claude.com/settings/keys', target: '_blank', rel: 'noopener' }, 'Créer une clé API'),
-    F('Clé API', k, 'Elle est enregistrée chiffrée et ne s’affiche plus ensuite.'),
+    h(
+      'details.more',
+      h('summary', 'Combien ça coûte ?'),
+      h(
+        'div.stack',
+        h(
+          'p.small.muted',
+          'L’usage est payé à Anthropic, à part de l’abonnement Claude : un à trois centimes par message ou par avis avec Sonnet, dix fois moins environ avec Haiku. Tu achètes un crédit d’avance, donc pas de mauvaise surprise si tu laisses la recharge automatique coupée.',
+        ),
+        h('p.small.muted', 'Les abonnements Max et Ultra comprennent un crédit API chaque mois, à réclamer une fois.'),
+        h(
+          'a.small',
+          {
+            href: 'https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans',
+            target: '_blank',
+            rel: 'noopener',
+          },
+          'Réclamer ce crédit',
+        ),
+      ),
+    ),
+    F('Clé API', k),
     F('Modèle', m),
-    h('button.btn', 'Enregistrer la clé'),
+    h(
+      'p.small.muted',
+      'Tes séances, ta fréquence cardiaque, ton sommeil, ton plan et tes messages sont alors envoyés à Anthropic pour qu’il te réponde.',
+    ),
+    h('button.btn.main.wide', 'Activer le coach'),
   );
 }
 const keyOn = K =>
@@ -154,10 +186,15 @@ const keyOn = K =>
       'button.link.danger',
       {
         onclick: () =>
-          ask('Retirer la clé API', 'Foulée effacera ta clé et n’écrira plus de commentaire automatique.', 'Retirer', async () => {
-            await api('claude/key', { key: null });
-            await quiet();
-          }),
+          ask(
+            'Retirer la clé API',
+            'Foulée effacera ta clé et n’écrira plus de commentaire, et la discussion s’arrête.',
+            'Retirer',
+            async () => {
+              await api('claude/key', { key: null });
+              await quiet();
+            },
+          ),
       },
       'Retirer la clé',
     ),
@@ -467,7 +504,7 @@ export const privacy = () =>
       [
         'Foulée enregistre ton prénom, ton adresse e-mail, tes sorties, ton plan, ton ressenti et, si tu relies COROS ou Garmin, tes données de forme, de sommeil et de fréquence cardiaque.',
         "Ces données servent uniquement à afficher et adapter ton entraînement. Elles ne sont ni vendues, ni utilisées pour de la publicité. Il n'y a aucun outil de mesure d'audience.",
-        'Elles ne sortent de Foulée que si tu le demandes. Si tu relies Claude, ou si tu ajoutes une clé API, tes séances, ta fréquence cardiaque, ton sommeil et ton plan sont envoyés à Anthropic pour écrire les commentaires. Si tu choisis une ville, ton navigateur demande la météo à Open-Meteo. Si tu actives les notifications, leur texte chiffré passe par le service de ton navigateur.',
+        'Elles ne sortent de Foulée que si tu le demandes. Si tu relies Claude, ou si tu ajoutes une clé API, tes séances, ta fréquence cardiaque, ton sommeil, ton plan et tes messages au coach sont envoyés à Anthropic pour te répondre. Si tu choisis une ville, ton navigateur demande la météo à Open-Meteo. Si tu actives les notifications, leur texte chiffré passe par le service de ton navigateur.',
         'Les autres membres du groupe ne voient pas tes données. La personne qui gère Foulée voit ton prénom, ton adresse e-mail, ta date d’inscription et si une montre est reliée. Elle voit ton plan ou ta forme dans l’appli seulement si tu l’acceptes, et tu peux arrêter à tout moment. Elle gère aussi le serveur, chez Cloudflare, et peut techniquement accéder à la base. Les accès à COROS et à Claude, et la clé Garmin, y sont enregistrés chiffrés.',
         "Les positions GPS de tes sorties ne sont pas enregistrées. Tes adresses favorites et tes itinéraires le sont, dans ton compte. Le journal technique du serveur garde quelques jours les adresses des pages demandées et les messages d'erreur.",
         'Ton téléphone garde une copie du dernier affichage pour ouvrir Foulée sans réseau. Elle est effacée quand tu te déconnectes.',

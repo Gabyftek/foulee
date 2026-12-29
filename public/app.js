@@ -14,12 +14,14 @@ import { vRuns } from './views/runs.js';
 import { vProg } from './views/progress.js';
 import { vRoutes } from './views/routes.js';
 import { vWeek } from './views/week.js';
+import { vChat } from './views/chat.js';
 import { vSet } from './views/settings.js';
 import { importForm, openShared } from './views/addplan.js';
 
 const TABS = {
   jour: ['Tableau de bord', 'day', vToday, 'Accueil'],
   plan: ['Plan', 'plan', vPlan],
+  coach: ['Coach', 'talk', vChat],
   seances: ['Séances', 'runs', vRuns],
   progres: ['Progrès', 'prog', vProg],
   reglages: ['Réglages', 'set', vSet],
@@ -35,6 +37,8 @@ const cur = () => {
   return { k: TABS[k] ? k : 'jour', at: TABS[k] ? d : null };
 };
 const page = c => ['seance', 'semaine', 'parcours'].includes(c.k);
+/* La discussion s'ouvre sur les derniers messages. */
+const top = k => scrollTo(0, k === 'coach' && S.chat.length ? document.documentElement.scrollHeight : 0);
 let shown = null, // page affichée
   home = 'plan', // onglet d'où l'on a ouvert la page de détail
   hand = null; // carte touchée, pour la transition
@@ -129,7 +133,7 @@ function near(dir) {
       if (!page(shown)) spot[shown.k] = scrollY;
       history.pushState(null, '', '#' + c.k + (c.d ? '/' + c.d : ''));
       paint();
-      scrollTo(0, 0);
+      top(c.k);
       navigator.vibrate?.(8);
     },
   };
@@ -224,7 +228,7 @@ function move() {
   swap(
     () => {
       paint();
-      scrollTo(0, back ? spot[to.k] || 0 : 0);
+      back && to.k !== 'coach' ? scrollTo(0, spot[to.k] || 0) : top(to.k);
       if (to.at) document.getElementById(to.at)?.scrollIntoView({ block: 'start' });
       reveal($('main'));
     },
@@ -333,6 +337,7 @@ async function begin() {
     paint();
     reveal($('main'));
   }
+  if (cur().k === 'coach') top('coach');
   const at = cur().at;
   if (at) document.getElementById(at)?.scrollIntoView({ block: 'start' });
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;

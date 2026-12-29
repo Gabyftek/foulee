@@ -7,7 +7,8 @@ import { lines, legend, donut, ring } from '../lib/charts.js';
 import { open, quiet, week, render } from '../lib/nav.js';
 import { RACES, fitOf } from '../lib/context.js';
 import { pop } from '../lib/motion.js';
-import { panel, KC, profile, facts, sendBtn, watchNote, runFacts, claudeText, linked, openClaude, askPrompt } from './parts.js';
+import { panel, KC, profile, facts, sendBtn, watchNote, runFacts, claudeText } from './parts.js';
+import { activate } from './chat.js';
 import { addPlan, draftPanel } from './addplan.js';
 import { sourceCard, connectForm, garminForm, sync } from './source.js';
 import { skyLine } from './sky.js';
@@ -403,7 +404,7 @@ function claudePanel(cls) {
       d = c.k.slice(2),
       w = S.workouts.find(x => M[x.id]?.date === d);
     return panel(
-      wk ? 'Bilan de semaine par Claude' : 'Le retour de Claude',
+      wk ? 'Le bilan du coach' : 'L’avis du coach',
       wk ? `Semaine du ${short(d)}` : `${w ? w.title + ', ' : ''}${fDate(d, { weekday: 'long', day: 'numeric', month: 'long' })}`,
       cls + ' claude',
       { head: c.seen ? null : h('span.pill.vi', 'Nouveau') },
@@ -413,28 +414,44 @@ function claudePanel(cls) {
         h(
           'button.btn',
           { onclick: x => (wk ? week(d, x.currentTarget.closest('.panel')) : open(w?.date || d, x.currentTarget.closest('.panel'))) },
-          wk ? 'Voir la semaine' : 'Voir la séance',
+          wk ? 'Voir la semaine' : S.claude.key ? 'Lui répondre' : 'Voir la séance',
         ),
       ),
     );
   }
   if (!S.runs.some(r => diffDays(r.date, t) <= 10) || localStorage.getItem('sans-claude')) return null;
-  if (linked())
-    return panel(
-      'Le retour de Claude',
-      'Tes dernières séances ne sont pas encore commentées',
-      cls + ' claude',
-      h('div.row', h('button.btn.main', { onclick: () => openClaude(askPrompt) }, icon('talk'), 'Demander à Claude')),
-    );
-  if (S.claude.key) return null;
+  if (S.claude.key) {
+    const d = S.runs.filter(r => r.date <= t).at(-1).date;
+    return diffDays(d, t) > 2
+      ? null
+      : panel(
+          'Le coach',
+          `Ta sortie de ${d === t ? 'ce jour' : fDate(d, { weekday: 'long' })} n’a pas encore son avis`,
+          cls + ' claude',
+          h(
+            'div.row',
+            h(
+              'button.btn.main',
+              {
+                onclick: act(async () => {
+                  await api('claude/comment', { date: d });
+                  await quiet();
+                }, 'Il lit ta séance…'),
+              },
+              icon('talk'),
+              'Avoir son avis',
+            ),
+          ),
+        );
+  }
   return panel(
-    'Fais commenter tes séances par Claude',
+    'Un coach qui te répond, dans Foulée',
     null,
     cls + ' claude',
-    h('p.muted', 'Relie Foulée à ton compte Claude : il lit ce que tu as couru, le compare au plan et t’écrit son avis ici.'),
+    h('p.muted', 'Claude lit ce que tu as couru, le compare au plan, t’écrit son avis et répond à tes questions, sans quitter Foulée.'),
     h(
       'div.row',
-      h('a.btn.main', { href: '#reglages/claude' }, icon('talk'), 'Relier Claude'),
+      h('button.btn.main', { onclick: activate }, icon('talk'), 'Activer le coach'),
       h(
         'button.link',
         {
