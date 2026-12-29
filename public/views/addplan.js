@@ -583,7 +583,7 @@ export function importForm(given, draft) {
                 h('p', h('b', 'À regarder de près')),
                 h(
                   'ul.dots',
-                  draft.warn.map(x => h('li.small', x.replace(/\d{4}-\d\d-\d\d/g, short))),
+                  draft.warn.map(x => h('li.small', x.replace(/\d{4}-\d\d-\d\d/g, short).replace('..', '.'))),
                 ),
               )
             : null,
