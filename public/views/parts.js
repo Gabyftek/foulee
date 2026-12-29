@@ -84,8 +84,14 @@ export function sendBtn(w, cls = '') {
         {
           cls,
           onclick: act(async () => {
-            await api('coros/push', { id: w.id, today: today() });
-            toast('Envoyée dans ton calendrier COROS. Synchronise la montre pour la voir.');
+            const r = await api('coros/push', { id: w.id, today: today() });
+            toast(
+              r.routeError
+                ? `Séance envoyée, mais pas l’itinéraire. ${r.routeError}`
+                : r.route
+                  ? 'Séance et itinéraire envoyés dans COROS. L’itinéraire apparaît d’ici quelques minutes.'
+                  : 'Envoyée dans ton calendrier COROS. Synchronise la montre pour la voir.',
+            );
             await quiet();
           }, 'Envoi…'),
         },

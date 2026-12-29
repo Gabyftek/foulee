@@ -40,8 +40,8 @@ export async function walk(P) {
   if (L.length < 2) throw new Error('Aucun chemin trouvé entre ces points.');
   return L;
 }
-export async function heights(L, m) {
-  const S = sample(L, Math.max(20, Math.min(120, Math.round(m / 60)))),
+export async function heights(L, m, fine) {
+  const S = sample(L, fine ? Math.max(20, Math.min(170, Math.round(m / 30))) : Math.max(20, Math.min(120, Math.round(m / 60)))),
     j = await get(
       `altimetrie/1.0/calcul/alti/rest/elevation.json?resource=ign_rge_alti_wld&zonly=true&lon=${S.map(s => f5(s.p[1])).join('%7C')}&lat=${S.map(s => f5(s.p[0])).join('%7C')}`,
       'Le calcul d’altitude',
@@ -72,6 +72,79 @@ export async function tracks(p, km = 8) {
     .map(t => ({ ...t, m: dist(p, t.at) }))
     .sort((x, y) => x.m - y.m)
     .slice(0, 3);
+}
+/* Horaires OpenStreetMap, en français. */
+export function hours(t) {
+  if (/^24\/7$/.test(t.trim())) return 'ouvert en permanence';
+  const D = { Mo: 'lun', Tu: 'mar', We: 'mer', Th: 'jeu', Fr: 'ven', Sa: 'sam', Su: 'dim', PH: 'jours fériés', SH: 'vacances scolaires' },
+    M = {
+      Jan: 'janv.',
+      Feb: 'févr.',
+      Mar: 'mars',
+      Apr: 'avr.',
+      May: 'mai',
+      Jun: 'juin',
+      Jul: 'juil.',
+      Aug: 'août',
+      Sep: 'sept.',
+      Oct: 'oct.',
+      Nov: 'nov.',
+      Dec: 'déc.',
+    };
+  return t
+    .replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH|SH)\b/g, x => D[x])
+    .replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g, x => M[x])
+    .replace(/\b0?(\d{1,2}):(\d\d)\b/g, (_, a, b) => `${a} h${b === '00' ? '' : ' ' + b}`)
+    .replace(/\b(off|closed)\b/g, 'fermé')
+    .replace(/\bsunrise\b/g, 'lever du soleil')
+    .replace(/\bsunset\b/g, 'coucher du soleil')
+    .replace(/\s*;\s*/g, ' ; ')
+    .replace(/,(?=\S)/g, ', ')
+    .slice(0, 300);
+}
+const BOX = 'foulee-pistes';
+/* Ce qu'on sait d'une piste : nom, commune, accès, horaires. Gardé trente jours sur l'appareil. */
+export async function trackInfo(t) {
+  const k = t.at.map(x => x.toFixed(4)).join(',');
+  let mem = {};
+  try {
+    mem = JSON.parse(localStorage.getItem(BOX)) || {};
+  } catch {}
+  if (mem[k] && Date.now() - mem[k].on < 30 * 864e5) return mem[k];
+  const o = { on: Date.now() };
+  let sure = true;
+  const [city, osm] = await Promise.all([
+    get(`geocodage/reverse?lon=${f5(t.at[1])}&lat=${f5(t.at[0])}&limit=1`, 'La recherche d’adresses').catch(() => null),
+    fetch('https://overpass-api.de/api/interpreter', {
+      method: 'POST',
+      body: new URLSearchParams({
+        data: `[out:json][timeout:12];nwr(around:260,${f5(t.at[0])},${f5(t.at[1])})[leisure~"^(track|sports_centre|stadium)$"];out tags 30;`,
+      }),
+      signal: AbortSignal.timeout(14000),
+    })
+      .then(r => (r.ok ? r.json() : Promise.reject(new Error())))
+      .catch(() => ((sure = false), null)),
+  ]);
+  o.city = city?.features?.[0]?.properties?.city || '';
+  // La piste d'abord, puis le stade qui l'entoure.
+  const rank = { track: 0, stadium: 1, sports_centre: 2 },
+    L = (osm?.elements || [])
+      .map(e => e.tags || {})
+      .filter(x => x.leisure !== 'track' || !x.sport || /athl|running/.test(x.sport))
+      .sort((a, b) => rank[a.leisure] - rank[b.leisure]),
+    first = key => L.find(x => x[key])?.[key];
+  if (first('opening_hours')) o.hours = hours(first('opening_hours'));
+  o.name = L.filter(x => x.leisure !== 'track').find(x => x.name)?.name || first('name') || '';
+  const a = L.find(x => x.leisure === 'track')?.access || '';
+  o.access =
+    { yes: 'Accès libre', permissive: 'Accès toléré', private: 'Accès privé', no: 'Fermée au public', customers: 'Réservée aux adhérents' }[
+      a
+    ] || '';
+  if (sure)
+    try {
+      localStorage.setItem(BOX, JSON.stringify({ ...mem, [k]: o }));
+    } catch {}
+  return o;
 }
 export const locate = () =>
   new Promise((ok, no) => {

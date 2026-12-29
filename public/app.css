@@ -2892,6 +2892,21 @@ dialog.full header h2 {
   height: 18px;
   border-radius: 9px;
 }
+.rt-zone {
+  stroke: var(--or);
+}
+.pin.zo span {
+  background: var(--or);
+  width: 22px;
+  height: 22px;
+}
+.pin.cur span {
+  background: var(--ink);
+  border-color: var(--vi);
+  width: 20px;
+  height: 20px;
+  box-shadow: 0 0 0 6px rgba(169, 112, 236, 0.35);
+}
 .rt-trk {
   stroke: var(--or);
 }

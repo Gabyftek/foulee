@@ -206,17 +206,21 @@ export function sendMany() {
       {
         onclick: act(async (e, b) => {
           const L = toSend(+s.value);
-          let i = 0;
+          let i = 0,
+            lost = '';
           bar.hidden = false;
           try {
             for (const w of L) {
               info.textContent = `${i + 1} sur ${L.length} : ${w.title}`;
-              await api('coros/push', { id: w.id, today: today() });
+              const r = await api('coros/push', { id: w.id, today: today() });
+              if (r.routeError) lost = r.routeError;
               i++;
               bar.firstChild.style.width = (i / L.length) * 100 + '%';
             }
             d.close();
-            toast(`${i} séance${i > 1 ? 's envoyées' : ' envoyée'} dans COROS. Synchronise ta montre.`);
+            toast(
+              `${i} séance${i > 1 ? 's envoyées' : ' envoyée'} dans COROS. ${lost ? `Un itinéraire n’est pas parti : ${lost}` : 'Synchronise ta montre.'}`,
+            );
           } finally {
             await quiet();
             if (d.open) upd();

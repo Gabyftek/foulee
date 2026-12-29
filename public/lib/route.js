@@ -129,6 +129,80 @@ export async function flattest(a, m, bearing, ask, heights, step = () => {}, n =
   if (!best) throw err;
   return best;
 }
+/* Morceau du tracé entre deux distances. */
+export function cut(L, from, to) {
+  const out = [];
+  let d = 0;
+  const mix = (p, q, f) => [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f];
+  for (let i = 1; i < L.length; i++) {
+    const s = dist(L[i - 1], L[i]);
+    if (s && d + s >= from && d <= to) {
+      if (!out.length) out.push(mix(L[i - 1], L[i], Math.max(0, (from - d) / s)));
+      out.push(d + s >= to ? mix(L[i - 1], L[i], (to - d) / s) : L[i]);
+    }
+    d += s;
+    if (d >= to) break;
+  }
+  return out;
+}
+/* Altitude à la distance m, dans une liste régulière qui couvre tot mètres. */
+const altAt = (alt, tot, m) => {
+  const x = Math.max(0, Math.min(alt.length - 1, (m / tot) * (alt.length - 1))),
+    i = Math.min(alt.length - 2, Math.floor(x));
+  return alt[i] + (alt[i + 1] - alt[i]) * (x - i);
+};
+/* Virages serrés : ils cassent l'allure autant qu'une bosse. */
+const bends = L => {
+  const S = sample(L, Math.max(3, Math.round(length(L) / 40))).map(x => x.p),
+    k = Math.cos(S[0][0] * RAD),
+    H = S.slice(1).map((p, i) => Math.atan2((p[1] - S[i][1]) * k, p[0] - S[i][0]) / RAD);
+  return H.slice(1).filter((x, i) => Math.abs(((x - H[i] + 540) % 360) - 180) > 55).length;
+};
+/* La portion la plus plate d'une longueur donnée, si possible vers la distance souhaitée depuis le départ. */
+export function flatWindow(L, alt, len, target) {
+  const tot = length(L);
+  let best = null;
+  for (let a = Math.min(300, Math.max(0, tot - len)); a + len <= tot + 1; a += 50) {
+    const n = Math.max(4, Math.round(len / 40)),
+      A = Array.from({ length: n + 1 }, (_, i) => altAt(alt, tot, a + (len * i) / n)),
+      range = Math.max(...A) - Math.min(...A),
+      soft = (range / len) * 1000 + Math.abs(a - target) / 700;
+    if (best && soft >= best.score) continue;
+    const score = soft + bends(cut(L, a, a + len)) * 1.5;
+    if (!best || score < best.score) best = { from: a, to: a + len, range, score };
+  }
+  return best;
+}
+/* Un aller vers une zone plate, où les efforts se font en allers-retours. Essaie plusieurs directions. */
+export async function flatZone(a, len, target, bearing, ask, heights, step = () => {}, n = 6) {
+  let best = null,
+    err;
+  for (let i = 0; i < n; i++) {
+    step(i + 1, n);
+    let L, alt;
+    try {
+      L = despur(await ask([a, toward(a, bearing + (i * 360) / n, (target + len) * 1.08)]));
+      if (length(L) < len + 200) continue;
+      alt = await heights(L);
+    } catch (e) {
+      if (e.old) throw e;
+      err = e;
+      if (e.stop) break;
+      continue;
+    }
+    if (alt.length < 2) continue;
+    const w = flatWindow(L, alt, len, target);
+    if (!w || (best && w.score >= best.score)) continue;
+    const tot = length(L),
+      k = Math.max(12, Math.min(75, Math.round(w.to / 60))),
+      out = Array.from({ length: k }, (_, j) => Math.round(altAt(alt, tot, (w.to * j) / (k - 1)) * 10) / 10),
+      go = cut(L, 0, w.to);
+    best = { ...w, go, line: [...go, ...go.slice(0, -1).reverse()], alt: [...out, ...out.slice(0, -1).reverse()] };
+    if ((w.range / len) * 1000 < 4 && w.score < 5) break;
+  }
+  if (!best) throw err || new Error('Aucune zone plate trouvée ici. Essaie un autre départ ou une boucle.');
+  return best;
+}
 /* Ajoute un point de passage là où il rallonge le moins. swap : remplace plutôt le point le plus proche. */
 export function weave(a, via, b, p, swap) {
   if (swap && via.length) {

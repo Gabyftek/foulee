@@ -128,8 +128,22 @@ function route(r) {
     via: (Array.isArray(r.via) ? r.via : []).slice(0, 14).map(p => [+p[0], +p[1]]),
     line: r.line,
     alt,
+    ...(Array.isArray(r.zone) && r.zone.length === 2 && r.zone[0] >= 0 && r.zone[1] > r.zone[0] && r.zone[1] <= km * 1000 + 5
+      ? { zone: r.zone.map(Math.round) }
+      : {}),
+    ...(r.note ? { note: String(r.note).slice(0, 400) } : {}),
     thumb: encode(thumb(L)),
   };
+}
+async function sendRoute(env, u, r) {
+  const d = JSON.parse(r.data);
+  try {
+    await coros.pushRoute(env, u, d.name, slug(d.name) + '.gpx', gpx(d.name, decode(d.line), d.alt));
+  } catch (e) {
+    // Déjà dans la bibliothèque COROS : c'est ce qu'on voulait.
+    if (!/already|exist|duplicate/i.test(e.message)) throw e;
+  }
+  await exec(env, `UPDATE routes SET data=json_set(data,'$.sent',?) WHERE id=? AND user_id=?`, now(), r.id, u.id);
 }
 const insertW = (env, u, plan, w) => {
   const [d, j] = workout(w),
@@ -286,6 +300,11 @@ const priv = {
     put('autopush', v => [0, 7, 14].includes(v));
     put('crit', v => ['tout', 'allure', 'fc', 'distance'].includes(v));
     put('auto', bool);
+    put(
+      'pistes',
+      v => Array.isArray(v) && v.length <= 20 && v.every(p => /^-?[\d.]+,-?[\d.]+$/.test(p.k) && typeof p.t === 'string'),
+      v => v.map(p => ({ k: p.k.slice(0, 30), t: p.t.trim().slice(0, 200) })).filter(p => p.t),
+    );
     put(
       'places',
       v =>
@@ -470,7 +489,19 @@ const priv = {
     await limit(env, 'push:' + u.id, 120, 3600);
     const w = await one(env, 'SELECT * FROM workouts WHERE id=? AND user_id=?', String(b.id), u.id);
     if (!w) throw new Fail(404, 'Séance introuvable.');
-    return coros.push(env, u, w, todayOf(b));
+    const r = await coros.push(env, u, w, todayOf(b)),
+      rid = JSON.parse(w.data).route,
+      rt =
+        rid && (await one(env, `SELECT id, data FROM routes WHERE id=? AND user_id=? AND json_extract(data,'$.sent') IS NULL`, rid, u.id));
+    // L'itinéraire lié part avec sa séance. S'il est refusé, la séance reste envoyée et la raison est affichée.
+    if (rt)
+      try {
+        await sendRoute(env, u, rt);
+        r.route = true;
+      } catch (e) {
+        r.routeError = e instanceof Fail ? e.message : 'COROS n’a pas répondu.';
+      }
+    return r;
   },
   /* Oublie un envoi sans réponse (id), ou une séance que la personne a supprimée elle-même dans COROS (date). */
   'POST /api/coros/forget': async ({ env, u, b }) => {
@@ -483,9 +514,7 @@ const priv = {
     await limit(env, 'push:' + u.id, 120, 3600);
     const r = await one(env, 'SELECT id, data FROM routes WHERE id=? AND user_id=?', String(b.id), u.id);
     if (!r) throw new Fail(404, 'Itinéraire introuvable.');
-    const d = JSON.parse(r.data);
-    await coros.pushRoute(env, u, d.name, slug(d.name) + '.gpx', gpx(d.name, decode(d.line), d.alt));
-    await exec(env, `UPDATE routes SET data=json_set(data,'$.sent',?) WHERE id=? AND user_id=?`, now(), r.id, u.id);
+    await sendRoute(env, u, r);
     return { ok: true };
   },
   /* ---------- Itinéraires ---------- */

@@ -77,8 +77,13 @@ export function lines(o) {
       });
       tip.replaceChildren(...o.tip(cur).map((t, k) => h(k ? 'span' : 'b', t)));
       box.classList.add('on');
+      o.on?.(cur);
       const tw = tip.offsetWidth || 140;
       tip.style.left = Math.max(0, Math.min(W - tw, x - tw / 2)) + 'px';
+    };
+    const hide = () => {
+      box.classList.remove('on');
+      o.on?.(null);
     };
     const move = e => {
       const r = svg.getBoundingClientRect();
@@ -96,9 +101,9 @@ export function lines(o) {
         onpointermove: move,
         onpointerdown: move,
         onpointerleave: e => {
-          if (e.pointerType === 'mouse') box.classList.remove('on');
+          if (e.pointerType === 'mouse') hide();
         },
-        onblur: () => box.classList.remove('on'),
+        onblur: () => hide(),
         onkeydown: e => {
           const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
           if (d) {

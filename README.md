@@ -80,7 +80,9 @@ Trois critères : distance, allure en équivalent plat (la pente de chaque tour 
 
 Page « Itinéraires », ouverte depuis Séances ou depuis une séance à venir. On y trace une boucle d'une distance choisie, un aller-retour ou un aller simple, à partir d'une adresse, d'un favori ou d'un point de la carte. Le parcours s'envoie dans la bibliothèque COROS ou se télécharge en GPX, et on peut importer un GPX.
 
-Pour une séance d'allure sans côte, Foulée cherche d'abord une piste d'athlétisme proche (BD TOPO de l'IGN) si les efforts sont courts, sinon la plus plate de plusieurs boucles.
+Pour une séance d'allure sans côte, trois choix : une piste d'athlétisme proche (BD TOPO de l'IGN), une zone plate où les efforts se font en allers-retours, ou la plus plate de plusieurs boucles. Les horaires des pistes viennent d'OpenStreetMap (service Overpass, interrogé par le navigateur avec la position de la piste, puis gardé 30 jours) quand ils y sont ; chacun peut noter les siens.
+
+Un itinéraire lié à une séance part vers COROS en même temps qu'elle.
 
 Adresses, fond de carte, tracés à pied et altitudes viennent des services publics de la Géoplateforme de l'IGN, sans clé, pour la France, avec une limite de cinq demandes par seconde et par adresse IP. Le navigateur les interroge directement : l'IGN reçoit les points choisis. La carte utilise [Leaflet](https://leafletjs.com) (licence BSD-2, dans `public/vendor`).
 

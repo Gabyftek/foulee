@@ -508,6 +508,13 @@ console.log('Étape au bouton Lap et itinéraires');
   t('adresse favorite', (await A('state')).user.profile.places[0].name === 'Maison');
   t('favori incorrect refusé', await fails(A('prefs', { places: [{ id: 'm1', name: '', label: '', lat: 95, lon: 0 }] })));
   t('itinéraires dans l’export', (await A('export')).routes.length === 1);
+  await A('routes', { id, route: { ...route, name: 'Stade', zone: [500, 1500], note: 'Zone plate' } });
+  q = (await A('state')).routes[0];
+  t('zone des efforts gardée, à renvoyer après modification', q.zone[1] === 1500 && q.note === 'Zone plate' && !q.sent);
+  const both = await A('coros/push', { id: w0.id, today });
+  const end = (await (await fetch(M + '/_log')).json()).slice(-2).map(x => x[0]);
+  t('la séance emporte son itinéraire', both.route === true && end[1] === 'route' && (await A('state')).routes[0].sent > 0);
+  t('déjà envoyé : pas de deuxième envoi', !(await A('coros/push', { id: w0.id, today })).route);
   await A('routes/delete', { id });
   t('itinéraire supprimé', (await A('state')).routes.length === 0);
 }

@@ -28,8 +28,10 @@ export async function map(box, o = {}) {
     { maxZoom: 19, attribution: 'Plan et tracés © IGN' },
   ).addTo(m);
   const G = L.layerGroup().addTo(m),
+    Z = L.layerGroup().addTo(m),
     T = L.layerGroup().addTo(m),
     N = L.layerGroup().addTo(m);
+  let dot = null;
   if (o.tap) m.on('click', e => o.tap([+e.latlng.lat.toFixed(5), +e.latlng.lng.toFixed(5)]));
   const ro = new ResizeObserver(() => box.isConnected && m.invalidateSize());
   ro.observe(box);
@@ -42,6 +44,24 @@ export async function map(box, o = {}) {
       const l = L.polyline(P, { className: 'rt-line', weight: 4.5, interactive: false }).addTo(G);
       marks(P).forEach(k => L.marker(k.p, { icon: pin(L, 'km', k.km), interactive: false, keyboard: false }).addTo(G));
       if (fit) m.fitBounds(l.getBounds(), { padding: [34, 34], animate: false });
+    },
+    /* Point qui suit la lecture du profil. */
+    dot(p) {
+      if (!p) {
+        if (dot) dot.remove();
+        dot = null;
+      } else if (dot) dot.setLatLng(p);
+      else dot = L.marker(p, { icon: pin(L, 'cur'), interactive: false, keyboard: false, zIndexOffset: 900 }).addTo(m);
+      if (p && !m.getBounds().contains(p)) m.panTo(p, { animate: false });
+    },
+    /* Zone des efforts, avec ses deux bouts. */
+    zone(P) {
+      Z.clearLayers();
+      if (!P?.length) return;
+      L.polyline(P, { className: 'rt-zone', weight: 7, interactive: false }).addTo(Z);
+      [P[0], P.at(-1)].forEach((p, i) =>
+        L.marker(p, { icon: pin(L, 'zo', 'AB'[i]), interactive: false, keyboard: false, zIndexOffset: 400 }).addTo(Z),
+      );
     },
     /* Contour d'une piste. */
     ring(P) {
