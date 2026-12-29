@@ -139,3 +139,7 @@ npx wrangler dev    # local ; secrets de test dans .dev.vars, d'après .dev.vars
 ```
 
 Aucune étape de construction : `public/` est servi tel quel, `src/` est le serveur. `test/serveur/` vérifie le serveur complet (comptes, COROS et Garmin simulés, itinéraires, connexion de Claude avec les clients officiels, notifications) : voir son en-tête. Ne définis jamais en ligne les variables dont le nom contient `TEST` : elles détournent les connexions vers les faux services.
+
+## Mises à jour de l'appli
+
+`public/sw.js` contient l'empreinte de tous les fichiers de l'appli. Après une modification dans `public/`, lance `npm run version:stamp` : sans cela, les téléphones gardent l'ancienne version (les tests le signalent).

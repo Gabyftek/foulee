@@ -1,88 +1,103 @@
 // Travaille en arrière-plan : ouverture sans réseau, notifications, fichiers partagés vers Foulée.
-const BOX = 'foulee-appli',
-  FILES = [
-    '/',
-    '/app.css',
-    '/app.js',
-    '/manifest.webmanifest',
-    '/icon-192.png',
-    '/fonts/archivo.woff2',
-    ...[
-      'analysis',
-      'charts',
-      'coach',
-      'context',
-      'fit',
-      'geo',
-      'gym',
-      'import',
-      'map',
-      'motion',
-      'nav',
-      'notif',
-      'pager',
-      'plan',
-      'plantools',
-      'route',
-      'state',
-      'ui',
-      'weather',
-      'trace',
-      'workoutfit',
-    ].map(f => `/lib/${f}.js`),
-    ...[
-      'addplan',
-      'chat',
-      'trace',
-      'coach',
-      'day',
-      'edit',
-      'gate',
-      'gym',
-      'home',
-      'metrics',
-      'parts',
-      'people',
-      'plan',
-      'progress',
-      'routes',
-      'runs',
-      'settings',
-      'shoes',
-      'sky',
-      'source',
-      'week',
-    ].map(f => `/views/${f}.js`),
-  ];
-addEventListener('install', e => {
-  skipWaiting();
-  e.waitUntil(caches.open(BOX).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'no-cache' })))));
-});
-addEventListener('activate', e => e.waitUntil(clients.claim()));
-/* Réseau d'abord. La décision se prend à l'ouverture de la page et vaut pour tous ses fichiers : on ne mélange pas deux versions. */
-let away = 0;
-const keep = async (key, r) => {
-  if (r.ok) await (await caches.open(BOX)).put(key, r.clone());
-  return r;
-};
-async function start(req) {
-  const old = await (await caches.open(BOX)).match('/'),
-    net = fetch(req).then(r => keep('/', r));
-  net.catch(() => {});
-  if (!old) return net;
-  const r = await Promise.race([net.catch(() => null), new Promise(f => setTimeout(f, 4000, null))]);
-  away = r ? 0 : Date.now() + 20000;
-  return r || old;
+// Une version = tous les fichiers ensemble. V est leur empreinte, écrite par tools/version.mjs.
+const V = 'b52372e9833ca55a';
+const BOX = 'foulee-appli-' + V;
+const FILES = [
+  '/',
+  '/app.css',
+  '/app.js',
+  '/manifest.webmanifest',
+  '/icon-192.png',
+  '/fonts/archivo.woff2',
+  ...[
+    'analysis',
+    'charts',
+    'coach',
+    'context',
+    'fit',
+    'geo',
+    'gym',
+    'import',
+    'map',
+    'motion',
+    'nav',
+    'notif',
+    'pager',
+    'plan',
+    'plantools',
+    'route',
+    'state',
+    'ui',
+    'weather',
+    'trace',
+    'workoutfit',
+  ].map(f => `/lib/${f}.js`),
+  ...[
+    'addplan',
+    'chat',
+    'trace',
+    'coach',
+    'day',
+    'edit',
+    'gate',
+    'gym',
+    'home',
+    'metrics',
+    'parts',
+    'people',
+    'plan',
+    'progress',
+    'routes',
+    'runs',
+    'settings',
+    'shoes',
+    'sky',
+    'source',
+    'week',
+  ].map(f => `/views/${f}.js`),
+];
+const wait = ms => new Promise(f => setTimeout(f, ms));
+/* Télécharge toute la version et contrôle qu'aucun fichier ne vient d'une autre. */
+async function fill() {
+  for (let i = 0; ; i++) {
+    const L = await Promise.all(FILES.map(f => fetch(new Request(f, { cache: i ? 'reload' : 'no-cache' }))));
+    if (L.some(r => !r.ok)) throw new Error('Version incomplète');
+    const B = await Promise.all(L.map(r => r.clone().arrayBuffer())),
+      all = new Uint8Array(B.reduce((n, b) => n + b.byteLength, 0));
+    let n = 0;
+    for (const b of B) {
+      all.set(new Uint8Array(b), n);
+      n += b.byteLength;
+    }
+    const x = [...new Uint8Array(await crypto.subtle.digest('SHA-256', all))].map(v => v.toString(16).padStart(2, '0')).join('');
+    if (x.slice(0, 16) === V || i === 2) {
+      const c = await caches.open(BOX);
+      return Promise.all(FILES.map((f, k) => c.put(f, L[k])));
+    }
+    await wait(4000); // mise en ligne en cours
+  }
 }
-async function serve(req, key) {
-  const old = await (await caches.open(BOX)).match(key);
-  if (old && Date.now() < away) return old;
-  return fetch(req)
-    .then(r => keep(key, r))
-    .catch(e => {
-      if (old) return old;
-      throw e;
-    });
+addEventListener('install', e => e.waitUntil(fill()));
+/* La page demande le changement quand rien n'est en cours, puis se recharge. */
+addEventListener('message', e => {
+  if (e.data === 'passer') skipWaiting();
+});
+addEventListener('activate', e =>
+  e.waitUntil(caches.keys().then(L => Promise.all(L.filter(k => k.startsWith('foulee-appli') && k !== BOX).map(k => caches.delete(k))))),
+);
+/* Toujours la version installée ; le réseau seulement s'il manque un fichier. */
+const serve = async (req, key) => (await (await caches.open(BOX)).match(key)) || fetch(req);
+async function plans(req, key) {
+  const c = await caches.open('foulee-plans');
+  try {
+    const r = await fetch(req);
+    if (r.ok) await c.put(key, r.clone());
+    return r;
+  } catch (e) {
+    const old = await c.match(key);
+    if (old) return old;
+    throw e;
+  }
 }
 addEventListener('fetch', e => {
   const u = new URL(e.request.url);
@@ -102,8 +117,9 @@ addEventListener('fetch', e => {
     return;
   }
   if (e.request.method !== 'GET' || /^\/(api|oauth|mcp|\.well-known)(\/|$)/.test(u.pathname)) return;
-  if (e.request.mode === 'navigate') e.respondWith(start(e.request));
-  else if (FILES.includes(u.pathname) || u.pathname.startsWith('/plans/')) e.respondWith(serve(e.request, u.pathname));
+  if (e.request.mode === 'navigate') e.respondWith(serve(e.request, '/'));
+  else if (FILES.includes(u.pathname)) e.respondWith(serve(e.request, u.pathname));
+  else if (u.pathname.startsWith('/plans/')) e.respondWith(plans(e.request, u.pathname));
 });
 addEventListener('push', e => {
   let m = {};

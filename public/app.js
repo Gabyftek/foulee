@@ -351,7 +351,39 @@ async function begin() {
 onEnter(begin);
 touch();
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  const sw = navigator.serviceWorker,
+    busy = () => !!document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName),
+    offer = fn => toast('Une nouvelle version est prête.', { label: 'Mettre à jour', fn });
+  let had = !!sw.controller,
+    seen = Date.now();
+  // Une nouvelle version est installée en entier : on y passe, sauf si une saisie est en cours.
+  const ready = w => {
+    if (!sw.controller) return;
+    const go = () => w.postMessage('passer');
+    if (busy()) offer(go);
+    else go();
+  };
+  sw.addEventListener('controllerchange', () => {
+    if (!had) return void (had = true);
+    if (busy()) offer(() => location.reload());
+    else location.reload();
+  });
+  sw.register('/sw.js', { updateViaCache: 'none' })
+    .then(r => {
+      if (r.waiting) ready(r.waiting);
+      r.addEventListener('updatefound', () => {
+        const w = r.installing;
+        w?.addEventListener('statechange', () => w.state === 'installed' && ready(w));
+      });
+      if (r.installing) r.installing.addEventListener('statechange', e => e.target.state === 'installed' && ready(e.target));
+      // L'appli reste souvent ouverte en arrière-plan : on revérifie au retour.
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden || Date.now() - seen < 600000) return;
+        seen = Date.now();
+        r.update().catch(() => {});
+      });
+    })
+    .catch(() => {});
   navigator.serviceWorker.addEventListener('message', e => {
     if (e.data?.go) location.hash = e.data.go;
   });
