@@ -3,7 +3,7 @@ import * as P from '../lib/plan.js';
 import * as A from '../lib/analysis.js';
 
 import { S, ctx, M, api, wOn, setPref } from '../lib/state.js';
-import { h, today, short, fDate, fTime, cap, nf, act, icon, toast, save, seg, opt } from '../lib/ui.js';
+import { h, today, short, fDate, fTime, cap, nf, act, icon, toast, save, seg, opt, sheet } from '../lib/ui.js';
 import { lines, legend, ring, lapsChart } from '../lib/charts.js';
 import { open, quiet, render } from '../lib/nav.js';
 import { pop, burst, still } from '../lib/motion.js';
@@ -435,6 +435,30 @@ function raceCard(w) {
     ),
   );
 }
+/* Garmin Connect n'importe pas les séances prévues : on le dit avant que la personne n'essaie. */
+function fitHelp(w, file) {
+  sheet(
+    'Séance pour une Garmin',
+    h(
+      'div.stack',
+      h(
+        'p',
+        'Ce fichier se copie sur la montre avec un câble. L’appli Garmin Connect du téléphone ne sait pas l’importer : elle charge sans jamais finir.',
+      ),
+      h(
+        'ol.steps',
+        h('li', h('p', 'Télécharge le fichier sur un ordinateur, en ouvrant Foulée dessus.')),
+        h('li', h('p', 'Branche la montre en USB et copie le fichier dans son dossier GARMIN/NewFiles.')),
+        h('li', h('p', 'Débranche la montre : la séance apparaît dans ses entraînements.')),
+      ),
+      h(
+        'button.btn.main.wide',
+        { type: 'button', onclick: () => save(file, workoutFit(w), 'application/octet-stream') },
+        'Télécharger le fichier .fit',
+      ),
+    ),
+  );
+}
 export function vDay(d) {
   const w = wOn(d),
     t = today(),
@@ -522,12 +546,7 @@ export function vDay(d) {
                 'button.btn',
                 {
                   cls: S.link?.src === 'garmin' && !r ? 'main' : null,
-                  onclick: () =>
-                    save(
-                      `${w.date} ${w.title}.fit`.replace(/[^\p{L}\d ._-]/gu, '').replace(/ +/g, ' '),
-                      workoutFit(w),
-                      'application/octet-stream',
-                    ),
+                  onclick: () => fitHelp(w, `${w.date} ${w.title}.fit`.replace(/[^\p{L}\d ._-]/gu, '').replace(/ +/g, ' ')),
                 },
                 'Fichier Garmin (.fit)',
               )
