@@ -49,21 +49,31 @@ async function work(env, u, d, save) {
   await save();
   const { S, D } = await load(env, u);
   if (mornDue) {
-    const w = S.workouts.find(x => x.date === today && !x.skipped);
-    if (w && !D.M[w.id]) {
-      const y = S.workouts.find(x => x.date === addDays(today, -1)),
+    const W = X.onDay(S, today).filter(x => !x.skipped && !D.M[x.id]),
+      w = W.find(x => x.id === X.mainOn(S, today)?.id) || W[0],
+      gym = S.gym.filter(g => g.date === today && !D.G[g.id]),
+      too = [...W.filter(x => x !== w).map(x => x.title), ...gym.map(g => g.title)];
+    if (!w && gym.length)
+      await send(env, u.id, {
+        title: `Aujourd'hui : ${gym[0].title}`,
+        body: `Renforcement, ${gym[0].min} min. ${gym[0].items.length} exercices.`,
+        url: '/#seance/' + today,
+        tag: 'matin',
+      });
+    if (w) {
+      const y = S.workouts.find(x => x.date === addDays(today, -1) && D.M[x.id] && x.kind !== 'E'),
         dl = S.daily[today],
         a = A.advice({
           feel: dl?.feel,
           daily: dl,
           ratio: dl?.load ?? A.loadRatio(S.runs, today, D.ctx.lthr),
           workout: w,
-          yesterdayHard: !!(y && D.M[y.id] && y.kind !== 'E'),
+          yesterdayHard: !!y,
         }),
         T = totals(w.steps, D.ctx.ePace);
       await send(env, u.id, {
         title: `Aujourd'hui : ${w.title}`,
-        body: `${fKm(w.km)}${w.kind !== 'E' && T.workPace && w.steps.some(s => s.p || s.sets?.[0].p) ? `, allure cible ${fPace(T.workPace)} /km` : ''}. ${a.level === 'go' ? 'Feu vert.' : `${a.title} : ${a.why[0]}`}`,
+        body: `${fKm(w.km)}${w.kind !== 'E' && T.workPace && w.steps.some(s => s.p || s.sets?.[0].p) ? `, allure cible ${fPace(T.workPace)} /km` : ''}. ${a.level === 'go' ? 'Feu vert.' : `${a.title} : ${a.why[0]}`}${too.length ? ` Aussi au programme : ${too.join(', ')}.` : ''}`,
         url: '/#seance/' + today,
         tag: 'matin',
       });
@@ -107,7 +117,7 @@ async function clean(env) {
     q('DELETE FROM asks WHERE created<?', t - DAY),
     q('DELETE FROM avis WHERE created<?', t - 30 * DAY),
     q(`DELETE FROM proposals WHERE date<? OR status<>'new'`, new Date((t - 2 * DAY) * 1000).toISOString().slice(0, 10)),
-    q('DELETE FROM slots WHERE date<?', new Date((t - 3 * DAY) * 1000).toISOString().slice(0, 10)),
+    q('DELETE FROM sent WHERE date<?', new Date((t - 3 * DAY) * 1000).toISOString().slice(0, 10)),
     q(`DELETE FROM workouts WHERE plan_id IN (SELECT id FROM plans WHERE active=-1 AND json_extract(data,'$.deletedAt')<?)`, t - 30 * DAY),
     q(`DELETE FROM plans WHERE active=-1 AND json_extract(data,'$.deletedAt')<?`, t - 30 * DAY),
   ]);

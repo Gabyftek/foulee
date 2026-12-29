@@ -1,15 +1,103 @@
 // Éléments communs à plusieurs pages.
 import * as P from '../lib/plan.js';
-import { S, ctx, M, api, ev, setPref } from '../lib/state.js';
+import { S, D, ctx, M, api, ev, setPref } from '../lib/state.js';
 import { h, J, today, short, fTime, act, icon, toast } from '../lib/ui.js';
 import { open, quiet } from '../lib/nav.js';
-import { KIND } from '../lib/context.js';
+import { KIND, onDay, freeRuns } from '../lib/context.js';
+import { SPORTS } from '../lib/gym.js';
 const { fPace, fKm, diffDays, dow } = P;
 export const DELTA = { good: 'gr', warn: 'or', bad: 'rd', none: 'mu' };
 export const KC = { E: 'cy', L: 'vi', Q: 'or', C: 'rd' };
 export { KIND };
 export const when = (t, o = { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) =>
   new Date(t * 1000).toLocaleString('fr-FR', o);
+/* Tout ce qui se passe un jour donné : courses prévues, sorties hors plan, renforcement, autres sports.
+   key : pour l'ouvrir directement. c : couleur. note : évaluation. ok : fait. */
+export function dayItems(d) {
+  const t = today(),
+    used = new Set(Object.values(D.G).map(g => g.watch?.id)),
+    run = L => `${fKm(L.reduce((x, r) => x + r.km, 0))}, ${P.fDur(Math.round(L.reduce((x, r) => x + r.sec, 0) / 60) * 60)}`,
+    away = S.workouts.filter(w => M[w.id]?.date === d && w.date !== d);
+  return [
+    ...onDay(S, d).map(w => {
+      const e = ev(w);
+      return {
+        key: w.id,
+        t: 'w',
+        w,
+        c: KC[w.kind],
+        title: w.title,
+        sub: `${fKm(w.km)}${w.at ? (w.at === 'm' ? ', le matin' : ', le soir') : ''}`,
+        off: w.skipped,
+        ok: !!e,
+        note: e,
+        miss: !e && d < t && !w.skipped,
+      };
+    }),
+    ...away.map(w => ({
+      key: 'x' + w.id,
+      t: 'x',
+      w,
+      c: KC[w.kind],
+      title: w.title,
+      sub: `${run(S.runs.filter(r => M[w.id].ids.includes(r.id)))}, prévue le ${short(w.date)}`,
+      ok: true,
+      note: ev(w),
+    })),
+    ...freeRuns(S, D, d).map(r => ({
+      key: r.id,
+      t: 'r',
+      r,
+      c: 'cy',
+      title: r.name || 'Sortie libre',
+      sub: `${run([r])}, hors plan`,
+      ok: true,
+    })),
+    ...S.gym
+      .filter(g => g.date === d)
+      .map(g => ({
+        key: g.id,
+        t: 'g',
+        g,
+        c: 'ye',
+        title: g.title,
+        sub: `Renforcement, ${g.min} min`,
+        ok: !!D.G[g.id],
+        rpe: D.G[g.id]?.rpe,
+        miss: !D.G[g.id] && d < t,
+      })),
+    ...S.others
+      .filter(o => o.date === d && !used.has(o.id))
+      .map(o => ({
+        key: o.id,
+        t: 'o',
+        o,
+        c: o.kind === 'renfo' ? 'ye' : 'sl',
+        title: SPORTS[o.kind],
+        sub: `${P.fDur(Math.round(o.sec / 60) * 60)}${o.km ? `, ${fKm(o.km)}` : ''}`,
+        ok: true,
+      })),
+  ];
+}
+/* État d'un élément, en bout de ligne. */
+export const itemEnd = x =>
+  x.note
+    ? h('b', { class: 'sc n t-' + DELTA[x.note.tone] }, x.note.v)
+    : x.ok
+      ? h('span.t-gr', { title: 'Fait' }, icon('check'))
+      : x.miss
+        ? h('span.small.muted', x.t === 'g' ? 'non faite' : 'non courue')
+        : x.w?.watch === 'ok'
+          ? h('span.wt', { title: 'Dans COROS' }, icon('watch'))
+          : null;
+export const itemRow = (x, d, pick) =>
+  h(
+    'button.it',
+    { type: 'button', cls: 'k-' + x.c, onclick: e => (pick ? pick(x) : open(d, e.currentTarget, x.key)) },
+    h('i'),
+    h('span', h('b', x.off ? h('s', x.title) : x.title), h('small.n', x.sub)),
+    itemEnd(x),
+  );
 /* Un premier enfant { head } se place à droite du titre. */
 export const panel = (title, sub, cls, ...kids) =>
   h(
@@ -38,11 +126,14 @@ export function profile(w) {
         : !s.p || !T
           ? 92
           : Math.max(50, Math.min(104, 104 - (((s.p[0] + s.p[1]) / 2 - T.R) / (T.E[0] - T.R)) * 60));
+  // Un footing d'une traite : chaque kilomètre est marqué.
+  const flat = !steps.some(s => s.t === 'work'),
+    marks = flat && w.km >= 3 && w.km <= 50 ? Array.from({ length: Math.ceil(w.km) - 1 }, (_, i) => ((i + 1) / w.km) * 640) : [];
   let x = 0;
   return h(
     'svg.prof',
     {
-      cls: steps.some(s => s.t === 'work') ? '' : 'lo',
+      cls: 'k-' + KC[w.kind] + ' ' + (steps.some(s => s.t === 'work') ? '' : 'lo'),
       viewBox: '0 0 640 104',
       preserveAspectRatio: 'none',
       role: 'img',
@@ -55,6 +146,7 @@ export function profile(w) {
       x += wd + gap;
       return e;
     }),
+    marks.map(x => h('rect.km', { x: x - 1, y: 0, width: 2, height: 104 })),
   );
 }
 export function stepsList(steps) {
@@ -150,14 +242,14 @@ export function dayRow(w) {
     t = today();
   return h(
     'button.day',
-    { type: 'button', cls: w.date === t ? 'now' : '', 'data-day': w.date, onclick: x => open(w.date, x.currentTarget) },
+    { type: 'button', cls: w.date === t ? 'now' : '', 'data-day': w.date, onclick: x => open(w.date, x.currentTarget, w.id) },
     h('span.d', J[dow(w.date)], h('small', short(w.date))),
     h('i', { cls: 'b-' + KC[w.kind] }),
     h('span.k', w.skipped ? h('s', w.title) : w.title, h('small.muted.n', fKm(w.km))),
     e
-      ? h('span', { class: 'pill n ' + DELTA[e.tone] }, e.v)
+      ? h('b', { class: 'sc n t-' + DELTA[e.tone] }, e.v)
       : w.date < t && !w.skipped
-        ? h('span.pill.mu', 'non courue')
+        ? h('span.small.muted', 'non courue')
         : w.watch === 'ok'
           ? h('span.wt', { title: 'Dans COROS' }, icon('watch'))
           : null,

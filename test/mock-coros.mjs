@@ -45,6 +45,20 @@ const f = s => {
 const iso = s => `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6)}`;
 const T = {
   querySportRecords: a => {
+    if (a.sportTypeCodes?.includes(402)) {
+      const X = [
+        [day(2), 'Strength', 'Salle', 402, 'Sets: 14', 2400],
+        [day(3), 'Cycling', 'Lyon Vélo de route', 200, 'Distance: 32.18 km', 4887],
+        [day(40), 'Pool Swim', 'Piscine', 300, 'Distance: 750 m', 1455],
+      ].filter(x => x[0] >= iso(a.startDate) && x[0] <= iso(a.endDate));
+      return (
+        `Sport Records (${X.length} records)\n====\n\n` +
+        X.map(
+          (x, i) =>
+            `${i + 1}. ${x[1]} — ${x[0]}\n   Location: ${x[2]}\n   Time Window: startTimestamp=${Date.parse(x[0] + 'T17:00:00Z') / 1000} | endTimestamp=1\n   Duration: ${f(x[5])} | ${x[4]}\n   Avg HR: 120 bpm\n   LabelId: 47000000000000000${i} | SportType: ${x[3]}`,
+        ).join('\n\n')
+      );
+    }
     const L = all.filter(r => r.d >= iso(a.startDate) && r.d <= iso(a.endDate)).slice(0, a.limit || 20);
     return (
       `Sport Records — ${iso(a.startDate)} to ${iso(a.endDate)} (${L.length} records)\n========================\n\n` +

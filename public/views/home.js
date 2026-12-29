@@ -1,13 +1,15 @@
 // Accueil : séance du jour, conseil, mot de Claude, volume et tendances.
 import * as P from '../lib/plan.js';
 import * as A from '../lib/analysis.js';
-import { S, ctx, M, api, ev, wOn } from '../lib/state.js';
+import { S, D, ctx, M, api, ev, wOn } from '../lib/state.js';
 import { h, J, today, short, fDate, fTime, cap, nf, act, icon, toast, table } from '../lib/ui.js';
 import { lines, legend, donut, ring } from '../lib/charts.js';
 import { open, quiet, week, render } from '../lib/nav.js';
-import { RACES, fitOf } from '../lib/context.js';
+import { RACES, KIND } from '../lib/context.js';
+import { guide, sets, gymWeek } from './gym.js';
+import { line as gymLine } from '../lib/gym.js';
 import { pop } from '../lib/motion.js';
-import { panel, KC, profile, facts, sendBtn, watchNote, runFacts, claudeText } from './parts.js';
+import { panel, KC, profile, facts, sendBtn, watchNote, runFacts, claudeText, dayItems, itemRow } from './parts.js';
 import { activate, asked, waitLine } from './chat.js';
 import { addPlan, draftPanel } from './addplan.js';
 import { sourceCard, connectForm, garminForm, sync } from './source.js';
@@ -17,64 +19,87 @@ import { metricCards } from './metrics.js';
 import { coachPanel, coachAsks, cueLine } from './coach.js';
 const { fPace, fKm, addDays, diffDays, monday } = P;
 
-/* La semaine d'un coup d'œil : un cercle par jour, puis la distance. */
+/* La semaine en sept couloirs : hauteur selon les kilomètres, couleur selon le type, plein quand c'est couru. */
 function strip() {
   const t = today(),
     m = monday(t),
-    goal = S.workouts.filter(w => monday(w.date) === m && !w.skipped).reduce((x, w) => x + w.km, 0),
-    done = S.runs.filter(r => r.date >= m && r.date <= addDays(m, 6)).reduce((x, r) => x + r.km, 0),
-    k = goal ? Math.min(1, done / goal) : done ? 1 : 0;
+    D7 = Array.from({ length: 7 }, (_, i) => {
+      const d = addDays(m, i),
+        W = S.workouts.filter(w => w.date === d && !w.skipped);
+      return {
+        d,
+        w: wOn(d),
+        goal: W.reduce((x, w) => x + w.km, 0),
+        km: S.runs.filter(r => r.date === d).reduce((x, r) => x + r.km, 0),
+        L: dayItems(d).filter(x => !x.off),
+      };
+    }),
+    goal = D7.reduce((x, y) => x + y.goal, 0),
+    done = D7.reduce((x, y) => x + y.km, 0),
+    mx = Math.max(12, ...D7.map(x => Math.max(x.goal, x.km))),
+    gym = gymWeek(m);
   return h(
     'section.strip',
     { 'aria-label': 'Ta semaine' },
     h(
+      'div.sk',
+      h('p', h('b.n', nf(done, 1)), h('span.muted', goal ? ` sur ${Math.round(goal)} km cette semaine` : ' km cette semaine')),
+      gym.n ? h('p.sk-g', h('i.b-ye'), `Renfo ${gym.did} sur ${gym.n}`) : null,
+      h('button.link.flush', { type: 'button', onclick: () => week(m) }, 'Bilan'),
+    ),
+    h(
       'div.sd',
-      Array.from({ length: 7 }, (_, i) => {
-        const d = addDays(m, i),
-          w = wOn(d),
-          e = w && !w.skipped && ev(w),
-          ran = S.runs.some(r => r.date === d),
-          st = e
-            ? 'ok t-' + { good: 'gr', warn: 'or', bad: 'rd' }[e.tone]
-            : ran
-              ? 'ok t-cy'
-              : w && !w.skipped
-                ? d < t
-                  ? 'miss'
-                  : 'plan'
-                : 'off',
-          say = e ? `note ${e.v}` : ran ? 'courue' : w && !w.skipped ? w.title : 'repos';
+      D7.map((x, i) => {
+        const run = x.L.filter(y => y.t !== 'g' && y.t !== 'o'),
+          side = x.L.filter(y => y.t === 'g' || y.t === 'o'),
+          kind = x.w && !x.w.skipped ? KC[x.w.kind] : run[0]?.c || 'cy',
+          lane = h('span.ln-b', x.goal ? h('i.pl') : null, x.km ? h('i.do') : null);
+        if (x.goal) lane.querySelector('.pl').style.height = (x.goal / mx) * 100 + '%';
+        if (x.km) lane.querySelector('.do').style.height = (x.km / mx) * 100 + '%';
         return h(
           'button',
           {
             type: 'button',
-            cls: st + (d === t ? ' now' : ''),
-            'data-day': d,
-            'aria-label': `${fDate(d)} : ${say}`,
-            onclick: x => open(d, x.currentTarget),
+            cls: `k-${kind}` + (x.d === t ? ' now' : '') + (x.d < t && x.goal && !x.km ? ' miss' : ''),
+            'data-day': x.d,
+            'aria-label': `${fDate(x.d)} : ${x.L.length ? x.L.map(y => `${y.title}${y.ok ? ', fait' : ''}`).join(' ; ') : 'repos'}`,
+            onclick: e => open(x.d, e.currentTarget),
           },
-          h('small', J[i][0]),
-          h('span', e || ran ? icon('check') : w && !w.skipped ? h('i', { cls: 'b-' + KC[w.kind] }) : null),
+          h('span.n.ln-k', x.km ? nf(x.km) : x.goal ? nf(x.goal) : ''),
+          lane,
+          h(
+            'span.ln-s',
+            side.slice(0, 2).map(y => h('i', { cls: 'b-' + y.c + (y.ok ? '' : ' todo') })),
+          ),
+          h('small', J[i]),
         );
       }),
     ),
-    h(
-      'div.sk',
-      h('p', h('b.n', nf(done, 1)), h('span.muted', goal ? ` / ${Math.round(goal)} km cette semaine` : ' km cette semaine')),
-      h('button.link.flush', { type: 'button', onclick: () => week(m) }, 'Bilan'),
-    ),
-    goal ? h('div.meter', h('i.b-cy', { w: k * 100 + '%' })) : null,
   );
 }
+/* Ce qui complète la journée, sous la séance principale. */
+const also = (d, key) => {
+  const L = dayItems(d).filter(x => x.key !== key && !x.off);
+  return L.length
+    ? h(
+        'div.also',
+        h('p.lb', 'Aussi aujourd’hui'),
+        h(
+          'div.its',
+          L.map(x => itemRow(x, d)),
+        ),
+      )
+    : null;
+};
 function hero(w, d) {
   if (w && !w.skipped) {
     const r = ev(w);
     return h(
       'section.panel.hero',
-      { cls: 'c7', 'data-day': d },
+      { cls: 'c7 k-' + KC[w.kind], 'data-day': d },
       h(
         'div.hero-t',
-        h('div', h('p.lb', 'Séance du jour'), h('h1', w.title), w.why ? h('p.muted', w.why) : null),
+        h('div', h('p.lb', `Aujourd’hui, ${KIND[w.kind].toLowerCase()}`), h('h1', w.title), w.why ? h('p.muted', w.why) : null),
         r ? ring(r.v, r.tone, 'md') : null,
       ),
       facts(w),
@@ -91,6 +116,31 @@ function hero(w, d) {
         r ? null : sendBtn(w, 'main'),
       ),
       r ? null : watchNote(w),
+      also(d, w.id),
+    );
+  }
+  const g = S.gym.find(x => x.date === d);
+  if (g) {
+    const did = D.G[g.id];
+    return h(
+      'section.panel.hero.k-ye',
+      { cls: 'c7', 'data-day': d },
+      h('p.lb', 'Aujourd’hui, renforcement'),
+      h('h1', g.title),
+      g.why ? h('p.muted', g.why) : null,
+      h(
+        'dl.facts.n',
+        h('div', h('dt', 'Durée'), h('dd', `${g.min} min`)),
+        h('div', h('dt', 'Exercices'), h('dd', g.items.length)),
+        did?.rpe ? h('div', h('dt', 'Effort'), h('dd', `${did.rpe} / 10`)) : null,
+      ),
+      sets(g),
+      h(
+        'div.row',
+        did ? null : h('button.btn.main', { onclick: () => guide(g) }, icon('play'), 'Commencer'),
+        h('button.btn', { onclick: x => open(d, x.currentTarget.closest('.panel'), g.id) }, 'Voir le détail'),
+      ),
+      also(d, g.id),
     );
   }
   const runs = S.runs.filter(r => r.date === d),
@@ -106,8 +156,8 @@ function hero(w, d) {
     );
   return h(
     'section.panel.hero',
-    { cls: 'c7' },
-    h('p.lb', 'Séance du jour'),
+    { cls: 'c7 k-' + (nx ? KC[nx.kind] : 'cy') },
+    h('p.lb', 'Aujourd’hui'),
     h('h1', runs.length ? 'Sortie libre' : 'Repos'),
     h(
       'p.muted',
@@ -129,6 +179,7 @@ function hero(w, d) {
           ),
         ]
       : null,
+    also(d),
   );
 }
 function advicePanel(w) {
@@ -470,7 +521,16 @@ function claudePanel(cls) {
 export function proposals(cls) {
   return S.proposals.map(p => {
     const w = p.avant && S.workouts.find(x => x.id === p.avant.id),
-      say = { remplacer: 'Changer la séance', repos: 'Prendre un repos', deplacer: 'Déplacer la séance' }[p.action],
+      say = {
+        remplacer: 'Changer la séance',
+        ajouter: 'Ajouter une course',
+        repos: 'Prendre un repos',
+        deplacer: 'Déplacer la séance',
+        renfo: 'Ajouter du renforcement',
+      }[p.action],
+      add = p.action === 'ajouter' || p.action === 'renfo',
+      had = dayItems(p.date).filter(x => !x.off),
+      there = p.vers && S.workouts.filter(x => x.date === p.vers),
       reply = ok =>
         act(async () => {
           await api('proposals', { id: p.id, ok });
@@ -486,18 +546,27 @@ export function proposals(cls) {
         'div.chg',
         w
           ? h('div', h('span.lb', 'Actuellement'), h('b', w.title), h('span.small.muted.n', fKm(w.km)))
-          : h('div', h('span.lb', 'Actuellement'), h('b', 'Repos')),
+          : h('div', h('span.lb', add && had.length ? 'Déjà prévu' : 'Actuellement'), h('b', had.map(x => x.title).join(', ') || 'Repos')),
         h(
           'div.new',
-          h('span.lb', 'Proposé'),
-          p.action === 'remplacer'
-            ? [h('b', p.apres.title), h('span.small.muted', `${fKm(p.apres.km)}. ${P.stepLines(p.apres.steps).join(' ; ')}`)]
-            : p.action === 'repos'
-              ? h('b', 'Repos')
-              : [
-                  h('b', cap(fDate(p.vers))),
-                  h('span.small.muted', wOn(p.vers) ? `Échange avec « ${wOn(p.vers).title} »` : 'Ce jour est libre'),
-                ],
+          h('span.lb', add && had.length ? 'En plus' : 'Proposé'),
+          p.action === 'renfo'
+            ? [h('b', p.apres.title), h('span.small.muted', `${p.apres.min} min. ${p.apres.items.map(gymLine).join(' ; ')}`)]
+            : p.action === 'remplacer' || p.action === 'ajouter'
+              ? [h('b', p.apres.title), h('span.small.muted', `${fKm(p.apres.km)}. ${P.stepLines(p.apres.steps).join(' ; ')}`)]
+              : p.action === 'repos'
+                ? h('b', 'Repos')
+                : [
+                    h('b', cap(fDate(p.vers))),
+                    h(
+                      'span.small.muted',
+                      !there.length
+                        ? 'Ce jour est libre'
+                        : there.length === 1
+                          ? `Échange avec « ${there[0].title} »`
+                          : 'En plus des séances de ce jour',
+                    ),
+                  ],
         ),
       ),
       h('div.row', h('button.btn.main', { onclick: reply(true) }, 'Accepter'), h('button.btn', { onclick: reply(false) }, 'Refuser')),

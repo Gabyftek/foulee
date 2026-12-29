@@ -17,6 +17,7 @@ export function connectForm() {
         'ul.dots',
         [
           'Tes sorties de course : date, distance, durée, fréquence cardiaque, tours et météo',
+          'Tes autres sports (vélo, natation, renforcement…) : date, durée, distance et fréquence cardiaque moyenne',
           'Ta forme : VO2max, seuil, charge, récupération et records',
           'Tes nuits : VFC, durée de sommeil et fréquence cardiaque de repos',
         ].map(x => h('li', x)),

@@ -69,7 +69,7 @@ function facts(S, X, today) {
       .filter(w => X.M[w.id] && w.date <= today)
       .map(w => {
         const act = X.M[w.id].act,
-          wx = S.runs.filter(r => r.date === X.M[w.id].date).find(r => r.meta?.wx)?.meta.wx;
+          wx = S.runs.filter(r => X.M[w.id].ids.includes(r.id)).find(r => r.meta?.wx)?.meta.wx;
         return { w, act, date: X.M[w.id].date, e: A.evaluate(w, act, X.ctx), harsh: !!wx && (wx[0] >= 26 || wx[3] >= 30) };
       }),
     missed = mine.filter(w => w.date < today && w.date <= known && !X.M[w.id] && w.kind !== 'C');
@@ -186,16 +186,22 @@ function replay(S, X, today, F) {
   const w = F.missed.filter(x => HARD(x) && x.date >= addDays(today, -3)).at(-1);
   if (!w || (F.toRace != null && F.toRace <= 10)) return null;
   const ran = d => S.runs.some(r => r.date === d),
-    plan = d => S.workouts.find(x => x.date === d && !x.skipped),
+    plan = d => S.workouts.filter(x => x.date === d && !x.skipped),
     tough = d => {
-      const x = plan(d);
-      if (x && x.id !== w.id && HARD(x) && (d >= today || X.M[x.id])) return true;
+      if (plan(d).some(x => x.id !== w.id && HARD(x) && (d >= today || X.M[x.id]))) return true;
       return S.workouts.some(y => HARD(y) && X.M[y.id]?.date === d);
     };
   for (let i = 0; i < 4; i++) {
     const d = addDays(today, i),
       x = S.workouts.find(y => y.date === d);
-    if (ran(d) || (x && !x.skipped && x.kind !== 'E') || tough(addDays(d, -1)) || tough(addDays(d, 1))) continue;
+    if (
+      ran(d) ||
+      S.workouts.filter(y => y.date === d).length > 1 ||
+      (x && !x.skipped && x.kind !== 'E') ||
+      tough(addDays(d, -1)) ||
+      tough(addDays(d, 1))
+    )
+      continue;
     const when = i === 0 ? 'aujourd’hui' : i === 1 ? 'demain' : dayName(d);
     return {
       k: 'decale:' + w.id,

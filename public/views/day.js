@@ -2,13 +2,30 @@
 import * as P from '../lib/plan.js';
 import * as A from '../lib/analysis.js';
 
-import { S, ctx, M, api, wOn, setPref } from '../lib/state.js';
+import { S, ctx, M, api, setPref } from '../lib/state.js';
 import { h, today, short, fDate, fTime, cap, nf, act, icon, toast, save, seg, opt, sheet } from '../lib/ui.js';
 import { lines, legend, ring, lapsChart } from '../lib/charts.js';
 import { open, quiet, render } from '../lib/nav.js';
 import { pop, burst, still } from '../lib/motion.js';
 import { workoutFit } from '../lib/workoutfit.js';
-import { panel, DELTA, KIND, profile, stepsList, facts, sendBtn, watchNote, runFacts, claudeText, when } from './parts.js';
+import {
+  panel,
+  DELTA,
+  KIND,
+  KC,
+  profile,
+  stepsList,
+  facts,
+  sendBtn,
+  watchNote,
+  runFacts,
+  claudeText,
+  when,
+  dayItems,
+  itemRow,
+} from './parts.js';
+import { gymPick, gymPanels } from './gym.js';
+import { SPORTS } from '../lib/gym.js';
 import { editForm } from './edit.js';
 import { thread, asked, waitLine, activate, activatePanel } from './chat.js';
 import { proposals } from './home.js';
@@ -75,7 +92,7 @@ function evalPanels(w, r) {
       ),
     ),
     claudePanel(w, r.date, 'c12'),
-    tracePanel(r.date, 'c12'),
+    tracePanel(r.date, 'c12', r.ids),
     r.act.laps.length > 1
       ? panel(
           'Tour par tour',
@@ -92,7 +109,7 @@ function evalPanels(w, r) {
           lapsChart(r.act.laps, A.effortIdx(w, r.act, ctx), one, fPace, hb ? [+hb[1], +hb[2]] : null),
         )
       : null,
-    runPanel(r.date, r.act, r.act.laps.length > 1 ? 'c4' : 'c12'),
+    runPanel(r.date, r.act, r.act.laps.length > 1 ? 'c4' : 'c12', null, null, r.ids),
     rp
       ? panel(
           'Répétition par répétition',
@@ -166,8 +183,8 @@ function evalPanels(w, r) {
   ];
 }
 /* La sortie, ses conditions et la paire portée. */
-function runPanel(date, a, cls, title, sub) {
-  const runs = S.runs.filter(r => r.date === date),
+function runPanel(date, a, cls, title, sub, ids) {
+  const runs = S.runs.filter(r => r.date === date && (!ids || ids.includes(r.id))),
     m = runs.map(r => r.meta).find(x => x?.at) || runs.map(r => r.meta).find(x => x?.load || x?.cad) || {},
     x = m.wx,
     pf = S.user.profile.shoes?.filter(s => !s.off) || [],
@@ -432,106 +449,178 @@ function fitHelp(w, file) {
     ),
   );
 }
-export function vDay(d) {
-  const w = wOn(d),
-    t = today(),
-    r = w && M[w.id],
-    n = diffDays(t, d),
-    own = !w && S.workouts.find(x => M[x.id]?.date === d),
-    a = !w && A.dayTotal(S.runs.filter(x => x.date === d));
-  const top = h(
-    'div.dnav',
-    h('button.ib', { 'aria-label': 'Jour précédent', onclick: () => open(addDays(d, -1)) }, icon('l')),
+/* Ajouter une activité à un jour. */
+export function addSheet(d) {
+  const go = (ic, t, s, fn) =>
     h(
-      'div',
-      h('b', cap(fDate(d))),
-      h(
-        'span.muted.small',
-        n === 0 ? "aujourd'hui" : n === 1 ? 'demain' : n === -1 ? 'hier' : n > 0 ? `dans ${n} jours` : `il y a ${-n} jours`,
-      ),
+      'button.pick.big',
+      {
+        type: 'button',
+        onclick: () => {
+          box.close();
+          fn();
+        },
+      },
+      icon(ic),
+      h('div', h('b', t), h('span.small.muted', s)),
+      icon('r'),
+    );
+  const box = sheet(
+    `Ajouter le ${fDate(d, { weekday: 'long', day: 'numeric', month: 'long' })}`,
+    h(
+      'div.stack',
+      S.plan
+        ? go('runs', 'Course à pied', 'Footing, intervalles, sortie longue', () => editForm(null, d))
+        : h('p.muted', 'Pour prévoir une course à pied, ajoute d’abord un plan.'),
+      go('gym', 'Renforcement', 'Gainage, force, mobilité', () => gymPick(d)),
     ),
-    h('button.ib', { 'aria-label': 'Jour suivant', onclick: () => open(addDays(d, 1)) }, icon('r')),
   );
-  if (!w)
-    return [
-      top,
-      h(
-        'div.grid',
-        proposals('c12').filter((_, i) => S.proposals[i].date === d),
-        a
-          ? runPanel(d, a, a.laps.length > 1 ? 'c4' : 'c12', S.runs.find(x => x.date === d).name, own ? null : 'Sortie sans séance prévue')
-          : panel(
-              'Rien ce jour-là',
-              S.plan ? 'Jour de repos' : null,
-              'c12',
-              h('div.row', S.plan ? h('button.btn', { onclick: () => editForm(null, d) }, 'Ajouter une séance') : null),
-            ),
-        own
-          ? panel(
-              null,
-              null,
-              'c12 slim',
-              h(
-                'div.row.between',
-                h('p', `Cette sortie compte pour « ${own.title} », prévue le ${short(own.date)}.`),
-                h('button.btn', { onclick: () => open(own.date) }, "Voir l'évaluation"),
-              ),
-            )
-          : null,
-        a?.laps.length > 1
-          ? panel(
-              'Tour par tour',
-              'Allure en équivalent plat, puis fréquence cardiaque',
-              'c8',
-              {
-                head: legend([
-                  ['Allure', 'dim'],
-                  ['FC', 'or', 'ln'],
-                ]),
-              },
-              lapsChart(a.laps, new Set(), null, fPace, null),
-            )
-          : null,
-        a ? tracePanel(d, 'c12') : null,
-        a && !own ? [claudePanel(null, d, 'c12'), likePanel(d, 'c12')] : null,
-      ),
-    ];
+}
+/* Course prévue. */
+function runDay(w, d) {
+  const n = diffDays(today(), d),
+    r = M[w.id];
   return [
-    top,
+    h(
+      'section.panel.hero',
+      { cls: (r ? 'c12' : 'c7') + ' k-' + KC[w.kind], 'data-hero': d },
+      h('p.lb', KIND[w.kind] + (w.at ? (w.at === 'm' ? ', le matin' : ', le soir') : '')),
+      h('h1', w.skipped ? h('s', w.title) : w.title),
+      h('p.muted', w.skipped ? 'Remplacée par un repos.' : w.why),
+      facts(w),
+      !r && !w.skipped ? skyLine(d, true) : null,
+      cueLine(w),
+      profile(w),
+      h(
+        'div.row',
+        !w.skipped && !r ? sendBtn(w, 'main') : null,
+        h('button.btn', { onclick: () => editForm(w) }, 'Modifier'),
+        n >= 0
+          ? h(
+              'button.btn',
+              {
+                cls: S.link?.src === 'garmin' && !r ? 'main' : null,
+                onclick: () => fitHelp(w, `${w.date} ${w.title}.fit`.replace(/[^\p{L}\d ._-]/gu, '').replace(/ +/g, ' ')),
+              },
+              'Fichier Garmin (.fit)',
+            )
+          : null,
+      ),
+      n >= 0 && !r ? watchNote(w) : null,
+      n < 0 && !r && !w.skipped ? h('p.note', 'Séance non courue. Inutile de la rattraper : reprends le plan où il en est.') : null,
+    ),
+    r ? evalPanels(w, r) : panel('Le détail', null, 'c5', stepsList(w.steps)),
+    r ? null : routePanel(w, 'c7'),
+    w.kind === 'C' ? raceCard(w) : null,
+  ];
+}
+/* Sortie courue sans séance prévue ce jour-là. */
+function freeDay(d, runs, own) {
+  const a = A.dayTotal(runs),
+    ids = runs.map(r => r.id),
+    laps = a.laps.length > 1;
+  return [
+    runPanel(d, a, laps ? 'c4' : 'c12', runs[0].name, own ? null : 'Sortie sans séance prévue', ids),
+    own
+      ? panel(
+          null,
+          null,
+          'c12 slim',
+          h(
+            'div.row.between',
+            h('p', `Cette sortie compte pour « ${own.title} », prévue le ${short(own.date)}.`),
+            h('button.btn', { onclick: () => open(own.date, null, own.id) }, "Voir l'évaluation"),
+          ),
+        )
+      : null,
+    laps
+      ? panel(
+          'Tour par tour',
+          'Allure en équivalent plat, puis fréquence cardiaque',
+          'c8',
+          {
+            head: legend([
+              ['Allure', 'dim'],
+              ['FC', 'or', 'ln'],
+            ]),
+          },
+          lapsChart(a.laps, new Set(), null, fPace, null),
+        )
+      : null,
+    tracePanel(d, 'c12', ids),
+    own ? null : [claudePanel(null, d, 'c12'), likePanel(d, 'c12')],
+  ];
+}
+/* Vélo, natation, marche… relevés par la montre. */
+const otherDay = o =>
+  panel(
+    SPORTS[o.kind],
+    o.name || null,
+    'c12',
+    h(
+      'dl.facts.n',
+      h('div', h('dt', 'Durée'), h('dd', fTime(o.sec))),
+      o.km ? h('div', h('dt', 'Distance'), h('dd', fKm(o.km))) : null,
+      o.hr ? h('div', h('dt', 'FC moyenne'), h('dd', `${o.hr} bpm`)) : null,
+    ),
+    h('p.small.muted', 'Relevée par ta montre. Elle ne compte pas dans tes kilomètres de course.'),
+  );
+export function vDay(d) {
+  const n = diffDays(today(), d),
+    L = dayItems(d),
+    rank = x =>
+      (x.t === 'w' ? (x.off ? 5 : x.ok ? 0 : 1) : x.t === 'x' ? 1 : x.t === 'r' ? 2 : x.t === 'g' ? 3 : 4) * 10 +
+      (x.w ? 'CQLE'.indexOf(x.w.kind) : 0),
+    x = (S.pick?.d === d && L.find(y => y.key === S.pick.key)) || [...L].sort((a, b) => rank(a) - rank(b))[0];
+  return [
+    h(
+      'div.dnav',
+      h('button.ib', { 'aria-label': 'Jour précédent', onclick: () => open(addDays(d, -1)) }, icon('l')),
+      h(
+        'div',
+        h('b', cap(fDate(d))),
+        h(
+          'span.muted.small',
+          n === 0 ? "aujourd'hui" : n === 1 ? 'demain' : n === -1 ? 'hier' : n > 0 ? `dans ${n} jours` : `il y a ${-n} jours`,
+        ),
+      ),
+      h('button.ib', { 'aria-label': 'Jour suivant', onclick: () => open(addDays(d, 1)) }, icon('r')),
+    ),
+    L.length > 1
+      ? h(
+          'div.its',
+          { role: 'group', 'aria-label': 'Activités du jour' },
+          L.map(y => {
+            const b = itemRow(y, d, () => open(d, null, y.key));
+            b.setAttribute('aria-pressed', String(y === x));
+            return b;
+          }),
+        )
+      : null,
     h(
       'div.grid',
       proposals('c12').filter((_, i) => S.proposals[i].date === d),
-      h(
-        'section.panel.hero',
-        { cls: r ? 'c12' : 'c7', 'data-hero': d },
-        h('p.lb', KIND[w.kind]),
-        h('h1', w.skipped ? h('s', w.title) : w.title),
-        h('p.muted', w.skipped ? 'Remplacée par un repos.' : w.why),
-        facts(w),
-        !r && !w.skipped ? skyLine(d, true) : null,
-        cueLine(w),
-        profile(w),
-        h(
-          'div.row',
-          !w.skipped && !r ? sendBtn(w, 'main') : null,
-          h('button.btn', { onclick: () => editForm(w) }, 'Modifier'),
-          n >= 0
-            ? h(
-                'button.btn',
-                {
-                  cls: S.link?.src === 'garmin' && !r ? 'main' : null,
-                  onclick: () => fitHelp(w, `${w.date} ${w.title}.fit`.replace(/[^\p{L}\d ._-]/gu, '').replace(/ +/g, ' ')),
-                },
-                'Fichier Garmin (.fit)',
+      !x
+        ? panel(
+            'Rien ce jour-là',
+            S.plan ? 'Jour de repos' : null,
+            'c12',
+            h('div.row', h('button.btn', { onclick: () => addSheet(d) }, icon('plus'), 'Ajouter une activité')),
+          )
+        : x.t === 'w'
+          ? runDay(x.w, d)
+          : x.t === 'x'
+            ? freeDay(
+                d,
+                S.runs.filter(r => M[x.w.id].ids.includes(r.id)),
+                x.w,
               )
-            : null,
-        ),
-        n >= 0 && !r ? watchNote(w) : null,
-        n < 0 && !r && !w.skipped ? h('p.note', 'Séance non courue. Inutile de la rattraper : reprends le plan où il en est.') : null,
-      ),
-      r ? evalPanels(w, r) : panel('Le détail', null, 'c5', stepsList(w.steps)),
-      r ? null : routePanel(w, 'c7'),
-      w.kind === 'C' ? raceCard(w) : null,
+            : x.t === 'r'
+              ? freeDay(d, [x.r])
+              : x.t === 'g'
+                ? gymPanels(x.g)
+                : otherDay(x.o),
     ),
+    x ? h('div.row.top', h('button.btn', { onclick: () => addSheet(d) }, icon('plus'), 'Ajouter une activité ce jour')) : null,
   ];
 }

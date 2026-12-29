@@ -11,7 +11,7 @@ export function shoeOf(r) {
   if (r.meta?.shoe !== undefined) return r.meta.shoe || null;
   const L = pairs().filter(s => s.since <= r.date && (!s.off || (s.until && r.date <= s.until)));
   if (!L.length) return null;
-  const w = S.workouts.find(x => M[x.id]?.date === r.date),
+  const w = S.workouts.find(x => M[x.id]?.ids.includes(r.id)),
     k = w?.kind || (r.km >= 18 ? 'L' : 'E');
   return (
     L.filter(s => s.use.includes(k))

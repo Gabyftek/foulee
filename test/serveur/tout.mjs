@@ -227,8 +227,8 @@ c = new C1({ name: 'test', version: '1' });
 await c.connect(tr);
 const tools = (await c.listTools()).tools;
 t(
-  'ancien protocole : 11 outils annotés',
-  tools.length === 11 &&
+  'ancien protocole : 12 outils annotés',
+  tools.length === 12 &&
     tools.every(x => x.annotations.title && typeof x.annotations.readOnlyHint === 'boolean' && x.inputSchema.type === 'object') &&
     /entraîneur/.test(c.getInstructions()),
 );
@@ -334,7 +334,7 @@ await c2.connect(
   }),
 );
 const l2 = await c2.listTools();
-t('nouveau protocole : outils', l2.tools.length === 11);
+t('nouveau protocole : outils', l2.tools.length === 12);
 r = await c2.callTool({ name: 'voir_seance', arguments: { date: D[3] } });
 t('nouveau protocole : appel', /Commentaire enregistré le/.test(r.content[0].text));
 console.log('    version négociée :', c2.getNegotiatedProtocolVersion?.() ?? c2.getServerVersion?.());
@@ -611,6 +611,93 @@ console.log('Étape au bouton Lap et itinéraires');
   t('déjà envoyé : pas de deuxième envoi', !(await A('coros/push', { id: w0.id, today })).route);
   await A('routes/delete', { id });
   t('itinéraire supprimé', (await A('state')).routes.length === 0);
+}
+console.log('Plusieurs activités par jour');
+{
+  let q = await A('state');
+  const nx = q.workouts.filter(w => w.date > today && !w.skipped && w.kind !== 'C'),
+    a = nx[0],
+    b = nx[1],
+    now_ = async () => (await A('state')).workouts,
+    slot = async w => (await now_()).find(x => x.id === w.id);
+  await A('workouts/move', { id: b.id, date: a.date, add: true });
+  let W = (await now_()).filter(w => w.date === a.date);
+  t('deux séances le même jour', W.length === 2);
+  await A('coros/push', { id: a.id, today });
+  await A('coros/push', { id: b.id, today });
+  t('les deux sur la montre, chacune la sienne', (await slot(a)).watch === 'ok' && (await slot(b)).watch === 'ok');
+  await A('coros/push', { id: a.id, today });
+  t('renvoi : mise à jour, l’autre intacte', (await slot(a)).watch === 'ok' && (await slot(b)).watch === 'ok');
+  await A('workouts/move', { id: b.id, date: b.date });
+  q = await A('state');
+  t(
+    'déplacée : son ancien envoi est signalé',
+    q.strays.some(s => s.date === a.date && s.title === b.title && s.id) || q.workouts.some(w => w.date === a.date && w.watch === 'other'),
+  );
+  for (const s of q.strays) await A('coros/forget', { date: s.date, slot: s.id });
+  t('envoi oublié un par un', !(await A('state')).strays.length && (await slot(a)).watch === 'ok');
+  t(
+    'autres sports relevés',
+    q.others
+      .map(o => o.kind)
+      .sort()
+      .join() === 'natation,renfo,velo' &&
+      q.others.find(o => o.kind === 'velo').km === 32.18 &&
+      !q.runs.some(r => r.name === 'Salle'),
+  );
+  // Renforcement
+  const G1 = { title: 'Gainage', items: [{ n: 'Planche', sets: 3, s: 45, rest: 30 }] };
+  const d1 = add(today, 1);
+  const { ids } = await A('gym/save', { session: G1, dates: [d1, add(today, 8)] });
+  q = await A('state');
+  t('renfo répété sur deux semaines', ids.length === 2 && q.gym.length === 2 && q.gym[0].min > 0);
+  await A('gym/save', { session: { ...q.gym[0], done: { at: 1, sec: 900, rpe: 6 }, note: 'Dur' } });
+  t('séance validée', (await A('state')).gym[0].done.rpe === 6);
+  await A('gym/save', { session: G1, model: true });
+  t('modèle gardé à part', (await A('state')).models.length === 1 && (await A('state')).gym.length === 2);
+  t('séance vide refusée', await fails(A('gym/save', { session: { title: 'x', items: [] }, dates: [d1] }), /exercice/));
+  t('la séance d’un autre est intouchable', await fails(Z('gym/save', { session: { ...q.gym[0] } }), /introuvable/));
+  await Z('gym/delete', { id: ids[0] });
+  t('ni effaçable', (await A('state')).gym.length === 2);
+  // Claude
+  r = await call('voir_plan', {});
+  t('Claude voit le renfo dans le plan', /renforcement « Gainage »/.test(r.t));
+  r = await call('proposer_renfo', {
+    date: d1,
+    titre: 'Hanches',
+    exercices: 'Pont fessier 3 x 15, repos 30 s\nTruc 12 bidule',
+    raison: 'Stabilité.',
+  });
+  t('exercice illisible refusé', r.e && /bidule/.test(r.t));
+  await call('proposer_renfo', { date: d1, titre: 'Hanches', exercices: 'Pont fessier 3 x 15, repos 30 s', raison: 'Stabilité.' });
+  let pr = (await A('state')).proposals.find(p => p.action === 'renfo');
+  await A('proposals', { id: pr.id, ok: true });
+  t(
+    'renfo proposé puis accepté',
+    (await A('state')).gym.some(g => g.title === 'Hanches' && g.date === d1),
+  );
+  await A('workouts/move', { id: b.id, date: a.date, add: true });
+  r = await call('proposer_modification', { date: a.date, action: 'repos', raison: 'Fatigue.' });
+  t('deux séances : Claude doit préciser laquelle', r.e && /Précise/.test(r.t));
+  await call('proposer_modification', { date: a.date, action: 'repos', raison: 'Fatigue.', seance: b.title });
+  await call('proposer_modification', {
+    date: a.date,
+    action: 'ajouter',
+    raison: 'Volume.',
+    titre: 'Footing du soir',
+    etapes: '5 km facile à 5:30',
+  });
+  const ps = (await A('state')).proposals.filter(p => p.date === a.date);
+  t('les deux propositions coexistent', ps.length === 2);
+  for (const p of ps) await A('proposals', { id: p.id, ok: true });
+  W = (await now_()).filter(w => w.date === a.date);
+  t(
+    'la bonne séance au repos, une autre ajoutée',
+    W.length === 3 && W.find(w => w.id === b.id).skipped && !W.find(w => w.id === a.id).skipped,
+  );
+  await A('workouts/delete', { id: W.find(w => w.title === 'Footing du soir').id });
+  await A('workouts/save', { workout: { ...W.find(w => w.id === b.id), date: b.date, skipped: false } });
+  await A('gym/delete', { ids: (await A('state')).gym.map(g => g.id) });
 }
 console.log('Tracés');
 {

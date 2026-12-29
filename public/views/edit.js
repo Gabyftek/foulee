@@ -54,10 +54,20 @@ const UNIT = {
   },
   pace: { text: fPace, read: tRead, min: 120, max: 899, step: () => 1, mode: 'text' },
   bpm: { text: String, read: t => (/^\s*\d+\s*$/.test(t) ? +t : null), min: 60, max: 230, step: () => 1, mode: 'numeric' },
+  reps: { text: String, read: t => (/^\s*\d+\s*$/.test(t) ? +t : null), min: 1, max: 500, step: () => 1, mode: 'numeric' },
+  rest: { text: tText, read: tRead, min: 0, max: 900, step: () => 15 },
+  kg: {
+    text: v => fNum(v, 1),
+    read: t => (/^\s*\d+([.,]\d+)?\s*(kg)?\s*$/i.test(t) ? parseFloat(t.replace(',', '.')) : null),
+    min: 0,
+    max: 500,
+    step: v => (v < 20 ? 1 : 2.5),
+    mode: 'decimal',
+  },
   rep: { text: String, read: t => (/^\s*\d+\s*$/.test(t) ? +t : null), min: 1, max: 20, step: () => 1, mode: 'numeric' },
 };
 /* Champ avec moins et plus. Un appui long fait défiler la valeur. */
-function stepper(label, unit, value, change, after) {
+export function stepper(label, unit, value, change, after) {
   const U = UNIT[unit],
     i = h('input.n', { type: 'text', inputmode: U.mode || 'text', value: U.text(value), 'aria-label': label, autocomplete: 'off' });
   let v = value,
@@ -167,6 +177,7 @@ export function editForm(w, day) {
     date = h('input', { type: 'date', value: w?.date || day || today() }),
     title = h('input', { value: w?.title || '', maxlength: 100, 'aria-label': 'Titre de la séance', placeholder: 'Titre de la séance' });
   let kind = w?.kind || 'E',
+    at = w?.at || '',
     // Le titre et le type suivent les blocs tant que la personne ne les a pas choisis elle-même.
     autoT = nw || /^\d+ × /.test(w.title) || w.title === 'Footing facile',
     autoK = nw,
@@ -539,14 +550,13 @@ export function editForm(w, day) {
     list.querySelector('.blk.on')?.scrollIntoView({ block: 'center', behavior: still() ? 'auto' : 'smooth' });
   };
   const store = async (x, msg) => {
-    const taken = (nw || x.date !== w.date) && S.workouts.find(y => y.date === x.date && y.id !== w?.id);
-    if (taken) throw new Error(`Une séance est déjà prévue ce jour-là : « ${taken.title} ». Choisis une autre date.`);
+    const same = (nw || x.date !== w.date) && S.workouts.find(y => y.date === x.date && y.id !== w?.id && !y.skipped);
     await api(nw ? 'workouts' : 'workouts/save', { workout: x });
     dirty = false;
     d.close();
     if (location.hash.startsWith('#seance/') && !location.hash.endsWith(x.date)) open(x.date);
     await quiet();
-    toast(msg);
+    toast(same ? `${msg.split('.')[0]}, en plus de « ${same.title} ».` : msg);
   };
   const saveAll = act(async () => {
     document.activeElement?.blur?.();
@@ -565,6 +575,7 @@ export function editForm(w, day) {
         kind,
         title: title.value.trim() || I.autoTitle(steps, T.km),
         date: date.value,
+        at: at || undefined,
         steps,
         km: Math.max(0.1, +T.km.toFixed(1)),
         sec: Math.round(T.sec),
@@ -619,7 +630,19 @@ export function editForm(w, day) {
     top: [prev, nums],
     body: [
       F('Titre', title),
-      h('div.stack', F('Date', date), kinds),
+      h(
+        'div.stack',
+        F('Date', date),
+        kinds,
+        h(
+          'div.fld',
+          h('span.lb', 'Moment'),
+          seg('Moment de la journée', { '': 'Peu importe', m: 'Matin', s: 'Soir' }, at, k => {
+            at = k;
+            dirty = true;
+          }),
+        ),
+      ),
       h(
         'details.more.txt',
         { ontoggle: e => e.target.open && document.activeElement !== txt && fill() },

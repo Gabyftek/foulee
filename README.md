@@ -49,6 +49,12 @@ Choisis l'adresse définitive avant d'inviter du monde : si elle change, il faud
 
 Un compte suit une seule montre à la fois.
 
+## Plusieurs activités par jour et renforcement
+
+- Un même jour peut contenir plusieurs courses (matin, soir), des séances de renforcement et les autres sports relevés par la montre. Dans le plan, déposer une séance sur un jour pris propose d'échanger ou de courir deux fois.
+- **Renforcement** : séances prêtes, exercices au choix ou texte collé, répétition chaque semaine, modèles, puis un suivi pas à pas avec minuteur. Une séance de force enregistrée par la montre valide celle du jour.
+- COROS et Garmin ne permettent pas à une autre appli d'envoyer une séance de renforcement sur la montre.
+
 ## Ajouter un plan
 
 Dans **Plan**, choisis « Ajouter un plan » :

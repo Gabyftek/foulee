@@ -26,8 +26,8 @@ async function read(r) {
   }
   return (ready[r.id] = t);
 }
-export function tracePanel(date, cls) {
-  const L = S.runs.filter(r => r.date === date).sort((a, b) => b.km - a.km);
+export function tracePanel(date, cls, ids) {
+  const L = S.runs.filter(r => r.date === date && (!ids || ids.includes(r.id))).sort((a, b) => b.km - a.km);
   if (!L.length) return null;
   const r = L.find(x => x.id === pick) || L[0],
     body = h('div.trc'),
@@ -56,7 +56,7 @@ export function tracePanel(date, cls) {
     L.length > 1
       ? seg('Sortie', Object.fromEntries(L.map(x => [x.id, `${x.name}, ${fKm(x.km)}`])), r.id, k => {
           pick = k;
-          body.closest('.panel').replaceWith(tracePanel(date, cls));
+          body.closest('.panel').replaceWith(tracePanel(date, cls, ids));
         })
       : null,
     body,

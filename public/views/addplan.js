@@ -450,7 +450,7 @@ export function importForm(given, draft) {
               h('p.small', 'Le reste sera importé. Corrige le texte puis relance la lecture, ou complète les séances ensuite.'),
             )
           : null,
-        r.twice ? h('p.small.muted', `${r.twice} jour${r.twice > 1 ? 's ont' : ' a'} deux séances : elles sont réunies en une.`) : null,
+        r.twice ? h('p.small.muted', `${r.twice} jour${r.twice > 1 ? 's ont' : ' a'} plusieurs séances.`) : null,
         r.notes.length
           ? h('p.small.muted', `Récupération non précisée pour ${new Set(r.notes.map(x => x.date)).size} séance(s) : réglée sur 1 min 30.`)
           : null,

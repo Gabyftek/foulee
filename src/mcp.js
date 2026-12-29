@@ -1,5 +1,6 @@
 // Point d'accès pour Claude (Model Context Protocol). Sans état : chaque demande porte tout ce qu'il faut.
 // Deux générations du protocole sont comprises : avec « initialize » (2025) et sans (2026-07-28).
+import { clean as cleanGym, parse as parseGym, line as gymLine } from '../public/lib/gym.js';
 import { Fail, json, limit, local, now } from './util.js';
 import { bearer } from './oauth.js';
 import { load, commentBody, saveComment, checkPlan, saveDraft, planMeta } from './claude.js';
@@ -14,7 +15,7 @@ import { build, PROMPT } from '../public/lib/import.js';
 const OLD = ['2025-11-25', '2025-06-18', '2025-03-26'],
   NEW = '2026-07-28',
   META = 'io.modelcontextprotocol/',
-  INFO = { name: 'foulee', title: 'Foulée', version: '3.3.0' };
+  INFO = { name: 'foulee', title: 'Foulée', version: '3.4.0' };
 const ABOUT = `Foulée est le carnet d'entraînement de course à pied de la personne : son plan, ses sorties, sa forme. Tu y joues le rôle de son entraîneur.
 Quand une tâche te réveille pour le coach : appelle demandes_du_coach, puis réponds à chaque demande avec l'outil indiqué.
 Pour commenter les séances : appelle seances_a_commenter, puis commenter_seance une fois par séance reçue, puis commenter_semaine si un bilan est demandé. Les commentaires s'affichent dans l'appli.
@@ -118,21 +119,40 @@ const TOOLS = [
       date: { ...DATE, description: 'Jour de la séance à changer, ou jour libre à remplir' },
       action: {
         type: 'string',
-        enum: ['remplacer', 'repos', 'deplacer'],
+        enum: ['remplacer', 'ajouter', 'repos', 'deplacer'],
         description:
-          'remplacer : nouvelle séance ce jour-là. repos : annuler la séance. deplacer : la mettre un autre jour (échange si le jour est pris)',
+          'remplacer : nouvelle séance à la place de celle prévue. ajouter : une course de plus ce jour-là, en gardant celles prévues. repos : annuler la séance. deplacer : la mettre un autre jour (échange si le jour est pris)',
       },
       raison: { type: 'string', maxLength: 400, description: 'Pourquoi, en une ou deux phrases adressées à la personne' },
-      titre: { type: 'string', maxLength: 100, description: 'Pour remplacer : titre court de la séance' },
+      seance: { type: 'string', maxLength: 120, description: 'Titre de la séance à changer, si plusieurs sont prévues ce jour-là' },
+      titre: { type: 'string', maxLength: 100, description: 'Pour remplacer ou ajouter : titre court de la séance' },
       etapes: {
         type: 'string',
         maxLength: 1000,
         description:
-          'Pour remplacer : étapes séparées par « + ». Exemples : « 10 km facile à 4:35-5:00 » ; « 3 km échauffement + 5 x 1000 m à 3:30 récup 90 s + 2 km retour au calme ». Allures en min:s par km.',
+          'Pour remplacer ou ajouter : étapes séparées par « + ». Exemples : « 10 km facile à 4:35-5:00 » ; « 3 km échauffement + 5 x 1000 m à 3:30 récup 90 s + 2 km retour au calme ». Allures en min:s par km.',
       },
       nouvelle_date: { ...DATE, description: 'Pour déplacer : nouveau jour' },
     },
     ['date', 'action', 'raison'],
+    'add',
+  ),
+  tool(
+    'proposer_renfo',
+    'Proposer une séance de renforcement',
+    'Propose une séance de renforcement musculaire, de gainage ou de mobilité pour aujourd’hui ou un jour à venir. La personne l’accepte ou la refuse dans l’appli. Place-la loin d’une séance dure ou de la sortie longue, et reste simple si elle débute. Jamais pour travailler une zone douloureuse.',
+    {
+      date: DATE,
+      titre: { type: 'string', maxLength: 80, description: 'Titre court, par exemple « Gainage et hanches »' },
+      exercices: {
+        type: 'string',
+        maxLength: 4000,
+        description:
+          'Un exercice par ligne : « Squat 3 x 12 à 20 kg, repos 1 min » ; « Planche 3 x 45 s, repos 30 s » ; « Fente arrière 3 x 10 par côté, repos 60 s »',
+      },
+      raison: { type: 'string', maxLength: 300, description: 'À quoi sert cette séance, en une phrase adressée à la personne' },
+    },
+    ['date', 'titre', 'exercices', 'raison'],
     'add',
   ),
   tool(
@@ -335,6 +355,35 @@ const run = {
     );
     return `Plan déposé : ${c.n} séances, du ${c.from} au ${c.to}. Volumes par semaine : ${c.weeks.map(w => w.km).join(', ')} km.${c.warn.length ? `\nÀ vérifier, et à corriger en renvoyant le plan si ce n'est pas voulu :\n${c.warn.map(x => '- ' + x).join('\n')}` : ''}\nDis à la personne d'ouvrir Foulée, page Plan, pour le relire et l'utiliser. Son plan actuel n'a pas changé.`;
   },
+  async proposer_renfo({ env, u, a, wait }) {
+    const d = day(a.date),
+      { today } = await load(env, u, 1),
+      raison = String(a.raison || '')
+        .trim()
+        .slice(0, 400);
+    if (d < today) throw new Fail(400, 'Choisis aujourd’hui ou un jour à venir.');
+    if (!raison) throw new Fail(400, 'Explique à quoi sert cette séance.');
+    const r = parseGym(String(a.exercices || '').slice(0, 4000));
+    if (r.bad.length) throw new Fail(400, `Exercices non compris : ${r.bad.slice(0, 4).join(' ; ')}`);
+    let g;
+    try {
+      g = cleanGym({ title: a.titre, items: r.items, why: raison });
+    } catch (e) {
+      throw new Fail(400, e.message);
+    }
+    await env.DB.prepare(`INSERT INTO proposals VALUES(?,?,?,?,'new',?)`)
+      .bind(crypto.randomUUID(), u.id, d, JSON.stringify({ action: 'renfo', raison, avant: null, apres: g }), now())
+      .run();
+    wait(
+      notify(env, u.id, 'claude', {
+        title: 'Claude propose une séance de renfo',
+        body: `${g.title}, ${g.min} min`,
+        url: '/#jour',
+        tag: 'proposition',
+      }),
+    );
+    return `Proposition enregistrée : ${g.title}, environ ${g.min} min. ${g.items.map(gymLine).join(' ; ')}. La personne doit l'accepter dans Foulée.`;
+  },
   async proposer_modification({ env, u, a, wait }) {
     const d = day(a.date),
       { S, D, today } = await load(env, u, 60);
@@ -344,9 +393,16 @@ const run = {
       .trim()
       .slice(0, 400);
     if (!raison) throw new Fail(400, 'Explique la raison du changement.');
-    const w = S.workouts.find(x => x.date === d),
-      p = { action: a.action, raison, avant: w ? { id: w.id, title: w.title, km: w.km } : null };
-    if (a.action === 'remplacer') {
+    const W = S.workouts.filter(x => x.date === d && !D.M[x.id]),
+      nm = String(a.seance || '')
+        .trim()
+        .toLowerCase(),
+      add = a.action === 'ajouter',
+      w = add ? null : nm ? W.find(x => x.title.toLowerCase() === nm) || W.find(x => x.title.toLowerCase().includes(nm)) : W[0];
+    if (!add && W.length > 1 && !(nm && w))
+      throw new Fail(400, `Plusieurs séances le ${d}. Précise seance : ${W.map(x => `« ${x.title} »`).join(' ou ')}.`);
+    const p = { action: a.action, raison, avant: w ? { id: w.id, title: w.title, km: w.km } : null };
+    if (a.action === 'remplacer' || add) {
       const best = D.best,
         r = build(
           d,
@@ -371,9 +427,11 @@ const run = {
         p.vers = day(a.nouvelle_date, 'nouvelle_date');
         if (p.vers < today || p.vers === d) throw new Fail(400, 'Choisis un autre jour, à venir.');
       }
-    } else throw new Fail(400, 'action : remplacer, repos ou deplacer.');
+    } else throw new Fail(400, 'action : remplacer, ajouter, repos ou deplacer.');
     await env.DB.batch([
-      env.DB.prepare(`UPDATE proposals SET status='old' WHERE user_id=? AND date=? AND status='new'`).bind(u.id, d),
+      env.DB.prepare(
+        `UPDATE proposals SET status='old' WHERE user_id=?1 AND date=?2 AND status='new' AND COALESCE(json_extract(data,'$.avant.id'),'')=?3 AND json_extract(data,'$.action')<>'renfo'`,
+      ).bind(u.id, d, w?.id || ''),
       env.DB.prepare(`INSERT INTO proposals VALUES(?,?,?,?,'new',?)`).bind(crypto.randomUUID(), u.id, d, JSON.stringify(p), now()),
     ]);
     wait(notify(env, u.id, 'claude', { title: 'Claude propose un changement', body: raison, url: '/#jour', tag: 'proposition' }));

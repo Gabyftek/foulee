@@ -22,6 +22,11 @@ async function file(env, x) {
     w.rpe = w.note = null;
     w.why = '';
   });
+  S.gym.forEach(g => {
+    g.note = null;
+    if (g.done) g.done.rpe = null;
+  });
+  S.others = [];
   S.comments = [];
   S.chat = [];
   if (JSON.parse(x.profile).partage.forme) Object.values(S.daily).forEach(d => (d.feel = null));
@@ -66,7 +71,7 @@ ${u.name} te demande un avis pour ${x.name}, le relira, puis le lui enverra.
 
 # Demande ${a.id} : ${wk ? `bilan de la semaine du ${d}` : `avis sur la séance du ${d}`} de ${x.name}
 - Écris à ${x.name}, en tutoyant, à partir de ses seules données. Ne parle jamais des séances, du niveau ou des objectifs de ${u.name}, et ne compare pas les deux.
-- N'utilise ni voir_seance, ni voir_forme, ni voir_plan, ni commenter_seance, ni commenter_semaine, ni proposer_modification : ces outils concernent ${u.name}.
+- N'utilise ni voir_seance, ni voir_forme, ni voir_plan, ni commenter_seance, ni commenter_semaine, ni proposer_modification, ni proposer_renfo : ces outils concernent ${u.name}.
 - Termine par avis_membre avec demande=${a.id} et prenom="${x.name}".
 ${left ? `- Rappelle ensuite demandes_du_coach : ${left} autre(s) demande(s) attendent.` : '- Puis arrête-toi.'}
 

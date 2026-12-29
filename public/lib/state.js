@@ -5,7 +5,7 @@ import * as X from './context.js';
 import { today } from './ui.js';
 export const S = { user: null, day: today(), span: '90' };
 /* D : plan actif, meilleure référence, allures, seuils (ctx) et séances rattachées (M). */
-export let D = { ctx: {}, M: {} },
+export let D = { ctx: {}, M: {}, G: {} },
   ctx = {},
   M = {};
 const BOX = 'foulee-etat';
@@ -39,6 +39,9 @@ function put(txt) {
   Object.assign(S, d);
   S.routes ||= [];
   S.chat ||= [];
+  S.gym ||= [];
+  S.models ||= [];
+  S.others ||= [];
   // La montre reliée, COROS ou Garmin, sous une seule forme pour l'affichage.
   const src = d.coros ? 'coros' : d.garmin ? 'garmin' : null;
   S.link = src && { ...d[src], src, brand: src === 'coros' ? 'COROS' : 'Garmin' };
@@ -82,7 +85,8 @@ export const forget = () => {
   return self.caches ? Promise.all([BOX, 'foulee-traces'].map(k => caches.delete(k))).catch(() => {}) : null;
 };
 /* ---------- Raccourcis ---------- */
-export const wOn = d => S.workouts.find(w => w.date === d),
+/* La séance principale du jour. */
+export const wOn = d => X.mainOn(S, d),
   ev = w => M[w.id] && A.evaluate(w, M[w.id].act, ctx),
   bestRef = () => D.best,
   /* Allures du niveau actuel, plutôt que celles du plan en cours : un nouveau plan ne doit pas hériter de l'ancien. */

@@ -381,7 +381,7 @@ function side(t) {
           '',
           W.map(w =>
             row(w.title, `${w.date === t ? 'Aujourd’hui' : cap(fDate(w.date, { weekday: 'long', day: 'numeric' }))}, ${fKm(w.km)}`, () =>
-              open(w.date),
+              open(w.date, null, w.id),
             ),
           ),
         )

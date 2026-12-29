@@ -235,7 +235,9 @@ function move() {
     { kind, dir, from: card, to: () => (kind === 'back' ? from.d && find(from.d) : $('.hero[data-hero]')) },
   );
 }
-const open = (d, el) => {
+const open = (d, el, key) => {
+    S.pick = key ? { d, key } : null;
+    if (location.hash === '#seance/' + d) return render();
     hand = el || null;
     location.hash = 'seance/' + d;
   },

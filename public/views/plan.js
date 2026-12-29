@@ -2,26 +2,70 @@
 import * as P from '../lib/plan.js';
 import * as I from '../lib/import.js';
 import * as T from '../lib/plantools.js';
-import { S, ctx, M, api, load, ev, wOn, toSend, setPref, bestRef } from '../lib/state.js';
+import { S, ctx, M, api, load, ev, toSend, setPref, bestRef } from '../lib/state.js';
 import { h, J, today, short, fDate, fTime, pTime, cap, act, icon, toast, sheet, ask, F, opt, save, seg } from '../lib/ui.js';
 import { open, quiet, render, week } from '../lib/nav.js';
 import { RACES } from '../lib/context.js';
 import { still, swap } from '../lib/motion.js';
-import { panel, tile, DELTA, KC, when } from './parts.js';
+import { line as gymLine } from '../lib/gym.js';
+import { panel, tile, when, dayItems, itemEnd } from './parts.js';
+import { addSheet } from './day.js';
+import { gymWeek } from './gym.js';
 import { addPlan, planForm, bars, takeSemi, draftPanel } from './addplan.js';
-import { editForm } from './edit.js';
 import { coachHint, coachLog } from './coach.js';
 const { fPace, fKm, addDays, monday, dow } = P;
 
 /* ---------- Déplacer une séance ---------- */
 let held = null; // vrai juste après un déplacement au doigt : le toucher ne doit pas ouvrir la séance
-const card = (id, d) => document.querySelector(id ? `.ses[data-id="${id}"]` : `.cell[data-date="${d}"] .ses`);
-async function moveTo(id, date) {
-  const w = S.workouts.find(x => x.id === id),
-    o = wOn(date);
+const card = id => document.querySelector(`.ses[data-id="${id}"]`);
+const say = d => fDate(d, { weekday: 'long', day: 'numeric', month: 'long' });
+async function moveGym(g, date) {
+  const from = g.date;
+  await api('gym/save', { session: g, dates: [date] });
+  await quiet();
+  toast(`« ${g.title} » déplacé au ${say(date)}.`, {
+    label: 'Annuler',
+    fn: () => api('gym/save', { session: g, dates: [from] }).then(quiet, e => toast(e.message)),
+  });
+}
+/* Le jour est pris : échanger, ou courir deux fois. */
+const both = (w, L, date) =>
+  new Promise(r => {
+    const pick = (t, s, v) =>
+        h(
+          'button.pick',
+          {
+            type: 'button',
+            onclick: () => {
+              r(v);
+              d.close();
+            },
+          },
+          h('b', t),
+          h('span.small.muted', s),
+        ),
+      d = sheet(
+        cap(say(date)),
+        h(
+          'div.stack',
+          h('p', `${L.length > 1 ? 'Des séances sont déjà prévues' : `« ${L[0].title} » est déjà prévue`} ce jour-là.`),
+          pick('Faire les deux le même jour', `« ${w.title} » s’ajoute à la journée`, 'add'),
+          L.length === 1 ? pick('Échanger les deux séances', `« ${L[0].title} » passe au ${say(w.date)}`, 'swap') : null,
+        ),
+      );
+    d.addEventListener('close', () => r(null));
+  });
+async function moveTo(id, date, how) {
+  const g = S.gym.find(x => x.id === id);
+  if (g) return g.date === date ? null : moveGym(g, date);
+  const w = S.workouts.find(x => x.id === id);
   if (!w || w.date === date) return;
-  const from = w.date;
-  await api('workouts/move', { id, date });
+  const there = S.workouts.filter(x => x.date === date);
+  how ||= there.length ? await both(w, there, date) : 'move';
+  if (!how) return;
+  const from = w.date,
+    o = how === 'swap' ? there[0] : null;
+  await api('workouts/move', { id, date, add: how !== 'swap' });
   await load();
   // Les cartes glissent jusqu'à leur nouvelle place.
   const L = [id, o?.id].filter(Boolean);
@@ -35,10 +79,12 @@ async function moveTo(id, date) {
   toast(
     o
       ? 'Les deux séances ont échangé leur jour.'
-      : `Séance déplacée au ${fDate(date, { weekday: 'long', day: 'numeric', month: 'long' })}.`,
+      : there.length
+        ? `Deux courses prévues le ${say(date)}.`
+        : `Séance déplacée au ${say(date)}.`,
     {
       label: 'Annuler',
-      fn: () => moveTo(id, from).catch(e => toast(e.message)),
+      fn: () => moveTo(id, from, o ? 'swap' : 'add').catch(e => toast(e.message)),
     },
   );
 }
@@ -126,10 +172,8 @@ function grab(b, id) {
   });
 }
 function cell(d) {
-  const w = wOn(d),
+  const L = dayItems(d),
     t = today(),
-    e = w && ev(w),
-    free = !w && S.runs.filter(r => r.date === d),
     over = v => x => {
       x.preventDefault();
       x.currentTarget.classList.toggle('over', v);
@@ -137,7 +181,7 @@ function cell(d) {
   const c = h(
     'div.cell',
     {
-      cls: (d === t ? 'now ' : '') + (w ? '' : 'rest'),
+      cls: (d === t ? 'now ' : '') + (L.length ? '' : 'rest'),
       'data-date': d,
       ondragover: over(true),
       ondragleave: over(false),
@@ -147,43 +191,40 @@ function cell(d) {
         moveTo(x.dataTransfer.getData('text/plain'), d).catch(z => toast(z.message));
       },
     },
-    h('span.cd', J[dow(d)] + ' ' + +d.slice(8)),
+    h('span.cd', h('b', J[dow(d)]), h('span.n', +d.slice(8))),
+    h(
+      'div.cl-s',
+      L.length
+        ? L.map(x => {
+            const own = x.t === 'w' || x.t === 'g',
+              b = h(
+                'button.ses',
+                {
+                  type: 'button',
+                  cls: 'k-' + x.c + (x.ok ? ' ok' : ''),
+                  draggable: own ? 'true' : null,
+                  'data-id': own ? x.key : null,
+                  'data-day': d,
+                  ondragstart: own ? e => e.dataTransfer.setData('text/plain', x.key) : null,
+                  onclick: e => {
+                    if (!held) open(d, e.currentTarget, x.key);
+                  },
+                },
+                h('b', x.off ? h('s', x.title) : x.title),
+                h('span.n.small', x.t === 'g' ? `${x.g.min} min` : x.sub),
+                h('span.st', x.w && S.cm['j:' + (M[x.w.id]?.date || d)] ? icon('talk') : null, itemEnd(x)),
+              );
+            if (own) grab(b, x.key);
+            return b;
+          })
+        : h(
+            'button.rst',
+            { type: 'button', onclick: () => addSheet(d), 'aria-label': `Ajouter une activité le ${say(d)}` },
+            'Repos',
+            icon('plus'),
+          ),
+    ),
   );
-  if (w) {
-    const b = h(
-      'button.ses',
-      {
-        type: 'button',
-        cls: 'k-' + KC[w.kind],
-        draggable: 'true',
-        'data-id': w.id,
-        'data-day': d,
-        ondragstart: x => x.dataTransfer.setData('text/plain', w.id),
-        onclick: x => {
-          if (!held) open(d, x.currentTarget);
-        },
-      },
-      h('b', w.skipped ? h('s', w.title) : w.title),
-      h('span.n.small', fKm(w.km)),
-      h(
-        'span.st',
-        e ? h('span', { class: 'pill n ' + DELTA[e.tone] }, e.v) : d < t && !w.skipped ? h('span.pill.mu', 'manquée') : null,
-        S.cm['j:' + (M[w.id]?.date || d)] ? icon('talk') : null,
-        w.watch === 'ok' && d >= t ? icon('watch') : null,
-      ),
-    );
-    grab(b, w.id);
-    c.append(b);
-  } else
-    c.append(
-      free.length
-        ? h(
-            'button.ses.free',
-            { type: 'button', 'data-day': d, onclick: x => open(d, x.currentTarget) },
-            h('span.small', `Libre, ${fKm(free.reduce((x, r) => x + r.km, 0))}`),
-          )
-        : h('span.small.muted', 'Repos'),
-    );
   return c;
 }
 
@@ -636,7 +677,7 @@ export function vPlan() {
             'button.btn',
             {
               onclick: act(async () => {
-                for (const s of S.strays) await api('coros/forget', { date: s.date });
+                for (const s of S.strays) await api('coros/forget', { date: s.date, slot: s.id });
                 await quiet();
               }),
             },
@@ -700,7 +741,7 @@ export function vPlan() {
       'p.small.muted.hint',
       h('span.only-w', 'Fais glisser une séance sur un autre jour pour la déplacer.'),
       h('span.only-m', 'Appuie longuement sur une séance, puis fais-la glisser pour la déplacer.'),
-      ' Si le jour est pris, elles échangent leur place.',
+      ' Si le jour est pris, tu choisis entre échanger et courir deux fois.',
     ),
     h(
       'div.weeks',
@@ -709,6 +750,7 @@ export function vPlan() {
           km = ws.reduce((x, w) => x + (w.skipped ? 0 : w.km), 0),
           done = S.runs.filter(r => r.date >= m && r.date <= addDays(m, 6)).reduce((x, r) => x + r.km, 0),
           i = p.weeks?.find(w => w.monday === m),
+          gym = gymWeek(m),
           seen = m <= t && S.runs.some(r => r.date >= m && r.date <= addDays(m, 6));
         return h(
           'details.wk',
@@ -725,6 +767,7 @@ export function vPlan() {
             h(
               'span.n',
               m <= t ? h('span', h('b', String(Math.round(done))), h('span.muted', ` / ${Math.round(km)} km`)) : `${Math.round(km)} km`,
+              gym.n ? h('span.muted.small', m <= t ? `, renfo ${gym.did}/${gym.n}` : `, ${gym.n} renfo`) : null,
             ),
             h('div.meter', h('i.b-cy', { w: m <= t ? Math.min(100, km ? (done / km) * 100 : 0) + '%' : '0' })),
           ),
@@ -747,7 +790,7 @@ export function vPlan() {
     ),
     h(
       'div.row.top',
-      h('button.btn', { onclick: () => editForm(null, t) }, icon('plus'), 'Ajouter une séance'),
+      h('button.btn', { onclick: () => addSheet(t) }, icon('plus'), 'Ajouter une activité'),
       h(
         'button.btn',
         {
@@ -818,6 +861,19 @@ function ics() {
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
       'PRODID:-//Foulee//FR',
+      ...S.gym
+        .filter(g => g.date >= today())
+        .flatMap(g => [
+          'BEGIN:VEVENT',
+          `UID:${g.id}@foulee`,
+          'DTSTAMP:' + stamp,
+          'DTSTART;VALUE=DATE:' + dt(g.date),
+          'DTEND;VALUE=DATE:' + dt(addDays(g.date, 1)),
+          'SUMMARY:' + esc(`${g.title} (${g.min} min)`),
+          'DESCRIPTION:' + esc(g.items.map(gymLine).join('\n')),
+          'TRANSP:TRANSPARENT',
+          'END:VEVENT',
+        ]),
       ...S.workouts
         .filter(w => w.date >= today() && !w.skipped)
         .flatMap(w => [

@@ -1,3 +1,4 @@
+import { clean as cleanGym } from '../public/lib/gym.js';
 import { decode, encode, length, climb, thumb, gpx, slug } from '../public/lib/route.js';
 import { Fail, rand, sha, same, now, isDate, json, all, limit, DAY } from './util.js';
 import { schema, TABLES, EXPORT } from './schema.js';
@@ -96,10 +97,19 @@ function workout(w) {
     ...(w.rpe ? { rpe: Math.max(1, Math.min(10, w.rpe | 0)) } : {}),
     ...(typeof w.route === 'string' && /^[\w-]{8,40}$/.test(w.route) ? { route: w.route } : {}),
     ...(w.note ? { note: String(w.note).slice(0, 1000) } : {}),
+    ...(w.at === 'm' || w.at === 's' ? { at: w.at } : {}),
     steps: w.steps.map(s => (s.rep ? { rep: Math.max(1, Math.min(20, s.rep | 0)), sets: (s.sets || []).slice(0, 6).map(step) } : step(s))),
   };
   return [w.date, JSON.stringify(data)];
 }
+/* Séance de renfo vérifiée, avec une erreur lisible. */
+const gymOf = g => {
+  try {
+    return cleanGym(g);
+  } catch (e) {
+    throw new Fail(400, e.message);
+  }
+};
 /* Un itinéraire : tracé compressé, points choisis, altitudes régulières. Distance et dénivelé sont recalculés ici. */
 const spot = p => {
   if (!p) return null;
@@ -163,18 +173,16 @@ const exec = (env, q, ...b) =>
     .bind(...b)
     .run();
 /* Déplace une séance ; si le jour visé est pris, les deux séances échangent leur date. */
-async function move(env, u, wid, date) {
+/* add : la séance s'ajoute à celles du jour. Sinon, si une seule occupe ce jour, les deux échangent leur place. */
+async function move(env, u, wid, date, add) {
   if (!isDate(date)) throw new Fail(400, 'Date incorrecte.');
   const w = await one(env, 'SELECT id, plan_id, date FROM workouts WHERE id=? AND user_id=?', wid, u.id);
   if (!w) throw new Fail(404, 'Séance introuvable.');
+  const there = await all(env, 'SELECT id FROM workouts WHERE user_id=? AND plan_id=? AND date=? AND id<>?', u.id, w.plan_id, date, w.id);
   await env.DB.batch([
-    env.DB.prepare('UPDATE workouts SET date=? WHERE user_id=? AND plan_id=? AND date=? AND id<>?').bind(
-      w.date,
-      u.id,
-      w.plan_id,
-      date,
-      w.id,
-    ),
+    ...(there.length === 1 && !add
+      ? [env.DB.prepare('UPDATE workouts SET date=? WHERE id=? AND user_id=?').bind(w.date, there[0].id, u.id)]
+      : []),
     env.DB.prepare('UPDATE workouts SET date=? WHERE id=? AND user_id=?').bind(date, w.id, u.id),
   ]);
 }
@@ -198,6 +206,7 @@ const erase = (env, uid, source) =>
       source,
     ),
     env.DB.prepare('DELETE FROM activities WHERE user_id=? AND source=?').bind(uid, source),
+    env.DB.prepare('DELETE FROM others WHERE user_id=? AND source=?').bind(uid, source),
     env.DB.prepare('UPDATE daily SET health=NULL WHERE user_id=?').bind(uid),
     env.DB.prepare(`UPDATE users SET profile=json_remove(profile,?) WHERE id=?`).bind('$.' + source, uid),
   ]);
@@ -471,11 +480,33 @@ const priv = {
     return { ok: true };
   },
   'POST /api/workouts/move': async ({ env, u, b }) => {
-    await move(env, u, String(b.id), b.date);
+    await move(env, u, String(b.id), b.date, b.add === true);
     return { ok: true };
   },
   'POST /api/workouts/delete': async ({ env, u, b }) => {
     await env.DB.prepare('DELETE FROM workouts WHERE id=? AND user_id=?').bind(String(b.id), u.id).run();
+    return { ok: true };
+  },
+  /* ---------- Renforcement ---------- */
+  'POST /api/gym/save': async ({ env, u, b }) => {
+    const g = b.session || {},
+      j = JSON.stringify(gymOf(g)),
+      dates = b.model ? [''] : [...new Set(Array.isArray(b.dates) && b.dates.length ? b.dates : [g.date])];
+    if (!b.model && (!dates.every(isDate) || dates.length > 30)) throw new Fail(400, 'Choisis une date.');
+    if (g.id) {
+      const r = await one(env, 'UPDATE gym SET date=?, data=? WHERE id=? AND user_id=? RETURNING id', dates[0], j, String(g.id), u.id);
+      if (!r) throw new Fail(404, 'Séance introuvable.');
+      return { id: r.id };
+    }
+    if ((await one(env, 'SELECT COUNT(*) n FROM gym WHERE user_id=?', u.id)).n + dates.length > 2000)
+      throw new Fail(400, 'Trop de séances enregistrées.');
+    const L = dates.map(d => [id(), d]);
+    await env.DB.batch(L.map(([i, d]) => env.DB.prepare('INSERT INTO gym VALUES(?,?,?,?,?)').bind(i, u.id, d, j, now())));
+    return { id: L[0][0], ids: L.map(x => x[0]) };
+  },
+  'POST /api/gym/delete': async ({ env, u, b }) => {
+    const L = (Array.isArray(b.ids) ? b.ids : [b.id]).slice(0, 30).map(String);
+    await exec(env, 'DELETE FROM gym WHERE user_id=? AND id IN (SELECT value FROM json_each(?))', u.id, JSON.stringify(L));
     return { ok: true };
   },
   'POST /api/coros/connect': async ({ env, u, b, url }) => {
@@ -509,10 +540,10 @@ const priv = {
       }
     return r;
   },
-  /* Oublie un envoi sans réponse (id), ou une séance que la personne a supprimée elle-même dans COROS (date). */
+  /* Oublie un envoi sans réponse (id), ou une séance que la personne a supprimée elle-même dans COROS (date et slot). */
   'POST /api/coros/forget': async ({ env, u, b }) => {
     if (b.id) await exec(env, 'UPDATE workouts SET watch=NULL WHERE id=? AND user_id=?', String(b.id), u.id);
-    if (isDate(b.date)) await exec(env, 'DELETE FROM slots WHERE user_id=? AND date=?', u.id, b.date);
+    if (isDate(b.date) && b.slot) await exec(env, 'DELETE FROM sent WHERE user_id=? AND date=? AND id=?', u.id, b.date, String(b.slot));
     return { ok: true };
   },
   /* Dépose un itinéraire dans la bibliothèque COROS. */
@@ -667,8 +698,13 @@ const priv = {
     if (!b.ok) return { ok: true };
     const p = JSON.parse(r.data),
       plan = await one(env, 'SELECT id FROM plans WHERE user_id=? AND active=1', u.id),
-      w = plan && (await one(env, 'SELECT id, data FROM workouts WHERE user_id=? AND plan_id=? AND date=?', u.id, plan.id, r.date));
-    if (!plan || (p.avant && w?.id !== p.avant.id))
+      W = plan ? await all(env, 'SELECT id, data FROM workouts WHERE user_id=? AND plan_id=? AND date=?', u.id, plan.id, r.date) : [],
+      w = p.avant ? W.find(x => x.id === p.avant.id) : null;
+    if (p.action === 'renfo') {
+      await exec(env, 'INSERT INTO gym VALUES(?,?,?,?,?)', id(), u.id, r.date, JSON.stringify(gymOf(p.apres)), now());
+      return { ok: true };
+    }
+    if (!plan || (p.avant && !w) || (p.action === 'remplacer' && !p.avant && W.length))
       throw new Fail(409, 'Le plan a changé depuis : cette proposition ne peut plus s’appliquer.');
     if (p.action === 'deplacer') await move(env, u, w.id, p.vers);
     else if (p.action === 'repos')

@@ -1,6 +1,7 @@
 // Contexte d'entraînement partagé entre l'interface et le serveur, et dossiers en clair que Claude lit pour commenter.
 import * as P from './plan.js';
 import * as A from './analysis.js';
+import { gymDone, line, SPORTS } from './gym.js';
 const { fPace, fKm, fDur, addDays, diffDays, monday } = P;
 const nf = (x, d = 0) => P.fNum(x, d),
   sum = (a, f) => a.reduce((t, x) => t + (f(x) || 0), 0),
@@ -46,15 +47,39 @@ export function derive(S, today) {
       .map(d => d.rhr)
       .filter(Boolean);
   ctx.rest = rh.length ? Math.min(...rh) : 50;
-  return { plan, best, paces, ctx, M: A.match(S.workouts, S.runs, today) };
+  return { plan, best, paces, ctx, M: A.match(S.workouts, S.runs, today), G: gymDone(S.gym || [], S.others || []) };
 }
-/* Une journée : la séance prévue ou rattachée, et ce qui a été couru. */
+const RANK = { C: 0, Q: 1, L: 2, E: 3 };
+/* Séances d'un jour dans l'ordre où elles se courent : matin, sans précision, soir ; puis la plus exigeante. */
+export const onDay = (S, d) =>
+  S.workouts
+    .filter(w => w.date === d)
+    .sort((a, b) => (({ m: 0, s: 2 })[a.at] ?? 1) - ({ m: 0, s: 2 }[b.at] ?? 1) || RANK[a.kind] - RANK[b.kind]);
+/* La séance principale d'un jour : la plus exigeante de celles qui ne sont pas au repos. */
+export const mainOn = (S, d) =>
+  S.workouts.filter(w => w.date === d).sort((a, b) => !!a.skipped - !!b.skipped || RANK[a.kind] - RANK[b.kind] || b.km - a.km)[0];
+/* Sorties d'un jour qui ne comptent pour aucune séance. */
+export const freeRuns = (S, X, d) => {
+  const ids = new Set(Object.values(X.M).flatMap(m => (m.date === d ? m.ids : [])));
+  return S.runs.filter(r => r.date === d && !ids.has(r.id));
+};
+/* Une journée : ses séances prévues ou rattachées, et ce qui a été couru. w : la principale, all : toutes. */
 export function dayOf(S, X, date) {
-  const w = S.workouts.find(w => X.M[w.id]?.date === date) || S.workouts.find(w => w.date === date) || null,
-    m = w && X.M[w.id],
-    d = m ? m.date : date,
-    runs = S.runs.filter(r => r.date === d);
-  return { w, runs, date: d, act: m ? m.act : runs.length ? A.dayTotal(runs) : null, moved: m?.moved || 0 };
+  const here = S.workouts.filter(w => X.M[w.id]?.date === date),
+    W = here.length ? here : onDay(S, date),
+    d = !here.length && W.length && !S.runs.some(r => r.date === date) ? (W.map(w => X.M[w.id]?.date).find(Boolean) ?? date) : date,
+    rank = w => (X.M[w.id] ? 0 : 10) + (w.skipped ? 5 : 0) + RANK[w.kind],
+    w = [...W].sort((a, b) => rank(a) - rank(b))[0] || null,
+    runs = S.runs.filter(r => r.date === d),
+    m = w && X.M[w.id];
+  return {
+    w,
+    all: d === date ? [...new Set([...W, ...onDay(S, date).filter(x => !X.M[x.id] || X.M[x.id].date === date)])] : W,
+    runs,
+    date: d,
+    act: m ? m.act : runs.length ? A.dayTotal(runs) : null,
+    moved: m?.moved || 0,
+  };
 }
 export const commentKey = (S, X, date) => 'j:' + dayOf(S, X, date).date;
 /* Jours courus sans commentaire, du plus ancien au plus récent. */
@@ -71,16 +96,51 @@ export function pendingWeek(S, today) {
 
 /* ---------- Dossiers en clair ---------- */
 export function dossier(S, X, date, today, full = true) {
-  const { w, runs, act: a, moved, date: d } = dayOf(S, X, date),
-    { ctx } = X,
-    L = [`### ${long(date)} (date : ${date})`];
+  const D = dayOf(S, X, date),
+    free = freeRuns(S, X, D.date),
+    gym = (S.gym || []).filter(g => g.date === D.date),
+    oth = (S.others || []).filter(o => o.date === D.date && !Object.values(X.G || {}).some(g => g.watch?.id === o.id)),
+    solo = D.all.length < 2 && (!free.length || !X.M[D.w?.id]);
+  const parts = solo
+    ? [one(S, X, D, date, today, full)]
+    : [
+        ...D.all.map((w, i) => {
+          const m = X.M[w.id];
+          return `Séance ${i + 1} sur ${D.all.length}${w.at ? (w.at === 'm' ? ', le matin' : ', le soir') : ''}.\n${one(S, X, { w, runs: S.runs.filter(r => m?.ids.includes(r.id)), date: m?.date || date, act: m?.act || null, moved: m?.moved || 0 }, date, today, full)}`;
+        }),
+        ...(free.length
+          ? [
+              `En plus, hors plan.\n${one(S, X, { w: null, runs: free, date: D.date, act: A.dayTotal(free), moved: 0 }, date, today, full, true)}`,
+            ]
+          : []),
+      ];
+  const h = healthLine(S.daily[D.date]);
+  return [
+    `### ${long(date)} (date : ${date})`,
+    ...parts,
+    ...gym.map(g => gymText(g, X.G?.[g.id], D.date >= today)),
+    ...oth.map(otherText),
+    D.act && h ? `Ce matin-là : ${h}.` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+export const gymText = (g, done, ahead) => {
+  const sec = done?.sec || done?.watch?.sec;
+  return `Renforcement ${quote(g.title)}, environ ${g.min} min${done ? ` : fait${sec ? ` en ${fDur(Math.round(sec / 60) * 60)}` : ''}${done.rpe ? `, effort ${done.rpe}/10` : ''}` : ahead ? ' : prévu' : ' : non validé'}. Exercices : ${g.items.map(line).join(' ; ')}.${g.note ? ` Note : ${quote(g.note)}` : ''}`;
+};
+const otherText = o =>
+  `Autre activité : ${SPORTS[o.kind].toLowerCase()}, ${fDur(Math.round(o.sec / 60) * 60)}${o.km ? `, ${fKm(o.km)}` : ''}${o.hr ? `, FC moyenne ${o.hr} bpm` : ''}.`;
+function one(S, X, { w, runs, act: a, moved, date: d }, date, today, full, extra) {
+  const { ctx } = X,
+    L = [];
   if (w) {
     L.push(
       `Prévu : ${quote(w.title)}, ${KIND[w.kind].toLowerCase()}, ${fKm(w.km)}, environ ${fDur(Math.round(w.sec / 60) * 60)}.${moved ? ` Séance prévue le ${w.date}, courue ${moved > 0 ? 'le lendemain' : 'la veille'}.` : ''}`,
       `Étapes prévues : ${P.stepLines(w.steps).join(' ; ')}.`,
     );
     if (w.why) L.push(`But : ${quote(w.why)}`);
-  } else L.push(S.plans.length && X.plan ? 'Prévu : rien ce jour-là, sortie libre.' : 'Aucun plan actif.');
+  } else if (!extra) L.push(S.plans.length && X.plan ? 'Prévu : rien ce jour-là, sortie libre.' : 'Aucun plan actif.');
   if (!a) {
     L.push(w?.skipped ? 'Séance mise au repos par la personne.' : date >= today ? 'Séance à venir.' : 'Séance non courue.');
     return L.join('\n');
@@ -131,8 +191,6 @@ export function dossier(S, X, date, today, full = true) {
     );
   if (w?.rpe || w?.note)
     L.push(`Ressenti noté : ${w.rpe ? `effort ${w.rpe}/10` : ''}${w.note ? `${w.rpe ? ', ' : ''}${quote(w.note)}` : ''}.`);
-  const h = healthLine(S.daily[d]);
-  if (h) L.push(`Ce matin-là : ${h}.`);
   if (full && a.laps.length > 1)
     L.push(
       'Tours (distance, allure réelle, allure à plat, FC moyenne/max, D+) : ' +
@@ -217,8 +275,17 @@ export function planText(S, X, from, to) {
   return W.length
     ? W.map(
         w =>
-          `- ${long(w.date, { weekday: 1 })} ${w.date} : ${quote(w.title)} (${KIND[w.kind].toLowerCase()}, ${fKm(w.km)})${w.skipped ? ' [mise au repos]' : X.M[w.id] ? ' [courue]' : ''} : ${P.stepLines(w.steps).join(' ; ')}`,
-      ).join('\n')
+          `- ${long(w.date, { weekday: 1 })} ${w.date} : ${quote(w.title)} (${KIND[w.kind].toLowerCase()}, ${fKm(w.km)})${w.skipped ? ' [mise au repos]' : X.M[w.id] ? ' [courue]' : ''}${w.at ? (w.at === 'm' ? ' [matin]' : ' [soir]') : ''} : ${P.stepLines(w.steps).join(' ; ')}`,
+      )
+        .concat(
+          (S.gym || [])
+            .filter(g => g.date >= from && g.date <= to)
+            .map(
+              g =>
+                `- ${long(g.date, { weekday: 1 })} ${g.date} : renforcement ${quote(g.title)}, ${g.min} min${X.G?.[g.id] ? ' [fait]' : ''}`,
+            ),
+        )
+        .join('\n')
     : 'Aucune séance prévue sur cette période.';
 }
 export function weekText(S, X, m, today) {
@@ -227,11 +294,11 @@ export function weekText(S, X, m, today) {
     `## Semaine du ${long(m)} (lundi : ${m})`,
     weekLine(S, m),
     ...days
-      .filter(d => S.runs.some(r => r.date === d) || S.workouts.some(w => w.date === d))
+      .filter(d => [S.runs, S.workouts, S.gym || [], S.others || []].some(L => L.some(x => x.date === d)))
       .filter(d => {
         // Une séance courue la veille ou le lendemain apparaît à la date où elle a été courue.
-        const w = S.workouts.find(x => x.date === d);
-        return !(w && X.M[w.id]?.moved && !S.runs.some(r => r.date === d));
+        const W = S.workouts.filter(x => x.date === d);
+        return !(W.length && W.every(w => X.M[w.id]?.moved) && ![S.runs, S.gym || [], S.others || []].some(L => L.some(r => r.date === d)));
       })
       .map(d => dossier(S, X, d, today, false)),
     '',
@@ -243,7 +310,7 @@ export const PLAN_RULES = `Comment construire le plan :
 - Pars du niveau et du volume réels de la personne, pas de ceux de son objectif. Si l'objectif est trop ambitieux pour le temps disponible, dis-le franchement et propose un plan réaliste.
 - Première semaine proche du volume moyen récent, puis au plus 10 % de plus par semaine, avec une semaine allégée toutes les 3 ou 4 semaines.
 - Environ 80 % du temps en aisance. Jamais deux séances dures deux jours de suite, ni une séance dure la veille de la sortie longue.
-- Respecte le nombre de jours et les jours impossibles. Une seule séance par jour.
+- Respecte le nombre de jours et les jours impossibles. Une séance par jour, sauf si la personne demande de courir deux fois le même jour ou court déjà plus de 90 km par semaine.
 - Avant une course : une à deux semaines d'affûtage, et la course elle-même à sa date.
 - Des allures précises, cohérentes avec les records et l'allure au seuil. Les footings restent vraiment lents.
 - Si une douleur ou une blessure est signalée, reste prudent, ne pose pas de diagnostic, et conseille l'avis d'un professionnel de santé.`;
@@ -281,6 +348,7 @@ Va vite : j'attends la réponse sur mon téléphone. Les données utiles sont d�
 Pour mes messages :
 - Réponds d'abord à la question. Deux à cinq phrases suffisent le plus souvent, en texte simple, sans titre ni gras.
 - Pour changer une séance à venir, utilise proposer_modification si je le demande ou si c'est nécessaire, puis dis-le en une phrase dans ta réponse. J'accepte ou je refuse dans Foulée : ne dis jamais que le plan a déjà changé.
+- Pour du renforcement, utilise proposer_renfo.
 - N'écris un plan entier que si je le demande clairement.
 - Douleur dans la poitrine, malaise, essoufflement anormal ou trouble soudain : dis-moi d'arrêter l'effort et d'appeler le 15 ou le 112. Douleur qui dure ou qui fait boiter : repos et avis médical.
 - Ni régime restrictif ni objectif de perte de poids. Si je parle d'un mal-être ou d'un rapport difficile à la nourriture, réponds avec soin et oriente-moi vers un professionnel de santé.

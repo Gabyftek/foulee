@@ -1,3 +1,5 @@
+import { keepOthers } from './others.js';
+import { corosKind } from '../public/lib/gym.js';
 import { Fail, seal, open, rand, sha, now, all } from './util.js';
 import * as R from './parse.js';
 import { sigOf } from './state.js';
@@ -251,6 +253,11 @@ async function session(env, user, fn, mark = true) {
     await env.DB.prepare('UPDATE coros SET busy=0 WHERE user_id=?').bind(user.id).run();
   }
 }
+/* Vélo, natation, renfo, marche, ski, yoga… */
+const OTHERS = [
+  104, 105, 200, 201, 202, 203, 204, 205, 299, 300, 301, 400, 401, 402, 500, 501, 502, 503, 700, 701, 800, 801, 802, 900, 901, 902, 903,
+  904, 905, 906, 1000, 1002, 1003, 1005, 1006, 1200, 9901,
+];
 const ymd = d => d.replaceAll('-', '');
 /* Lit les sorties entre deux dates, les enregistre, et renvoie les jours où une sortie vient d'apparaître. */
 async function pull(env, user, cl, a, b) {
@@ -282,18 +289,36 @@ async function pull(env, user, cl, a, b) {
     );
   }
   if (db.length) await env.DB.batch(db);
+  // Les autres sports ne doivent jamais empêcher les courses d'arriver. La première fois, on remonte six mois.
+  try {
+    if (!(await env.DB.prepare('SELECT 1 FROM others WHERE user_id=? AND source=? LIMIT 1').bind(user.id, 'coros').first()))
+      a = [a, addDays(b, -180)].sort()[0];
+    const o = R.records(await cl.call('querySportRecords', { startDate: ymd(a), endDate: ymd(b), sportTypeCodes: OTHERS, limit: 200 }));
+    await keepOthers(
+      env,
+      user.id,
+      'coros',
+      a,
+      b,
+      o.list.filter(x => !R.RUNS.includes(x.sport)).map(x => ({ ...x, kind: corosKind(x.sport) })),
+      o.total < 200 && o.list.length === o.total,
+    );
+  } catch (e) {
+    if (e.dead || e.status === 429) throw e;
+    console.error('coros autres', String(e.message).slice(0, 120));
+  }
   return [...new Set(runs.filter(x => !had.has(x.id)).map(x => x.date))].sort();
 }
 /* Une séance effacée dans l'appli COROS n'est plus considérée comme envoyée. */
 async function verify(env, user, cl, today) {
-  const S = await all(env, 'SELECT date, id FROM slots WHERE user_id=? AND date>=? ORDER BY date', user.id, today);
+  const S = await all(env, 'SELECT date, id FROM sent WHERE user_id=? AND date>=? ORDER BY date', user.id, today);
   if (!S.length) return;
   const ids = R.scheduled(await cl.call('queryTrainingSchedule', { startDate: ymd(today), endDate: ymd(S.at(-1).date) }));
   // Au moins un numéro reconnu, ou un calendrier vide : sinon la réponse n'est pas comprise et rien ne change.
   if (!ids || (ids.size && !S.some(s => ids.has(s.id)))) return;
-  const gone = S.filter(s => !ids.has(s.id)).map(s => s.date);
+  const gone = S.filter(s => !ids.has(s.id)).map(s => s.id);
   if (gone.length)
-    await env.DB.prepare('DELETE FROM slots WHERE user_id=? AND date IN (SELECT value FROM json_each(?))')
+    await env.DB.prepare('DELETE FROM sent WHERE user_id=? AND id IN (SELECT value FROM json_each(?))')
       .bind(user.id, JSON.stringify(gone))
       .run();
 }
@@ -418,7 +443,7 @@ export const lapsStep = (env, user, today) =>
     },
     false,
   );
-/* Dépose une séance dans COROS. Si Foulée y a déjà mis une séance ce jour-là, elle est remplacée, jamais doublée. */
+/* Dépose une séance dans COROS. Déjà envoyée, elle est mise à jour. Un envoi dont la séance a changé de jour est réutilisé : jamais de doublon. */
 /* Fichier .FIT d'une sortie : COROS donne une adresse temporaire, lue seulement si elle est chez COROS. */
 export async function original(env, user, a) {
   const txt = await session(env, user, cl => cl.call('queryActivityFitFileDownloadUrls', { labelId: a.id, sportType: a.sport }), false),
@@ -460,19 +485,30 @@ export const push = (env, user, w, today) =>
             throw new Fail(504, "COROS n'a pas confirmé l'envoi. Vérifie dans l'app COROS avant de recommencer.");
           }
         };
-      let slot = await env.DB.prepare('SELECT * FROM slots WHERE user_id=? AND date=?').bind(user.id, w.date).first(),
+      let slot = await env.DB.prepare(
+          `SELECT * FROM sent s WHERE user_id=?1 AND date=?2 AND (wid=?3 OR NOT EXISTS(SELECT 1 FROM workouts x JOIN plans p ON p.id=x.plan_id WHERE x.id=s.wid AND x.date=s.date AND x.user_id=?1 AND p.active=1)) ORDER BY wid<>?3 LIMIT 1`,
+        )
+          .bind(user.id, w.date, w.id)
+          .first(),
         text;
       if (slot)
         try {
           text = await put('updateScheduledWorkout', { date, idInPlan: slot.id, course });
         } catch (e) {
           if (!e.gone) throw e;
+          await env.DB.prepare('DELETE FROM sent WHERE user_id=? AND date=? AND id=?').bind(user.id, w.date, slot.id).run();
           slot = null; // effacée côté COROS : on la recrée
         }
       if (!slot) text = await put('createScheduledWorkout', { date, course });
-      const id = text.match(/idInPlan\W{0,6}(\d+)/i)?.[1] || slot?.id;
+      // La réponse peut aussi citer les autres séances du jour : on écarte celles déjà connues.
+      const known = new Set(
+          (await all(env, 'SELECT id FROM sent WHERE user_id=? AND date=? AND wid<>?', user.id, w.date, w.id)).map(x => x.id),
+        ),
+        id = [...text.matchAll(/idInPlan\W{0,6}(\d+)/gi)].map(m => m[1]).find(x => x === slot?.id || !known.has(x)) || slot?.id;
       if (!id) throw new Fail(502, "COROS a répondu sans confirmer l'envoi. Vérifie dans l'app COROS avant de recommencer.");
-      await env.DB.prepare('INSERT OR REPLACE INTO slots VALUES(?,?,?,?,?,?,?)')
+      if (slot && slot.id !== id)
+        await env.DB.prepare('DELETE FROM sent WHERE user_id=? AND date=? AND id=?').bind(user.id, w.date, slot.id).run();
+      await env.DB.prepare('INSERT OR REPLACE INTO sent VALUES(?,?,?,?,?,?,?)')
         .bind(user.id, w.date, id, w.id, data.title, sigOf(data), now())
         .run();
       return { ok: true, replaced: !!slot };

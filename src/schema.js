@@ -62,6 +62,15 @@ const STEPS = [
     `CREATE TABLE IF NOT EXISTS avis(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, author TEXT NOT NULL, k TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL)`,
     `CREATE INDEX IF NOT EXISTS av_author ON avis(author)`,
   ],
+  // 10 : plusieurs séances par jour (un envoi COROS par séance), renforcement (date vide : modèle de la personne), autres sports de la montre.
+  [
+    `CREATE TABLE IF NOT EXISTS sent(user_id TEXT NOT NULL, date TEXT NOT NULL, id TEXT NOT NULL, wid TEXT NOT NULL, title TEXT NOT NULL, sig TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(user_id, date, id))`,
+    `INSERT OR IGNORE INTO sent SELECT user_id, date, id, wid, title, sig, at FROM slots`,
+    `CREATE TABLE IF NOT EXISTS gym(id TEXT PRIMARY KEY, user_id TEXT NOT NULL, date TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS gy_user ON gym(user_id, date)`,
+    `CREATE TABLE IF NOT EXISTS others(user_id TEXT NOT NULL, id TEXT NOT NULL, source TEXT NOT NULL, date TEXT NOT NULL, start INTEGER NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, km REAL NOT NULL, sec INTEGER NOT NULL, hr INTEGER NOT NULL, PRIMARY KEY(user_id, id))`,
+    `CREATE INDEX IF NOT EXISTS ot_date ON others(user_id, date)`,
+  ],
 ];
 async function migrate(db) {
   let v = 0;
@@ -110,5 +119,21 @@ export const TABLES = [
   'hook',
   'asks',
   'avis',
+  'sent',
+  'gym',
+  'others',
 ];
-export const EXPORT = ['activities', 'daily', 'plans', 'workouts', 'comments', 'proposals', 'runmeta', 'routes', 'chat', 'avis'];
+export const EXPORT = [
+  'activities',
+  'daily',
+  'plans',
+  'workouts',
+  'comments',
+  'proposals',
+  'runmeta',
+  'routes',
+  'chat',
+  'avis',
+  'gym',
+  'others',
+];

@@ -82,6 +82,23 @@ http
       const L = runs.filter(r => r.d >= a && r.d <= b).sort((x, y) => y.start - x.start),
         from = +u.searchParams.get('start'),
         size = +u.searchParams.get('limit');
+      if (!u.searchParams.get('activityType'))
+        return J([
+          ...L.slice(from, from + size - 1).map(row),
+          ...(from
+            ? []
+            : [
+                {
+                  activityId: 77,
+                  activityName: 'Renfo',
+                  activityType: { typeKey: 'strength_training' },
+                  startTimeLocal: `${b} 18:00:00`,
+                  startTimeGMT: `${b} 17:00:00`,
+                  duration: 1800,
+                  averageHR: 110,
+                },
+              ]),
+        ]);
       return J(L.slice(from, from + size).map(row));
     }
     const f = path.match(/^\/download-service\/files\/activity\/(\d+)$/);

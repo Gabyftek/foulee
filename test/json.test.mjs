@@ -34,11 +34,12 @@ test('liste de séances à la française, étapes en texte', () => {
     ],
   });
   assert.equal(r.name, 'Prépa');
-  assert.equal(r.workouts.length, 2); // deux séances le 5 janvier réunies
+  assert.equal(r.workouts.length, 3); // deux séances le 5 janvier, gardées séparées
+  assert.deepEqual([r.workouts[0].date, r.workouts[1].date, r.workouts[1].at], ['2027-01-05', '2027-01-05', 's']);
   assert.equal(r.twice, 1);
   assert.match(L(r, 0), /6 × \(1 km 3:18–3:22 \/km, puis 1 min 30/);
-  assert.equal(r.workouts[1].kind, 'L');
-  assert.equal(r.workouts[1].km, 20);
+  assert.equal(r.workouts[2].kind, 'L');
+  assert.equal(r.workouts[2].km, 20);
 });
 test('semaines et jours nommés, repos ignorés', () => {
   const r = go({

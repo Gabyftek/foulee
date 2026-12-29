@@ -5,7 +5,8 @@ import { S, ctx, M, api, ev } from '../lib/state.js';
 import { h, J, today, short, fDate, nf, act, icon, toast } from '../lib/ui.js';
 import { ring } from '../lib/charts.js';
 import { week, quiet } from '../lib/nav.js';
-import { panel, tile, dayRow, claudeText, when } from './parts.js';
+import { panel, tile, dayRow, claudeText, when, dayItems, itemRow } from './parts.js';
+import { gymWeek } from './gym.js';
 import { activatePanel, asked, waitLine } from './chat.js';
 import { intensity } from './home.js';
 const { fKm, fPace, addDays, monday, diffDays, dow } = P;
@@ -44,6 +45,12 @@ export function vWeek(m) {
     api('comments/seen', { k }).catch(() => {});
     c.seen = 1;
   }
+  const extra = Array.from({ length: 7 }, (_, i) => addDays(m, i)).flatMap(d =>
+      dayItems(d)
+        .filter(x => x.t === 'g' || x.t === 'o')
+        .map(x => [d, x]),
+    ),
+    gym = gymWeek(m);
   const free = [...new Set(R.map(r => r.date))].filter(d => !did.some(w => M[w.id].date === d));
   const facts = [
     goal && km < goal * 0.8 && !now
@@ -89,6 +96,7 @@ export function vWeek(m) {
         ? tile('Séances', `${did.length} / ${on.length}`, 'faites', did.length === on.length ? 'good' : 'none')
         : tile('Sorties', days, 'jours courus'),
       avg != null ? tile('Note moyenne', avg, 'sur 100', avg >= 85 ? 'good' : avg >= 60 ? 'warn' : 'bad') : null,
+      gym.n ? tile('Renforcement', `${gym.did} / ${gym.n}`, 'faites', gym.did === gym.n ? 'good' : 'none') : null,
       up ? tile('Dénivelé', `${nf(up)} m`, 'cumulés', 'none') : null,
       usual
         ? tile(
@@ -145,6 +153,12 @@ export function vWeek(m) {
         'c8',
         h('div.wkb', { role: 'img', 'aria-label': 'Kilomètres par jour' }, dayBars(m, R, W)),
         h('div.list', W.map(dayRow)),
+        extra.length
+          ? h(
+              'div.its',
+              extra.map(([d, x]) => itemRow({ ...x, sub: `${J[dow(d)]} ${short(d)}, ${x.sub[0].toLowerCase() + x.sub.slice(1)}` }, d)),
+            )
+          : null,
         free.length
           ? h(
               'p.small.muted',
@@ -221,7 +235,11 @@ const ask = m =>
 function dayBars(m, R, W) {
   const D = Array.from({ length: 7 }, (_, i) => {
       const d = addDays(m, i);
-      return { d, km: R.filter(r => r.date === d).reduce((x, r) => x + r.km, 0), goal: W.find(w => w.date === d && !w.skipped)?.km || 0 };
+      return {
+        d,
+        km: R.filter(r => r.date === d).reduce((x, r) => x + r.km, 0),
+        goal: W.filter(w => w.date === d && !w.skipped).reduce((x, w) => x + w.km, 0),
+      };
     }),
     mx = Math.max(...D.map(x => Math.max(x.km, x.goal)), 1);
   return D.map((x, i) => {

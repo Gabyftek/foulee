@@ -49,31 +49,83 @@ function gapOf(laps) {
 /* Associe chaque séance à une journée courue : même date, sinon le lendemain ou la veille si ce jour est libre.
    La veille ne compte qu'une fois la journée prévue passée, et jamais avant le début du plan. */
 export function match(workouts, runs, today) {
-  const byDay = {};
-  runs.forEach(r => (byDay[r.date] ||= []).push(r));
-  const first = workouts.reduce((a, w) => (a && a < w.date ? a : w.date), ''),
-    planned = new Set(workouts.map(w => w.date)),
-    used = new Set(),
+  const byDay = {},
+    plan = {},
     res = {};
+  runs.forEach(r => (byDay[r.date] ||= []).push(r));
+  workouts.forEach(w => (plan[w.date] ||= []).push(w));
+  const first = workouts.reduce((a, w) => (a && a < w.date ? a : w.date), ''),
+    used = new Set(),
+    put = (w, d, moved, L) => (res[w.id] = { date: d, moved, act: dayTotal(L), ids: L.map(r => r.id) });
   const past = workouts.filter(w => w.date <= today && !w.skipped).sort((a, b) => (a.date < b.date ? -1 : 1));
-  for (const w of past)
-    if (byDay[w.date] && !used.has(w.date)) {
-      used.add(w.date);
-      res[w.id] = { date: w.date, moved: 0, act: dayTotal(byDay[w.date]) };
-    }
+  for (const d of new Set(past.map(w => w.date))) {
+    const W = past.filter(w => w.date === d),
+      R = byDay[d];
+    if (!R) continue;
+    used.add(d);
+    const L = W.length === 1 ? [pick(W[0], R)] : share(W, R);
+    W.forEach((w, i) => L[i].length && put(w, d, 0, L[i]));
+  }
   for (const w of past) {
     if (res[w.id]) continue;
     for (const o of [1, -1]) {
       const d = addDays(w.date, o);
       if (o < 0 && (w.date >= today || d < first)) continue;
-      if (d <= today && byDay[d] && !used.has(d) && !planned.has(d)) {
+      if (d <= today && byDay[d] && !used.has(d) && !plan[d]) {
         used.add(d);
-        res[w.id] = { date: d, moved: o, act: dayTotal(byDay[d]) };
+        put(w, d, o, pick(w, byDay[d]));
         break;
       }
     }
   }
   return res;
+}
+/* Une séance, plusieurs sorties : un échauffement enregistré à part compte avec elle, un footing en plus reste à part. */
+function pick(w, R) {
+  if (R.length < 2 || !w.km) return R;
+  const tot = sum(R, r => r.km),
+    best = R.reduce((a, r) => (Math.abs(r.km - w.km) < Math.abs(a.km - w.km) ? r : a));
+  return tot > w.km * 1.25 && Math.abs(best.km - w.km) < w.km * 0.2 ? [best] : R;
+}
+/* Plusieurs séances le même jour : chaque sortie va à la séance dont elle est la plus proche, sans en oublier. */
+function share(W, R) {
+  const when = w => (w.at === 'm' ? 0 : w.at === 's' ? 1 : null),
+    S = [...R].sort((a, b) => a.start - b.start),
+    n = W.length,
+    k = Math.min(S.length, 6);
+  let best = null,
+    low = Infinity;
+  // Toutes les répartitions possibles : au plus 6 sorties pour quelques séances.
+  // free : sorties en plus, laissées à part plutôt que forcées dans une séance.
+  const go = (i, A, free) => {
+    if (i === k) {
+      let c = free * 0.2;
+      A.forEach((L, j) => {
+        const km = sum(L, x => S[x].km);
+        c += L.length ? Math.abs(km - W[j].km) / Math.max(W[j].km, 1) + (L.length - 1) * 0.03 : 1;
+        const t = when(W[j]);
+        if (t != null && L.length && S.length > 1) c += Math.abs(L[0] / (S.length - 1) - t) * 0.1;
+      });
+      if (c < low - 1e-9) {
+        low = c;
+        best = A.map(L => [...L]);
+      }
+      return;
+    }
+    for (let j = 0; j < n; j++) {
+      A[j].push(i);
+      go(i + 1, A, free);
+      A[j].pop();
+    }
+    go(i + 1, A, free + 1);
+  };
+  if (n > 4) return W.map((_, j) => (S[j] ? [S[j]] : []));
+  go(
+    0,
+    W.map(() => []),
+    0,
+  );
+  return best.map(L => L.map(i => S[i]));
 }
 
 /* ---------- Évaluation prévu / réalisé : distance, allure en équivalent plat, fréquence cardiaque ---------- */

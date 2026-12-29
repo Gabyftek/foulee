@@ -1,5 +1,7 @@
 // Liaison Garmin par l'API personnelle : chaque personne colle sa propre clé, en lecture seule.
 // Points d'accès : ceux de l'API « Garmin Connect Personal ». Elle ne permet pas d'écrire dans la montre.
+import { keepOthers } from './others.js';
+import { garminKind } from '../public/lib/gym.js';
 import { Fail, seal, open, now, isDate, all } from './util.js';
 import { parseFit, readFiles } from '../public/lib/fit.js';
 import { addDays } from '../public/lib/plan.js';
@@ -218,6 +220,36 @@ async function pull(env, user, cl, a, b) {
     );
   }
   if (db.length) await env.DB.batch(db);
+  // Les autres sports ne doivent jamais empêcher les courses d'arriver. La première fois, on remonte six mois.
+  try {
+    if (!(await env.DB.prepare('SELECT 1 FROM others WHERE user_id=? AND source=? LIMIT 1').bind(user.id, 'garmin').first()))
+      a = [a, addDays(b, -180)].sort()[0];
+    const L = [];
+    let end = false;
+    for (let start = 0; start < 400 && !end; start += 100) {
+      const page = await cl.get('/activitylist-service/activities/search/activities', { startDate: a, endDate: b, start, limit: 100 });
+      if (!Array.isArray(page)) break;
+      L.push(...page);
+      end = page.length < 100;
+    }
+    const mine = new Set(runs.map(r => r.id));
+    await keepOthers(
+      env,
+      user.id,
+      'garmin',
+      a,
+      b,
+      L.map(x => ({
+        ...activity(x),
+        kind: garminKind(x.activityType?.typeKey || ''),
+        run: /run/.test(x.activityType?.typeKey || ''),
+      })).filter(x => !x.run && !mine.has(x.id)),
+      end,
+    );
+  } catch (e) {
+    if (e.dead || e.status === 429) throw e;
+    console.error('garmin autres', String(e.message).slice(0, 120));
+  }
   return [...new Set(runs.filter(x => !had.has(x.id)).map(x => x.date))].sort();
 }
 

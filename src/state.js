@@ -6,7 +6,29 @@ const day = n => new Date(Date.now() + n * DAY * 1000).toISOString().slice(0, 10
 export async function state(env, u, days = 400) {
   const since = day(-days),
     q = (s, ...b) => env.DB.prepare(s).bind(...b),
-    [plans, ws, runs, daily, coros, comments, props, grants, hook, meta, slots, subs, garmin, routes, host, draft, chat, asks, avis] = (
+    [
+      plans,
+      ws,
+      runs,
+      daily,
+      coros,
+      comments,
+      props,
+      grants,
+      hook,
+      meta,
+      slots,
+      subs,
+      garmin,
+      routes,
+      host,
+      draft,
+      chat,
+      asks,
+      avis,
+      gym,
+      others,
+    ] = (
       await env.DB.batch([
         q('SELECT id, data, active, created FROM plans WHERE user_id=? ORDER BY created DESC', u.id),
         q(
@@ -29,7 +51,7 @@ export async function state(env, u, days = 400) {
           u.id,
           since,
         ),
-        q('SELECT date, wid, title, sig FROM slots WHERE user_id=? AND date>=? ORDER BY date', u.id, day(-1)),
+        q('SELECT date, id, wid, title, sig FROM sent WHERE user_id=? AND date>=? ORDER BY date', u.id, day(-1)),
         q('SELECT COUNT(*) n FROM pushsubs WHERE user_id=?', u.id),
         q('SELECT synced, full, error FROM garmin WHERE user_id=?', u.id),
         q(`SELECT id, created, json_remove(data,'$.line','$.alt','$.via') data FROM routes WHERE user_id=? ORDER BY created DESC`, u.id),
@@ -41,19 +63,30 @@ export async function state(env, u, days = 400) {
           'SELECT a.id, a.user_id uid, a.k, a.body, a.created, x.name FROM avis a JOIN users x ON x.id=a.user_id WHERE a.author=? ORDER BY a.id',
           u.id,
         ),
+        q('SELECT id, date, data FROM gym WHERE user_id=? AND (date=? OR date>=?) ORDER BY date, created', u.id, '', since),
+        q(
+          'SELECT id, source, date, start, kind, name, km, sec, hr FROM others WHERE user_id=? AND date>=? ORDER BY date, start',
+          u.id,
+          since,
+        ),
       ])
     ).map(r => r.results);
   const M = Object.fromEntries(meta.map(m => [m.id, JSON.parse(m.data)])),
-    at = Object.fromEntries(slots.map(s => [s.date, s])),
     P = plans.map(p => ({ id: p.id, active: p.active, created: p.created, ...JSON.parse(p.data) }));
+  // Chaque séance retrouve son envoi COROS. Un envoi resté sans séance ce jour-là sera réutilisé par la prochaine, jamais doublé.
+  const here = new Set(ws.map(w => w.id + w.date)),
+    lost = slots.filter(s => !here.has(s.wid + s.date));
   const workouts = ws.map(w => {
     const d = JSON.parse(w.data),
-      s = at[w.date];
+      s = slots.find(x => x.wid === w.id && x.date === w.date),
+      i = s || d.skipped ? -1 : lost.findIndex(x => x.date === w.date);
+    if (i >= 0) lost.splice(i, 1);
     // ok : la montre a la bonne version. stale : elle a l'ancienne. other : une autre séance occupe ce jour dans COROS.
-    const watch = w.watch ? 'unsure' : !s ? null : s.wid !== w.id ? 'other' : s.sig === '' || s.sig === sigOf(d) ? 'ok' : 'stale';
+    const watch = w.watch ? 'unsure' : s ? (s.sig === '' || s.sig === sigOf(d) ? 'ok' : 'stale') : i >= 0 ? 'other' : null;
     return { ...d, id: w.id, date: w.date, watch };
   });
-  const busy = new Set(workouts.filter(w => !w.skipped).map(w => w.date));
+  const off = new Set(workouts.filter(w => w.skipped).map(w => w.id + w.date)),
+    G = gym.map(g => ({ ...JSON.parse(g.data), id: g.id, date: g.date }));
   return {
     user: { name: u.name, email: u.email, admin: !!u.admin, host: host[0]?.name || null, profile: JSON.parse(u.profile) },
     coros: coros[0] || null,
@@ -61,7 +94,10 @@ export async function state(env, u, days = 400) {
     plans: P.filter(p => p.active >= 0).map(p => ({ ...p, active: p.active === 1 })),
     trash: P.filter(p => p.active < 0).map(({ id, name, deletedAt, raceDate }) => ({ id, name, deletedAt, raceDate })),
     workouts,
-    strays: slots.filter(s => !busy.has(s.date)).map(s => ({ date: s.date, title: s.title })),
+    strays: [...lost, ...slots.filter(s => off.has(s.wid + s.date))].map(s => ({ date: s.date, id: s.id, title: s.title })),
+    gym: G.filter(g => g.date),
+    models: G.filter(g => !g.date),
+    others,
     runs: runs.map(r => (M[r.id] ? { ...r, meta: M[r.id] } : r)),
     daily: Object.fromEntries(daily.map(d => [d.date, { ...JSON.parse(d.health || '{}'), feel: d.feel ? JSON.parse(d.feel) : null }])),
     comments: comments.map(c => ({ ...c, body: JSON.parse(c.body) })),

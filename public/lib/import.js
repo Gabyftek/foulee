@@ -691,27 +691,21 @@ function fromAny(root, c) {
   };
 }
 const EN = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
-/* Deux séances le même jour n'en font qu'une : Foulée compare la journée entière au prévu. */
-function oneADay(r) {
+/* Plusieurs séances le même jour restent séparées. La même écrite deux fois ne compte qu'une fois. */
+function sameDay(r) {
   const by = {};
-  for (const w of r.workouts) {
-    const o = by[w.date];
-    if (!o) by[w.date] = w;
-    else {
-      const top = ['C', 'Q', 'L', 'E'].find(k => k === o.kind || k === w.kind);
-      by[w.date] = {
-        ...o,
-        kind: top,
-        title: `${o.title} + ${w.title}`.slice(0, 120),
-        steps: [...o.steps, ...w.steps].slice(0, 20),
-        km: +(o.km + w.km).toFixed(1),
-        sec: o.sec + w.sec,
-      };
-      (r.twice ||= new Set()).add(w.date);
-    }
-  }
-  r.workouts = Object.values(by);
-  r.twice = r.twice?.size || 0;
+  r.workouts = r.workouts.filter(w => {
+    const L = (by[w.date] ||= []);
+    if (L.some(o => o.title === w.title && JSON.stringify(o.steps) === JSON.stringify(w.steps))) return false;
+    L.push(w);
+    return true;
+  });
+  const D = Object.values(by).filter(L => L.length > 1);
+  D.flat().forEach(w => {
+    if (/\bmatin\b/i.test(w.title)) w.at = 'm';
+    else if (/\b(soir|apr[eè]s-midi)\b/i.test(w.title)) w.at = 's';
+  });
+  r.twice = D.length;
   return r;
 }
 function readJson(t) {
@@ -843,7 +837,7 @@ export function parsePlan(raw, c) {
       );
   } else r = fromText(t, { ...c, comma: /^date\s*,/i.test(t) });
   if (!r.workouts.length) throw new Error("Je n'ai trouvé aucune séance datée. Vérifie que chaque ligne commence par une date ou un jour.");
-  r = oneADay(r);
+  r = sameDay(r);
   r.workouts.sort((a, b) => (a.date < b.date ? -1 : 1));
   r.raceDate ||= r.workouts.find(w => w.kind === 'C')?.date || null;
   return r;
@@ -894,7 +888,7 @@ Règles pour les étapes :
 - Bloc continu : 8 km à 3:55
 - Lignes droites : 6 lignes droites de 100 m
 - Allures en min:s par km, distances en m ou km, durées en min ou s.
-N'écris pas les jours de repos.
+N'écris pas les jours de repos. Deux séances le même jour : deux lignes avec la même date, et « matin » ou « soir » dans le titre.
 
 Exemple :
 2027-01-05 | 5 x 1200 m | 3 km échauffement + 5 x 1200 m à 3:20 récup 90 s + 2 km retour au calme`;
