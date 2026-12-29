@@ -2,7 +2,8 @@
 import { Fail, seal, open, now, all, local, DAY } from './util.js';
 import { state } from './state.js';
 import * as X from '../public/lib/context.js';
-import { addDays, monday } from '../public/lib/plan.js';
+import { addDays, monday, diffDays, paces, vdot, predict, GOALS } from '../public/lib/plan.js';
+import { parsePlan, weeksOf, PROMPT } from '../public/lib/import.js';
 export const MODELS = { 'claude-sonnet-5-6': 'Claude Sonnet', 'claude-haiku-5-5': 'Claude Haiku' };
 const API = env => env.CLAUDE_TEST_URL || 'https://api.anthropic.com';
 
@@ -61,7 +62,7 @@ export function parseReply(t) {
   if (!s) throw new Fail(502, 'Claude a renvoyé une réponse vide. Réessaie.');
   return { resume: s.split(/(?<=[.!?])\s/)[0].slice(0, 200), texte: s.slice(0, 2500), conseil: '' };
 }
-async function ask(env, u, prompt) {
+async function ask(env, u, prompt, o = {}) {
   const k = await env.DB.prepare('SELECT * FROM aikey WHERE user_id=?').bind(u.id).first();
   if (!k) throw new Fail(400, "Ajoute d'abord une clé API dans les réglages.");
   const key = await open(env, k.data),
@@ -69,8 +70,14 @@ async function ask(env, u, prompt) {
       fetch(`${API(env)}/v1/messages`, {
         method: 'POST',
         headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: k.model, max_tokens: 4000, system: SYSTEM, messages: [{ role: 'user', content: prompt }], ...extra }),
-        signal: AbortSignal.timeout(90000),
+        body: JSON.stringify({
+          model: k.model,
+          max_tokens: o.max || 4000,
+          system: o.system || SYSTEM,
+          messages: [{ role: 'user', content: prompt }],
+          ...extra,
+        }),
+        signal: AbortSignal.timeout(o.ms || 90000),
       });
   const bad = async (msg, status = 502) => {
     await env.DB.prepare('UPDATE aikey SET error=? WHERE user_id=?').bind(msg, u.id).run();
@@ -78,7 +85,7 @@ async function ask(env, u, prompt) {
   };
   let r;
   try {
-    r = await call({ output_config: { effort: 'low' } });
+    r = await call({ output_config: { effort: o.effort || 'low' } });
     if (r.status === 400) r = await call({});
   } catch {
     throw new Fail(504, 'Claude met trop de temps à répondre. Réessaie dans un instant.');
@@ -89,12 +96,117 @@ async function ask(env, u, prompt) {
   if (r.status === 429 || r.status === 529) throw new Fail(503, 'Claude est très demandé. Réessaie dans quelques minutes.');
   if (!r.ok) return bad(`Claude a refusé la demande (${r.status}).`);
   if (k.error) await env.DB.prepare('UPDATE aikey SET error=NULL WHERE user_id=?').bind(u.id).run();
-  return parseReply(
-    (j.content || [])
-      .filter(c => c.type === 'text')
-      .map(c => c.text)
-      .join('\n'),
-  );
+  const out = (j.content || [])
+    .filter(c => c.type === 'text')
+    .map(c => c.text)
+    .join('\n');
+  if (!o.raw) return parseReply(out);
+  if (j.stop_reason === 'max_tokens')
+    throw new Fail(502, 'Le plan est trop long pour être écrit d’un coup. Choisis une course plus proche, ou moins de jours.');
+  return out;
+}
+
+/* ---------- Plans écrits par Claude ---------- */
+const PLAN_SYSTEM = `Tu es l'entraîneur de course à pied de l'appli Foulée. Tu écris un plan d'entraînement complet, séance par séance.
+${X.PLAN_RULES}
+
+Commence par une seule ligne : EXPLICATION : deux à quatre phrases, en tutoyant, sur la logique du plan et ses limites.
+Ensuite, seulement le plan. ${PROMPT}`;
+/* Vérifie un plan écrit en texte. Les passages non compris et les écarts de volume reviennent à son auteur. */
+export function checkPlan(S, D, today, text, o) {
+  const p = D.best ? paces(vdot(D.best.m, D.best.sec)) : D.paces,
+    r = parsePlan(text, {
+      today,
+      start: monday(today),
+      ePace: p ? (p.E[0] + p.E[1]) / 2 : 330,
+      paces: p,
+      semi: p && D.best ? predict(vdot(D.best.m, D.best.sec), 21097.5) / 21.0975 : null,
+      raceDate: o.raceDate || null,
+    }),
+    W = r.workouts,
+    weeks = weeksOf(W).map(w => ({ monday: w.monday, km: Math.round(w.km) })),
+    warn = [];
+  if (W.length < 3) throw new Fail(400, 'Ce plan contient moins de trois séances.');
+  if (W.length > 260) throw new Fail(400, 'Ce plan dépasse 260 séances.');
+  if (W[0].date < today)
+    throw new Fail(400, `Le plan commence le ${W[0].date}, avant aujourd'hui (${today}). Fais-le commencer aujourd'hui ou plus tard.`);
+  if (diffDays(today, W.at(-1).date) > 400) throw new Fail(400, 'Ce plan va au-delà d’un an.');
+  if (o.raceDate && !W.some(w => w.date === o.raceDate)) warn.push(`Aucune séance le jour de la course (${o.raceDate}).`);
+  const from = addDays(today, -28),
+    now4 = S.runs.filter(x => x.date >= from).reduce((t, x) => t + x.km, 0) / 4,
+    top = Math.max(...weeks.map(w => w.km));
+  if (now4 > 8 && weeks[1]?.km > now4 * 1.35)
+    warn.push(`La deuxième semaine fait ${weeks[1].km} km, pour ${Math.round(now4)} km courus en moyenne ces quatre dernières semaines.`);
+  weeks.slice(1).forEach((w, i) => {
+    const b = Math.max(weeks[i].km, weeks[i - 1]?.km || 0);
+    if (i && w.km > b * 1.25 && w.km - b > 6)
+      warn.push(`Semaine du ${w.monday} : ${w.km} km, soit ${Math.round((w.km / b - 1) * 100)} % de plus que les précédentes.`);
+  });
+  const hard = W.filter(w => w.kind !== 'E');
+  hard.slice(1).forEach((w, i) => {
+    if (diffDays(hard[i].date, w.date) === 1) warn.push(`Deux séances exigeantes de suite : ${hard[i].date} et ${w.date}.`);
+  });
+  return {
+    n: W.length,
+    from: W[0].date,
+    to: W.at(-1).date,
+    weeks,
+    top,
+    warn: warn.slice(0, 8),
+    bad: r.bad.map(b => `${b.date ? b.date + ' : ' : ''}${String(b.text).slice(0, 140)}`),
+  };
+}
+export const saveDraft = (env, uid, d) =>
+  env.DB.prepare('INSERT OR REPLACE INTO drafts VALUES(?,?,?)').bind(uid, JSON.stringify(d), now()).run();
+export const planMeta = b => ({
+  name: text(b.name, 60, 'Nom') || GOALS[b.goal]?.label || 'Plan de Claude',
+  goal: GOALS[b.goal] ? b.goal : 'forme',
+  raceDate: /^\d{4}-\d\d-\d\d$/.test(b.raceDate || '') ? b.raceDate : null,
+  target: b.target > 600 && b.target < 40000 ? Math.round(b.target) : null,
+  note: text(b.note, 900, 'Explication'),
+});
+export async function writePlan(env, u, b) {
+  const { S, D, today } = await load(env, u),
+    o = {
+      goal: GOALS[b.goal] ? b.goal : 'forme',
+      name: text(b.name, 60, 'Nom'),
+      date: /^\d{4}-\d\d-\d\d$/.test(b.date || '') ? b.date : null,
+      target: b.target > 600 ? b.target : null,
+      days: Math.max(2, Math.min(7, b.days | 0 || 4)),
+      km: Math.max(0, Math.min(250, Math.round(+b.km || 0))),
+      more: text(b.more, 1200, 'Précisions'),
+    };
+  if (o.date && (diffDays(today, o.date) < 10 || diffDays(today, o.date) > 250))
+    throw new Fail(400, 'Choisis une course entre 10 jours et 8 mois.');
+  const out = await ask(
+      env,
+      u,
+      `${X.planAsk(o)}\n\n## Contexte\n${X.formText(S, D, today)}\n\nÉcris le plan, à partir de demain au plus tôt.`,
+      {
+        system: PLAN_SYSTEM,
+        max: 20000,
+        ms: 240000,
+        effort: 'medium',
+        raw: true,
+      },
+    ),
+    m = out.match(/EXPLICATION\s*:\s*([^\n]+)/i),
+    plan = out
+      .split('\n')
+      .filter(l => /^\W*\d{4}-\d\d-\d\d\s*\|/.test(l))
+      .join('\n');
+  let c;
+  try {
+    c = checkPlan(S, D, today, plan || ' ', { raceDate: o.date });
+  } catch (e) {
+    throw new Fail(
+      502,
+      `Claude a écrit un plan inutilisable. Réessaie, ou précise ta demande. ${e instanceof Fail ? e.message : ''}`.trim(),
+    );
+  }
+  const meta = planMeta({ ...o, raceDate: o.date, note: (m?.[1] || '').slice(0, 900) });
+  await saveDraft(env, u.id, { ...meta, text: plan, n: c.n, from: c.from, to: c.to, warn: c.warn });
+  return { ok: true };
 }
 /* Commente une journée courue. */
 export async function commentDay(env, u, date) {

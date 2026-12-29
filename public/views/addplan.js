@@ -5,7 +5,9 @@ import * as I from '../lib/import.js';
 import * as T from '../lib/plantools.js';
 import { S, ctx, api, load, bestRef, basePaces, readCtx } from '../lib/state.js';
 import { h, J, today, short, fDate, fTime, pTime, cap, toast, act, icon, sheet, F, opt } from '../lib/ui.js';
-import { go } from '../lib/nav.js';
+import { go, quiet } from '../lib/nav.js';
+import * as X from '../lib/context.js';
+import { linked, openClaude, panel } from './parts.js';
 const { fPace, addDays, monday, diffDays } = P;
 const DIST = { 5000: '5 km', 10000: '10 km', 15000: '15 km', 21097.5: 'Semi-marathon', 42195: 'Marathon' };
 const pl = (n, s) => `${n} ${s}${n > 1 ? 's' : ''}`;
@@ -73,10 +75,145 @@ export function addPlan() {
     'Ajouter un plan',
     h(
       'div.stack',
+      way('talk', 'Créer avec Claude', 'Explique ton objectif et tes contraintes, il écrit le plan séance par séance', () => claudeForm()),
       way('flag', 'Choisir un plan prêt', 'Semi en 12 semaines, 5 km, 10 km, marathon', models),
       way('up', 'Importer un plan', 'Fichier, texte collé, tableur ou plan écrit par une IA', () => importForm()),
       way('tune', 'En construire un', 'À partir de ton objectif, de ton chrono et de ton volume', () => planForm()),
       others(),
+    ),
+  );
+}
+
+/* ---------- Avec Claude ---------- */
+export function claudeForm() {
+  const t = today(),
+    b = bestRef(),
+    goal = opt('goal', Object.fromEntries(Object.entries(P.GOALS).map(([k, v]) => [k, v.label]))),
+    date = h('input', { type: 'date', min: addDays(t, 10) }),
+    name = h('input', { maxlength: 60, placeholder: 'Semi de Lyon' }),
+    tgt = h('input', { inputmode: 'text', placeholder: '1:45:00' }),
+    days = opt('days', { 2: '2 jours', 3: '3 jours', 4: '4 jours', 5: '5 jours', 6: '6 jours', 7: '7 jours' }),
+    km = h('input', { type: 'number', min: 0, max: 250, value: Math.round(recent()) || '' }),
+    more = h('textarea', {
+      rows: 4,
+      maxlength: 1200,
+      placeholder: 'Jamais le mercredi, sortie longue le dimanche, je reprends après une pause, j’aime les séances en côte…',
+    }),
+    race = h('div.two', F('Date de la course', date), F('Nom', name, 'Facultatif')),
+    aim = F('Temps visé', tgt, 'Facultatif'),
+    key = !!S.claude.key;
+  goal.value = '10k';
+  days.value = '4';
+  const vis = () => {
+    race.hidden = goal.value === 'forme';
+    aim.hidden = goal.value === 'forme' || goal.value === 'trail';
+  };
+  const read = () => {
+    const o = {
+      goal: goal.value,
+      date: race.hidden ? null : date.value,
+      name: race.hidden ? '' : name.value.trim(),
+      target: !aim.hidden && tgt.value ? pTime(tgt.value) : null,
+      days: +days.value,
+      km: +km.value || 0,
+      more: more.value.trim(),
+    };
+    if (!race.hidden && !o.date) throw new Error('Indique la date de ta course, ou choisis « Forme générale ».');
+    if (!aim.hidden && tgt.value && !o.target) throw new Error('Écris le temps visé comme 45:00 ou 1:45:00.');
+    const bad = T.mismatch(o.goal, o.target, level());
+    if (bad) throw new Error(bad.text);
+    return o;
+  };
+  const wait = h(
+    'p.small.muted',
+    { hidden: true, 'aria-live': 'polite' },
+    'Claude écrit ton plan. Compte une à trois minutes et garde Foulée ouverte.',
+  );
+  const write = act(async () => {
+    const o = read();
+    wait.hidden = false;
+    try {
+      await api('claude/plan', o);
+    } finally {
+      wait.hidden = true;
+    }
+    d.close();
+    await quiet(true);
+    await openDraft();
+  }, 'Claude écrit ton plan…');
+  const viaApp = act(async () => {
+    const o = read();
+    await openClaude(
+      `Avec le connecteur Foulée, crée-moi un plan d’entraînement et dépose-le avec l’outil creer_plan. Regarde d’abord ma forme avec voir_forme.\n\n${X.planAsk(o)}`,
+    );
+    d.close();
+    toast('Quand Claude a fini, reviens ici : le plan t’attend dans la page Plan.');
+  });
+  const byHand = act(async () => {
+    const o = read();
+    await openClaude(
+      `Tu es entraîneur de course à pied. Écris-moi un plan d’entraînement.\n\n${X.planAsk(o)}\n${b ? `Record : ${b.name.replace('Half marathon', 'semi')} en ${fTime(b.sec)}.\n` : ''}Nous sommes le ${t}. Commence demain au plus tôt.\n\n${X.PLAN_RULES}\n\n${I.PROMPT}`,
+    );
+    d.close();
+    importForm();
+    toast('Copie la réponse de Claude, puis colle-la ici.');
+  });
+  const d = sheet(
+    'Créer un plan avec Claude',
+    h(
+      'form.stack',
+      { oninput: vis, onsubmit: key ? write : linked() ? viaApp : byHand },
+      F('Objectif', goal),
+      race,
+      aim,
+      h('div.two', F('Jours de course par semaine', days), F('Volume actuel (km/sem.)', km, 'Ta moyenne récente')),
+      F('Ce que Claude doit savoir', more, 'Jours impossibles, blessure, goûts, matériel… Facultatif'),
+      key
+        ? h('button.btn.main.wide', icon('talk'), 'Écrire mon plan')
+        : linked()
+          ? h('button.btn.main.wide', icon('talk'), 'Demander à Claude')
+          : h('button.btn.main.wide', icon('talk'), 'Ouvrir Claude avec ma demande'),
+      wait,
+      key && linked() ? h('button.btn.wide', { type: 'button', onclick: viaApp }, 'Plutôt en discuter dans Claude') : null,
+      h(
+        'p.small.muted',
+        key
+          ? 'Ta demande, ton niveau et ta forme récente sont envoyés à Claude avec ta clé API, qui est facturée. Tu relis le plan avant de l’utiliser.'
+          : linked()
+            ? 'Claude s’ouvre avec ta demande. Il lit ta forme dans Foulée et dépose le plan, que tu relis ici avant de l’utiliser.'
+            : 'Ta demande est copiée et Claude s’ouvre. Tu colles ensuite sa réponse dans Foulée. Pour éviter le copier-coller, relie Claude dans les réglages.',
+      ),
+    ),
+  );
+  vis();
+}
+/* Brouillon déposé par Claude : relu ici, utilisé seulement si la personne le décide. */
+export async function openDraft() {
+  importForm(null, await api('draft'));
+}
+export function draftPanel(cls) {
+  const x = S.draft;
+  if (!x) return null;
+  return panel(
+    'Claude t’a écrit un plan',
+    `${x.name}, ${pl(x.n, 'séance')} du ${short(x.from)} au ${short(x.to)}`,
+    cls + ' claude',
+    x.note ? h('p', x.note) : null,
+    h(
+      'div.row',
+      h('button.btn.main', { type: 'button', onclick: act(openDraft) }, 'Relire le plan'),
+      h(
+        'button.btn',
+        {
+          type: 'button',
+          onclick: act(async () => {
+            await api('draft/delete', {});
+            await quiet();
+            toast('Plan écarté.');
+          }),
+        },
+        'Écarter',
+      ),
     ),
   );
 }
@@ -224,7 +361,8 @@ function semiForm(t) {
 }
 
 /* ---------- Import ---------- */
-export function importForm(given) {
+/* draft : plan écrit par Claude, avec son nom, son objectif et son explication. */
+export function importForm(given, draft) {
   const t = today(),
     ta = h('textarea', {
       rows: 6,
@@ -245,7 +383,10 @@ export function importForm(given) {
     err.textContent = '';
     out.replaceChildren();
     try {
-      show(I.parsePlan(txt ?? ta.value, readCtx(start.value)));
+      const c = readCtx(start.value),
+        r = I.parsePlan(txt ?? ta.value, draft?.raceDate ? { ...c, raceDate: draft.raceDate } : c);
+      if (draft) Object.assign(r, { name: draft.name, goal: draft.goal, raceDate: draft.raceDate, target: draft.target });
+      show(r);
     } catch (e) {
       oops(e, e.constructor === Error ? null : 'import');
     }
@@ -371,15 +512,19 @@ export function importForm(given) {
                     imported: true,
                   },
                 },
-                'Ton plan est importé.',
+                draft ? 'Ton plan est prêt.' : 'Ton plan est importé.',
               );
+              if (draft) {
+                await api('draft/delete', {}).catch(() => {});
+                await quiet(true);
+              }
             }, 'Import…'),
           },
-          'Importer ce plan',
+          draft ? 'Utiliser ce plan' : 'Importer ce plan',
         ),
       ),
     );
-    out.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (!draft) out.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); // un plan de Claude s'ouvre sur son explication
   };
   const take = async f => {
     if (!f) return;
@@ -426,62 +571,93 @@ export function importForm(given) {
     file,
     h('p.small.muted', 'Fichier .json, .csv, .txt ou page .html. Tous les fichiers sont proposés : choisis celui de ton plan.'),
   );
-  const d = sheet(
-    'Importer un plan',
-    h(
-      'div.stack',
-      drop,
-      h('label.f', 'Ou colle ton plan ici', ta),
-      h(
-        'div.row',
-        h('button.btn', { type: 'button', onclick: () => read() }, 'Lire ce texte'),
-        navigator.clipboard?.readText
-          ? h(
-              'button.btn',
-              {
-                type: 'button',
-                onclick: act(async () => {
-                  const x = await navigator.clipboard.readText().catch(() => '');
-                  if (!x) throw new Error('Le presse-papiers est vide, ou ton navigateur en bloque la lecture. Colle le texte à la main.');
-                  ta.value = x;
-                  read(x);
-                }),
-              },
-              icon('copy'),
-              'Coller',
-            )
-          : null,
-      ),
-      err,
-      out,
-      h(
-        'details.more',
-        h('summary', 'Mon plan dit « Semaine 1, mardi » sans date'),
-        F('Début de la semaine 1', start, 'Règle cette date, puis relis le texte ou le fichier.'),
-      ),
-      h(
-        'details.more',
-        h('summary', 'Mon plan est en PDF, en photo ou chez une IA'),
+  const d = draft
+    ? sheet(
+        'Le plan de Claude',
         h(
           'div.stack',
-          h('p.small.muted', 'Copie cette consigne et donne-la à une IA avec ton plan. Elle te rendra un texte à coller ici.'),
+          draft.note ? h('p', draft.note) : null,
+          draft.warn?.length
+            ? h(
+                'div.box',
+                h('p', h('b', 'À regarder de près')),
+                h(
+                  'ul.dots',
+                  draft.warn.map(x => h('li.small', x.replace(/\d{4}-\d\d-\d\d/g, short))),
+                ),
+              )
+            : null,
+          err,
+          out,
           h(
-            'button.btn',
-            {
-              type: 'button',
-              onclick: act(async () => {
-                await navigator.clipboard.writeText(I.PROMPT + who());
-                toast('Consigne copiée.');
-              }),
-            },
-            'Copier la consigne',
+            'details.more',
+            h('summary', 'Corriger le texte du plan'),
+            h('div.stack.top', ta, h('button.btn', { type: 'button', onclick: () => read() }, 'Relire')),
           ),
+          h('p.small.muted', 'Claude peut se tromper. Adapte le plan à tes sensations, et demande un avis médical en cas de douleur.'),
+          others(),
         ),
-      ),
-      others(),
-    ),
-  );
-  if (given) {
+      )
+    : sheet(
+        'Importer un plan',
+        h(
+          'div.stack',
+          drop,
+          h('label.f', 'Ou colle ton plan ici', ta),
+          h(
+            'div.row',
+            h('button.btn', { type: 'button', onclick: () => read() }, 'Lire ce texte'),
+            navigator.clipboard?.readText
+              ? h(
+                  'button.btn',
+                  {
+                    type: 'button',
+                    onclick: act(async () => {
+                      const x = await navigator.clipboard.readText().catch(() => '');
+                      if (!x)
+                        throw new Error('Le presse-papiers est vide, ou ton navigateur en bloque la lecture. Colle le texte à la main.');
+                      ta.value = x;
+                      read(x);
+                    }),
+                  },
+                  icon('copy'),
+                  'Coller',
+                )
+              : null,
+          ),
+          err,
+          out,
+          h(
+            'details.more',
+            h('summary', 'Mon plan dit « Semaine 1, mardi » sans date'),
+            F('Début de la semaine 1', start, 'Règle cette date, puis relis le texte ou le fichier.'),
+          ),
+          h(
+            'details.more',
+            h('summary', 'Mon plan est en PDF, en photo ou chez une IA'),
+            h(
+              'div.stack',
+              h('p.small.muted', 'Copie cette consigne et donne-la à une IA avec ton plan. Elle te rendra un texte à coller ici.'),
+              h(
+                'button.btn',
+                {
+                  type: 'button',
+                  onclick: act(async () => {
+                    await navigator.clipboard.writeText(I.PROMPT + who());
+                    toast('Consigne copiée.');
+                  }),
+                },
+                'Copier la consigne',
+              ),
+            ),
+          ),
+          others(),
+        ),
+      );
+  if (draft) {
+    ta.value = draft.text;
+    read(draft.text);
+  } else if (given) {
     if (given.length < 60000) ta.value = given;
     read(given);
   }

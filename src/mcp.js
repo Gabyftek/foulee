@@ -2,20 +2,21 @@
 // Deux générations du protocole sont comprises : avec « initialize » (2025) et sans (2026-07-28).
 import { Fail, json, limit, local, now } from './util.js';
 import { bearer } from './oauth.js';
-import { load, commentBody, saveComment } from './claude.js';
+import { load, commentBody, saveComment, checkPlan, saveDraft, planMeta } from './claude.js';
 import { notify } from './push.js';
 import { link } from './watch.js';
 import * as X from '../public/lib/context.js';
 import { addDays, monday, diffDays, stepLines, fKm, predict, vdot } from '../public/lib/plan.js';
 import { coachText } from '../public/lib/coach.js';
-import { build } from '../public/lib/import.js';
+import { build, PROMPT } from '../public/lib/import.js';
 const OLD = ['2025-11-25', '2025-06-18', '2025-03-26'],
   NEW = '2026-07-28',
   META = 'io.modelcontextprotocol/',
-  INFO = { name: 'foulee', title: 'Foulée', version: '3.0.0' };
+  INFO = { name: 'foulee', title: 'Foulée', version: '3.1.0' };
 const ABOUT = `Foulée est le carnet d'entraînement de course à pied de la personne : son plan, ses sorties, sa forme. Tu y joues le rôle de son entraîneur.
 Pour commenter les séances : appelle seances_a_commenter, puis commenter_seance une fois par séance reçue, puis commenter_semaine si un bilan est demandé. Les commentaires s'affichent dans l'appli.
 Pour changer une séance à venir, utilise proposer_modification : la personne accepte ou refuse dans l'appli.
+Pour créer un plan entier : appelle voir_forme, pose au plus deux ou trois questions s'il te manque l'essentiel, puis dépose le plan avec creer_plan. La personne le relit et l'accepte dans l'appli.
 ${X.GUIDE}`;
 
 const DATE = { type: 'string', pattern: '^\\d{4}-\\d\\d-\\d\\d$', description: 'Date AAAA-MM-JJ' };
@@ -100,6 +101,22 @@ const TOOLS = [
     },
     ['date', 'action', 'raison'],
     'add',
+  ),
+  tool(
+    'creer_plan',
+    'Créer un plan d’entraînement',
+    `Dépose un plan complet dans Foulée, quand la personne demande un nouveau plan. Il reste un brouillon : la personne le relit et choisit de l’utiliser dans l’appli, son plan actuel ne change pas. Un nouveau dépôt remplace le brouillon précédent. Appelle d’abord voir_forme pour partir de son vrai niveau.
+${X.PLAN_RULES}`,
+    {
+      nom: { type: 'string', maxLength: 60, description: 'Nom court du plan, par exemple « 10 km de Lyon »' },
+      objectif: { type: 'string', enum: ['forme', '5k', '10k', 'semi', 'marathon', 'trail'], description: 'forme : sans course' },
+      date_course: { ...DATE, description: 'Date de la course, si elle existe' },
+      temps_vise: { type: 'string', maxLength: 10, description: 'Temps visé, h:mm:ss ou mm:ss, si la personne en a un' },
+      explication: { type: 'string', maxLength: 900, description: 'La logique du plan et ses limites, deux à quatre phrases en tutoyant' },
+      seances: { type: 'string', maxLength: 40000, description: PROMPT },
+    },
+    ['nom', 'objectif', 'explication', 'seances'],
+    true,
   ),
 ];
 
@@ -204,6 +221,42 @@ const run = {
     if (fresh)
       wait(notify(env, u.id, 'claude', { title: 'Ton bilan de semaine est prêt', body: b.resume, url: '/#semaine/' + m, tag: 'claude' }));
     return `Bilan enregistré pour la semaine du ${m}.`;
+  },
+  async creer_plan({ env, u, a, wait }) {
+    const { S, D, today } = await load(env, u, 60),
+      tv = String(a.temps_vise || '')
+        .split(':')
+        .map(Number),
+      target = a.temps_vise && tv.length >= 2 && tv.every(x => x >= 0) ? tv.reduce((t, x) => t * 60 + x, 0) : null,
+      raceDate = a.date_course ? day(a.date_course, 'date_course') : null,
+      seances = String(a.seances || '').trim();
+    if (a.temps_vise && !target) throw new Fail(400, 'temps_vise : écris 45:00 ou 1:45:00.');
+    if (!seances || seances.length > 40000) throw new Fail(400, 'seances : écris une séance par ligne, 40 000 caractères au plus.');
+    let c;
+    try {
+      c = checkPlan(S, D, today, seances, { raceDate });
+    } catch (e) {
+      throw e instanceof Fail ? e : new Fail(400, e.message);
+    }
+    if (c.bad.length)
+      throw new Fail(
+        400,
+        `Rien n'est enregistré : ${c.bad.length} passage(s) non compris. Corrige-les, puis renvoie le plan entier.\n${c.bad
+          .slice(0, 12)
+          .map(x => '- ' + x)
+          .join('\n')}`,
+      );
+    const meta = planMeta({ name: a.nom, goal: a.objectif, raceDate, target, note: a.explication });
+    await saveDraft(env, u.id, { ...meta, text: seances, n: c.n, from: c.from, to: c.to, warn: c.warn });
+    wait(
+      notify(env, u.id, 'claude', {
+        title: 'Claude t’a écrit un plan',
+        body: `${meta.name} : ${c.n} séances. Relis-le avant de l’utiliser.`,
+        url: '/#plan',
+        tag: 'claude',
+      }),
+    );
+    return `Plan déposé : ${c.n} séances, du ${c.from} au ${c.to}. Volumes par semaine : ${c.weeks.map(w => w.km).join(', ')} km.${c.warn.length ? `\nÀ vérifier, et à corriger en renvoyant le plan si ce n'est pas voulu :\n${c.warn.map(x => '- ' + x).join('\n')}` : ''}\nDis à la personne d'ouvrir Foulée, page Plan, pour le relire et l'utiliser. Son plan actuel n'a pas changé.`;
   },
   async proposer_modification({ env, u, a, wait }) {
     const d = day(a.date),

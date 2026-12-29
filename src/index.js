@@ -636,6 +636,20 @@ const priv = {
     if (!isDate(b.date)) throw new Fail(400, 'Date incorrecte.');
     return { body: await claude.commentDay(env, u, b.date) };
   },
+  /* ---------- Plan écrit par Claude : un brouillon, que la personne relit avant de l'utiliser ---------- */
+  'POST /api/claude/plan': async ({ env, u, b }) => {
+    await limit(env, 'plan:' + u.id, 6, 3600);
+    return claude.writePlan(env, u, b);
+  },
+  'GET /api/draft': async ({ env, u }) => {
+    const r = await one(env, 'SELECT data, created FROM drafts WHERE user_id=?', u.id);
+    if (!r) throw new Fail(404, 'Ce plan n’est plus là. Demande-en un nouveau à Claude.');
+    return { ...JSON.parse(r.data), created: r.created };
+  },
+  'POST /api/draft/delete': async ({ env, u }) => {
+    await exec(env, 'DELETE FROM drafts WHERE user_id=?', u.id);
+    return { ok: true };
+  },
   'POST /api/proposals': async ({ env, u, b }) => {
     const r = await one(
       env,

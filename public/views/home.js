@@ -8,7 +8,7 @@ import { open, quiet, week, render } from '../lib/nav.js';
 import { RACES, fitOf } from '../lib/context.js';
 import { pop } from '../lib/motion.js';
 import { panel, KC, profile, facts, sendBtn, watchNote, runFacts, claudeText, linked, openClaude, askPrompt } from './parts.js';
-import { addPlan } from './addplan.js';
+import { addPlan, draftPanel } from './addplan.js';
 import { sourceCard, connectForm, garminForm, sync } from './source.js';
 import { skyLine } from './sky.js';
 import { shareAsk } from './people.js';
@@ -522,6 +522,7 @@ export function vToday() {
     h(
       'div.grid.home',
       shareAsk('c12'),
+      draftPanel('c12'),
       ask ? coachPanel('c12') : null,
       proposals('c12'),
       hero(w, t),

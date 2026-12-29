@@ -61,6 +61,8 @@ La même séance peut s'écrire en texte, dans un volet du même écran. « Gér
 
 ## Claude
 
+**Créer un plan avec Claude** : « Ajouter un plan » › « Créer avec Claude ». Avec le connecteur, Claude lit la forme et dépose le plan (outil `creer_plan`). Avec une clé API, Foulée le fait écrire directement. Sans l'un ni l'autre, la demande est copiée et la réponse se colle dans l'import. Dans tous les cas le plan reste un brouillon, vérifié (lignes incomprises, hausses de volume, séances dures qui se suivent), que la personne relit avant de l'utiliser.
+
 Claude peut lire les séances et écrire son avis dans Foulée. Deux façons :
 
 - **Connecteur** (recommandé) : dans Claude, ouvre les connecteurs, ajoute un connecteur personnalisé avec l'adresse `https://<ton-adresse>/mcp`, puis donne ton accord dans Foulée. Chacun relie son propre compte. Demande ensuite « commente mes séances », ou crée une tâche planifiée pour que ce soit fait chaque soir.

@@ -239,6 +239,26 @@ export function weekText(S, X, m, today) {
     planText(S, X, addDays(m, 7), addDays(m, 13)),
   ].join('\n');
 }
+export const PLAN_RULES = `Comment construire le plan :
+- Pars du niveau et du volume réels de la personne, pas de ceux de son objectif. Si l'objectif est trop ambitieux pour le temps disponible, dis-le franchement et propose un plan réaliste.
+- Première semaine proche du volume moyen récent, puis au plus 10 % de plus par semaine, avec une semaine allégée toutes les 3 ou 4 semaines.
+- Environ 80 % du temps en aisance. Jamais deux séances dures deux jours de suite, ni une séance dure la veille de la sortie longue.
+- Respecte le nombre de jours et les jours impossibles. Une seule séance par jour.
+- Avant une course : une à deux semaines d'affûtage, et la course elle-même à sa date.
+- Des allures précises, cohérentes avec les records et l'allure au seuil. Les footings restent vraiment lents.
+- Si une douleur ou une blessure est signalée, reste prudent, ne pose pas de diagnostic, et conseille l'avis d'un professionnel de santé.`;
+/* La demande de la personne, en clair. o : { goal, date, target, days, km, more } */
+export const planAsk = o =>
+  [
+    `Objectif : ${P.GOALS[o.goal]?.label || 'Forme générale'}${o.name ? ` (${o.name})` : ''}.`,
+    o.date ? `Date de la course : ${o.date}.` : 'Pas de course prévue : un plan de 8 semaines.',
+    o.target ? `Temps visé : ${fClock(o.target)}.` : '',
+    `Jours de course par semaine : ${o.days}.`,
+    o.km ? `Volume actuel : environ ${o.km} km par semaine.` : '',
+    o.more ? `Ce que la personne ajoute : ${quote(o.more)}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
 export const GUIDE = `Comment écrire :
 - En français, en tutoyant, avec des phrases courtes et concrètes, sans émoji.
 - Appuie-toi seulement sur les chiffres fournis. S'il manque une donnée, ne l'invente pas.

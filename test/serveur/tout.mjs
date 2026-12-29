@@ -226,8 +226,8 @@ c = new C1({ name: 'test', version: '1' });
 await c.connect(tr);
 const tools = (await c.listTools()).tools;
 t(
-  'ancien protocole : 7 outils annotés',
-  tools.length === 7 &&
+  'ancien protocole : 8 outils annotés',
+  tools.length === 8 &&
     tools.every(x => x.annotations.title && typeof x.annotations.readOnlyHint === 'boolean' && x.inputSchema.type === 'object') &&
     /entraîneur/.test(c.getInstructions()),
 );
@@ -285,6 +285,37 @@ r = await call('proposer_modification', { date: nx.date, action: 'deplacer', rai
 s = await A('state');
 await A('proposals', { id: s.proposals[0].id, ok: true });
 t('déplacée', (await A('state')).workouts.find(w => w.id === nx.id).date === add(nx.date, 1));
+const WL = [1, 3, 5, 8, 10, 12].map(i => `${add(today, i)} | Footing | 6 km facile à 5:20-5:50`);
+r = await call('creer_plan', {
+  nom: 'Mon 10',
+  objectif: '10k',
+  explication: 'Simple.',
+  seances: WL.join('\n') + `\n${add(today, 13)} | X | blabla`,
+});
+t('plan illisible : rien d’enregistré, passage signalé', r.e && /blabla/.test(r.t) && !(await A('state')).draft);
+r = await call('creer_plan', {
+  nom: 'Mon 10',
+  objectif: '10k',
+  explication: 'Simple.',
+  seances: `${add(today, -3)} | F | 6 km facile à 5:20\n` + WL.join('\n'),
+});
+t('plan commençant dans le passé refusé', r.e && /avant aujourd/.test(r.t));
+r = await call('creer_plan', {
+  nom: 'Mon 10',
+  objectif: '10k',
+  date_course: add(today, 14),
+  temps_vise: '45:00',
+  explication: 'Simple.',
+  seances: WL.join('\n') + `\n${add(today, 14)} | Course 10 km | 10 km à 4:30`,
+});
+console.log('   ', r.t);
+s = await A('state');
+t(
+  'plan déposé en brouillon',
+  !r.e && s.draft.n === 7 && s.draft.target === 2700 && s.draft.raceDate === add(today, 14) && s.plans.find(p => p.active).name === 'Trois',
+);
+t('brouillon invisible pour les autres', !(await Z('state')).draft && (await fails(Z('draft'), /plus là/)));
+await A('draft/delete', {});
 const wm = r => r;
 const mon = (() => {
   const d = new Date(today + 'T12:00:00Z');
@@ -302,7 +333,7 @@ await c2.connect(
   }),
 );
 const l2 = await c2.listTools();
-t('nouveau protocole : outils', l2.tools.length === 7);
+t('nouveau protocole : outils', l2.tools.length === 8);
 r = await c2.callTool({ name: 'voir_seance', arguments: { date: D[3] } });
 t('nouveau protocole : appel', /Commentaire enregistré le/.test(r.content[0].text));
 console.log('    version négociée :', c2.getNegotiatedProtocolVersion?.() ?? c2.getServerVersion?.());
@@ -350,7 +381,8 @@ t('code réutilisé : invalid_grant', q.j.error === 'invalid_grant');
 await A('claude/disconnect', {});
 t('déconnexion de Claude', (await raw({ jsonrpc: '2.0', id: 1, method: 'ping' }, {}, x1.j.access_token)).s === 401);
 console.log('Clé API');
-let seen = [];
+let seen = [],
+  answer = '**RÉSUMÉ :** Séance solide.\n\n**COMMENTAIRE :** Tu as tenu.\n\n**CONSEIL :** Repose-toi.';
 const fake = http
   .createServer((q, s) => {
     let b = '';
@@ -365,7 +397,7 @@ const fake = http
       J({
         content: [
           { type: 'thinking', thinking: '…' },
-          { type: 'text', text: '**RÉSUMÉ :** Séance solide.\n\n**COMMENTAIRE :** Tu as tenu.\n\n**CONSEIL :** Repose-toi.' },
+          { type: 'text', text: answer },
         ],
       });
     });
@@ -385,6 +417,32 @@ t(
     !JSON.stringify(await A('state')).includes('kkkk') &&
     !JSON.stringify(await A('export')).includes('kkkk'),
 );
+const line = i => `${add(today, i)} | Footing | ${6 + (i % 3)} km facile à 5:20-5:50`,
+  PLAN = [1, 3, 5, 8, 10, 12].map(line).join('\n') + `\n${add(today, 14)} | 10 km | 10 km à 4:30`;
+{
+  const old = answer;
+  answer = 'EXPLICATION : Un plan court et facile.\n\n' + PLAN + '\n\nBonne route !';
+  await A('claude/plan', { goal: '10k', date: add(today, 14), target: 2700, days: 3, km: 30, more: 'Jamais le mercredi' });
+  answer = old;
+  const s1 = await A('state'),
+    d1 = await A('draft'),
+    q1 = JSON.parse(seen.at(-1).b);
+  t(
+    'plan écrit avec la clé, gardé en brouillon',
+    s1.draft.n === 7 && s1.draft.note === 'Un plan court et facile.' && !s1.draft.text && d1.text.split('\n').length === 7,
+  );
+  t(
+    'la demande contient objectif, contraintes et forme',
+    /10 km/.test(q1.messages[0].content) &&
+      /mercredi/.test(q1.messages[0].content) &&
+      /Volume des 8/.test(q1.messages[0].content) &&
+      /EXPLICATION/.test(q1.system),
+  );
+  t('un plan illisible est refusé', await fails(A('claude/plan', { goal: 'forme', days: 3 }), /inutilisable/));
+  t('le plan en cours ne change pas', s1.workouts.length === (await A('state')).workouts.length);
+  await A('draft/delete', {});
+  t('brouillon écarté', !(await A('state')).draft);
+}
 console.log('Notifications');
 const rx = crypto.createECDH('prime256v1');
 rx.generateKeys();

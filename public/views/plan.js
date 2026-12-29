@@ -8,7 +8,7 @@ import { open, quiet, render, week } from '../lib/nav.js';
 import { RACES } from '../lib/context.js';
 import { still, swap } from '../lib/motion.js';
 import { panel, tile, DELTA, KC, when } from './parts.js';
-import { addPlan, planForm, bars, takeSemi } from './addplan.js';
+import { addPlan, planForm, bars, takeSemi, draftPanel } from './addplan.js';
 import { editForm } from './edit.js';
 import { coachHint, coachLog } from './coach.js';
 const { fPace, fKm, addDays, monday, dow } = P;
@@ -648,6 +648,7 @@ export function vPlan() {
     return [
       head(h('button.btn.main', { onclick: () => addPlan() }, icon('plus'), 'Ajouter un plan')),
       strays,
+      draftPanel('gap'),
       h('p.empty', 'Choisis un plan prêt, importe le tien, ou construis-en un. Foulée le suivra jour après jour et notera tes séances.'),
       allPlans('top'),
     ];
@@ -686,6 +687,7 @@ export function vPlan() {
         )
       : null,
     strays,
+    draftPanel('gap'),
     coachHint(),
     h(
       'div.tiles',

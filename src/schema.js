@@ -44,6 +44,8 @@ const STEPS = [
     `CREATE TABLE IF NOT EXISTS routes(id TEXT PRIMARY KEY, user_id TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL)`,
     `CREATE INDEX IF NOT EXISTS rt_user ON routes(user_id, created)`,
   ],
+  // 6 : plan écrit par Claude, en attente d'accord.
+  [`CREATE TABLE IF NOT EXISTS drafts(user_id TEXT PRIMARY KEY, data TEXT NOT NULL, created INTEGER NOT NULL)`],
 ];
 async function migrate(db) {
   let v = 0;
@@ -87,5 +89,6 @@ export const TABLES = [
   'shares',
   'slots',
   'routes',
+  'drafts',
 ];
 export const EXPORT = ['activities', 'daily', 'plans', 'workouts', 'comments', 'proposals', 'runmeta', 'routes'];
