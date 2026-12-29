@@ -34,8 +34,8 @@ export function workoutFit(w, created = Date.now()) {
       sp = p => Math.round(1e6 / p);
     S.push({
       n: { warm: 'Echauffement', cool: 'Retour au calme', easy: 'Facile', rec: 'Recuperation', work: 'Effort' }[s.t],
-      dt: dist ? 1 : 0,
-      dv: dist ? s.m * 100 : s.s * 1000,
+      dt: s.lap ? 5 : dist ? 1 : 0, // 5 : libre, jusqu'au bouton Lap
+      dv: s.lap ? 0 : dist ? s.m * 100 : s.s * 1000,
       tt: hr ? 1 : s.p ? 0 : 2,
       tv: 0,
       lo: hr ? s.hr[0] + 100 : s.p ? sp(s.p[1]) : 0,

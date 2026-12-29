@@ -27,6 +27,7 @@ import { editForm } from './edit.js';
 import { proposals } from './home.js';
 import { skyLine } from './sky.js';
 import { cueLine, coachHint } from './coach.js';
+import { routePanel } from './routes.js';
 import { shoeOf, setShoe } from './shoes.js';
 const { fPace, fKm, addDays, diffDays } = P;
 
@@ -536,6 +537,7 @@ export function vDay(d) {
         n < 0 && !r && !w.skipped ? h('p.note', 'Séance non courue. Inutile de la rattraper : reprends le plan où il en est.') : null,
       ),
       r ? evalPanels(w, r) : panel('Le détail', null, 'c5', stepsList(w.steps)),
+      r ? null : routePanel(w, 'c7'),
       w.kind === 'C' ? raceCard(w) : null,
     ),
   ];

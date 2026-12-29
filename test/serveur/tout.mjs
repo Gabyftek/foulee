@@ -464,6 +464,53 @@ t('pas de doublon', got.length === L0);
 code = 410;
 await A('push/test', {});
 t('appareil disparu oublié', (await A('state')).push === 0);
+console.log('Étape au bouton Lap et itinéraires');
+{
+  const w0 = (await A('state')).workouts.find(w => w.date > add(today, 1) && !w.skipped && w.watch !== 'unsure'),
+    steps = [
+      { t: 'warm', m: 3000, p: null, hr: null, lap: true },
+      { t: 'work', m: 5000, p: [230, 240], hr: null },
+    ];
+  await A('workouts/save', { workout: { ...w0, steps, kind: 'Q', km: 8, sec: 2400 } });
+  await A('coros/push', { id: w0.id, today });
+  const sent = (await (await fetch(M + '/_log')).json()).at(-1)[1].course.sections;
+  t('échauffement libre envoyé à COROS', sent[0].targetType === 4 && !('targetValue' in sent[0]) && sent[1].targetValue === 5000);
+  const R = await import('../../public/lib/route.js'),
+    L = Array.from({ length: 80 }, (_, i) => R.toward([45.7448, 4.2275], i * 4.5, 900)),
+    route = {
+      name: 'Tour du stade',
+      mode: 'boucle',
+      start: { label: 'Stade', lat: 45.7448, lon: 4.2275 },
+      via: [],
+      line: R.encode(L),
+      alt: [340, 352, 341],
+    };
+  const { id } = await A('routes', { route });
+  let q = (await A('state')).routes[0];
+  t(
+    'itinéraire enregistré, distance et D+ recalculés',
+    q.id === id && Math.abs(q.km - R.length(L) / 1000) < 0.02 && q.up === 12 && !q.line && q.thumb,
+  );
+  await A('routes', { id, route: { ...route, name: 'Stade' } });
+  q = (await A('route?id=' + id)).route;
+  t('itinéraire renommé et relu', q.name === 'Stade' && q.line === route.line && q.alt.length === 3);
+  t('tracé illisible refusé', await fails(A('routes', { route: { ...route, line: '\u0001' } })));
+  t('itinéraire privé', (await fails(Z('route?id=' + id), /introuvable/)) && (await fails(Z('routes', { id, route }), /introuvable/)));
+  await A('coros/route', { id });
+  const up = (await (await fetch(M + '/_log')).json()).at(-1);
+  t(
+    'itinéraire envoyé à COROS',
+    up[0] === 'route' && up[1].routeName === 'Stade' && up[1].fileName === 'stade.gpx' && (await A('state')).routes[0].sent > 0,
+  );
+  await A('workouts/save', { workout: { ...w0, steps, kind: 'Q', km: 8, sec: 2400, route: id } });
+  t('itinéraire lié à la séance', (await A('state')).workouts.find(w => w.id === w0.id).route === id);
+  await A('prefs', { places: [{ id: 'm1', name: 'Maison', label: '1 rue du Stade, Feurs', lat: 45.74, lon: 4.22 }] });
+  t('adresse favorite', (await A('state')).user.profile.places[0].name === 'Maison');
+  t('favori incorrect refusé', await fails(A('prefs', { places: [{ id: 'm1', name: '', label: '', lat: 95, lon: 0 }] })));
+  t('itinéraires dans l’export', (await A('export')).routes.length === 1);
+  await A('routes/delete', { id });
+  t('itinéraire supprimé', (await A('state')).routes.length === 0);
+}
 console.log('Coach');
 {
   const st = await A('state'),

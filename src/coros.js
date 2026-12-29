@@ -450,3 +450,11 @@ export const push = (env, user, w, today) =>
     },
     false,
   );
+/* Ajoute un tracé GPX aux itinéraires COROS. L'appli COROS l'affiche quelques minutes plus tard. */
+export const pushRoute = (env, user, name, file, xml) =>
+  session(
+    env,
+    user,
+    cl => cl.call('uploadRouteFile', { fileName: file, fileContent: xml, routeName: name.slice(0, 95), routeType: 2 }, 40000),
+    false,
+  );

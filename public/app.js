@@ -12,6 +12,7 @@ import { vDay } from './views/day.js';
 import { vPlan, folded } from './views/plan.js';
 import { vRuns } from './views/runs.js';
 import { vProg } from './views/progress.js';
+import { vRoutes } from './views/routes.js';
 import { vWeek } from './views/week.js';
 import { vSet } from './views/settings.js';
 import { importForm, openShared } from './views/addplan.js';
@@ -30,9 +31,10 @@ const cur = () => {
   const [k, d] = location.hash.slice(1).split('/');
   if (k === 'seance' && isDate(d)) return { k, d };
   if (k === 'semaine' && isDate(d)) return { k, d: monday(d) };
+  if (k === 'parcours') return { k };
   return { k: TABS[k] ? k : 'jour', at: TABS[k] ? d : null };
 };
-const page = c => c.k === 'seance' || c.k === 'semaine';
+const page = c => ['seance', 'semaine', 'parcours'].includes(c.k);
 let shown = null, // page affichée
   home = 'plan', // onglet d'où l'on a ouvert la page de détail
   hand = null; // carte touchée, pour la transition
@@ -97,13 +99,13 @@ const live = () => {
 const body = c =>
   [
     page(c) ? h('a.back', { href: '#' + home }, icon('l'), TABS[home][0]) : null,
-    c.k === 'seance' ? vDay(c.d) : c.k === 'semaine' ? vWeek(c.d) : TABS[c.k][2](),
+    c.k === 'seance' ? vDay(c.d) : c.k === 'semaine' ? vWeek(c.d) : c.k === 'parcours' ? vRoutes() : TABS[c.k][2](),
   ]
     .flat(3)
     .filter(Boolean);
 /* La page qu'on atteint en glissant : l'onglet voisin, le jour ou la semaine d'à côté. */
 function near(dir) {
-  if (!shown || $('dialog[open]')) return null;
+  if (!shown || shown.k === 'parcours' || $('dialog[open]')) return null;
   let c;
   if (shown.k === 'seance') c = { k: 'seance', d: addDays(shown.d, dir) };
   else if (shown.k === 'semaine') c = { k: 'semaine', d: addDays(shown.d, 7 * dir) };
@@ -158,7 +160,9 @@ function paint() {
     else if (!me) bar?.remove();
   });
   $('.slot').replaceChildren(live());
-  document.title = (c.k === 'seance' ? 'Séance' : c.k === 'semaine' ? 'Bilan de semaine' : TABS[c.k][0]) + ' · Foulée';
+  document.title =
+    (c.k === 'seance' ? 'Séance' : c.k === 'semaine' ? 'Bilan de semaine' : c.k === 'parcours' ? 'Itinéraires' : TABS[c.k][0]) +
+    ' · Foulée';
   shown = c;
 }
 /* Redessine sans bouger la page. fresh : rejoue l'apparition des graphiques. */
@@ -212,7 +216,7 @@ function move() {
       : kind === 'tab'
         ? Math.sign(ORDER.indexOf(to.k) - ORDER.indexOf(inPage ? home : from.k)) || 1
         : 1;
-  const card = kind === 'open' ? hand || find(to.d) : kind === 'back' ? $('.hero[data-hero]') : null;
+  const card = kind === 'open' ? hand || (to.d && find(to.d)) : kind === 'back' ? $('.hero[data-hero]') : null;
   hand = null;
   swap(
     () => {
@@ -221,7 +225,7 @@ function move() {
       if (to.at) document.getElementById(to.at)?.scrollIntoView({ block: 'start' });
       reveal($('main'));
     },
-    { kind, dir, from: card, to: () => (kind === 'back' ? find(from.d) : $('.hero[data-hero]')) },
+    { kind, dir, from: card, to: () => (kind === 'back' ? from.d && find(from.d) : $('.hero[data-hero]')) },
   );
 }
 const open = (d, el) => {

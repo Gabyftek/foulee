@@ -2530,6 +2530,467 @@ details.more[open] > summary::after,
 .c12 > .tiles {
   margin: 0;
 }
+/* ---------- Grand écran de travail ---------- */
+dialog.full {
+  width: 100%;
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--bg);
+  overflow: hidden;
+}
+.fu {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+dialog.full header {
+  flex: none;
+  margin: 0;
+  padding: calc(0.5rem + env(safe-area-inset-top)) 0.8rem 0.5rem 0.3rem;
+  gap: 0.3rem;
+  touch-action: auto;
+}
+dialog.full header h2 {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.1rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fu-t {
+  flex: none;
+  padding: 0 1rem 0.7rem;
+  border-bottom: 1px solid var(--line);
+}
+.fu-b {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1rem 1rem calc(2.5rem + env(safe-area-inset-bottom));
+}
+.fu-b > * + * {
+  margin-top: 1.1rem;
+}
+.ed-p .prof {
+  height: 62px;
+}
+.fu-t > p.n {
+  display: flex;
+  gap: 0.2rem 1rem;
+  flex-wrap: wrap;
+  align-items: baseline;
+  margin-top: 0.5rem;
+  color: var(--mute);
+}
+.fu-t > p.n b {
+  color: var(--ink);
+  font-size: 1.2rem;
+}
+/* Blocs */
+.blks {
+  display: grid;
+  gap: 0.5rem;
+  position: relative;
+}
+.blk {
+  --k: var(--dim);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: clip;
+}
+.blk.k-cy {
+  --k: var(--cy);
+}
+.blk.k-mu {
+  --k: #333b67;
+}
+.blk.grp {
+  --k: var(--or);
+  background: linear-gradient(170deg, rgba(255, 162, 74, 0.13), var(--panel) 45%);
+}
+.blk.on {
+  border-color: var(--mute);
+}
+.blk.lift {
+  position: relative;
+  z-index: 3;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.55);
+  border-color: var(--cy);
+}
+.blk-h {
+  display: grid;
+  grid-template-columns: 38px 1fr;
+}
+.hdl {
+  border: 0;
+  background: none;
+  color: var(--mute);
+  touch-action: none;
+  cursor: grab;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.hdl svg {
+  stroke-width: 3;
+}
+.blk-t {
+  border: 0;
+  background: none;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-height: 58px;
+  padding: 0.5rem 0.9rem 0.5rem 0;
+  min-width: 0;
+}
+.blk-t::before {
+  content: '';
+  width: 5px;
+  align-self: stretch;
+  border-radius: 3px;
+  background: var(--k);
+  flex: none;
+}
+.blk-s {
+  flex: 1;
+  min-width: 0;
+}
+.blk-s b,
+.blk-s small {
+  display: block;
+}
+.blk-s small {
+  color: var(--mute);
+  font-size: 0.88rem;
+}
+.blk-t > svg {
+  width: 19px;
+  height: 19px;
+  color: var(--mute);
+}
+.blk-b,
+.blk-g {
+  padding: 0.3rem 0.9rem 0.9rem;
+}
+.blk-g > * + *,
+.blk-b > * + * {
+  margin-top: 0.8rem;
+}
+.blk-g .blk {
+  background: var(--bg);
+}
+.blk-f {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+  padding: 0 0.9rem 0.9rem;
+}
+.ib.sm {
+  background: var(--in);
+}
+.ib.sm svg {
+  width: 19px;
+  height: 19px;
+}
+.fld > .lb {
+  display: block;
+  margin-bottom: 0.35rem;
+}
+.fld .between .lb {
+  margin: 0;
+}
+.fld .seg {
+  display: flex;
+}
+.fld .seg button {
+  flex: 1;
+  padding-inline: 0.4rem;
+}
+.stp {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) 48px;
+  border: 1px solid #525c92;
+  border-radius: var(--r2);
+  background: var(--bg);
+  overflow: hidden;
+}
+.stp button {
+  border: 0;
+  background: var(--in);
+  min-height: 48px;
+  font-size: 1.4rem;
+  font-weight: 500;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.stp button:active {
+  background: var(--line);
+}
+.stp input {
+  border: 0;
+  background: none;
+  text-align: center;
+  font-size: 1.2rem;
+  font-weight: 700;
+  min-width: 0;
+  width: 100%;
+}
+.stp input:focus {
+  outline: 2px solid var(--cy);
+  outline-offset: -2px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.chip {
+  min-height: 38px;
+  padding: 0.25rem 0.75rem;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: var(--in);
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+.chip[aria-pressed='true'] {
+  background: var(--cy);
+  border-color: var(--cy);
+  color: #04222b;
+}
+.adds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.5rem;
+}
+.adds .btn {
+  justify-content: flex-start;
+}
+.adds svg {
+  width: 18px;
+  height: 18px;
+  color: var(--cy);
+}
+/* ---------- Itinéraires ---------- */
+.map {
+  height: 40dvh;
+  min-height: 220px;
+  border-radius: 14px;
+  background: #0f1430;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  isolation: isolate;
+  touch-action: none;
+}
+.map.leaflet-container {
+  display: block;
+  font: inherit;
+  background: #0f1430;
+}
+.map .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(185deg) saturate(0.6) brightness(1.02) contrast(0.88);
+}
+.map.leaflet-container .leaflet-control-attribution {
+  background: rgba(11, 14, 29, 0.75);
+  color: var(--mute);
+  font-size: 11px;
+}
+.map .leaflet-control-zoom a {
+  background: var(--panel);
+  color: var(--ink);
+  border-color: var(--line);
+}
+.rt-halo {
+  stroke: var(--cy);
+  stroke-opacity: 0.25;
+}
+.rt-line {
+  stroke: var(--cy);
+}
+.pin {
+  display: grid;
+  place-items: center;
+}
+.pin span {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 3px solid var(--bg);
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 750;
+  color: #0b0e1d;
+}
+.pin.go span {
+  background: var(--gr);
+  width: 22px;
+  height: 22px;
+}
+.pin.end span {
+  background: var(--rd);
+  width: 22px;
+  height: 22px;
+}
+.pin.via span {
+  background: var(--or);
+  width: 24px;
+  height: 24px;
+  border-width: 2px;
+}
+.pin.km span {
+  background: var(--ink);
+  border: 0;
+}
+.rt-s {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1rem;
+  align-items: baseline;
+  margin-top: 0.6rem;
+  min-height: 2rem;
+  color: var(--mute);
+}
+.rt-s b {
+  font-size: 1.4rem;
+  font-stretch: 112%;
+  color: var(--ink);
+}
+.rt-s p {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+}
+.plc-r {
+  display: grid;
+  grid-template-columns: 1fr 48px;
+  gap: 0.5rem;
+}
+.plc-r input {
+  min-height: 48px;
+  width: 100%;
+  min-width: 0;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid #525c92;
+  border-radius: var(--r2);
+  background: var(--bg);
+  font-size: 16px;
+}
+.plc-r .ib {
+  width: 48px;
+  height: 48px;
+}
+.plc-r .ib.on {
+  color: var(--or);
+}
+.plc-r .ib.on path {
+  fill: currentColor;
+}
+.sug:not(:empty) {
+  margin-top: 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--panel);
+  overflow: hidden;
+}
+.sug > p {
+  padding: 0.6rem 0.8rem;
+}
+.sg {
+  width: 100%;
+  display: flex;
+  gap: 0.8rem;
+  align-items: center;
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 0.55rem 0.8rem;
+  min-height: 52px;
+}
+.sg + .sg {
+  border-top: 1px solid var(--line);
+}
+.sg svg {
+  color: var(--cy);
+}
+.sg b,
+.sg small,
+.rt b,
+.rt small {
+  display: block;
+}
+input[type='range'] {
+  width: 100%;
+  height: 34px;
+  margin: 0;
+  accent-color: var(--cy);
+  touch-action: pan-y;
+}
+.rts > * + * {
+  border-top: 1px solid var(--line);
+}
+.rt {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 56px 1fr 18px;
+  gap: 0.9rem;
+  align-items: center;
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 0.6rem 0;
+}
+.rt > svg:last-child {
+  width: 18px;
+  height: 18px;
+  color: var(--mute);
+}
+.mini {
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  background: var(--in);
+}
+.mini path {
+  fill: none;
+  stroke: var(--cy);
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+}
+.mini circle {
+  fill: var(--gr);
+}
+.mini.ic {
+  display: grid;
+  place-items: center;
+  color: var(--or);
+}
+.mini.ic path {
+  stroke: currentColor;
+}
+@media (min-width: 900px) {
+  dialog.full {
+    width: min(760px, 94vw);
+    height: min(900px, 94dvh);
+    margin: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+  }
+  dialog.full.wide-d {
+    width: min(1040px, 94vw);
+  }
+}
 /* ---------- Glisser entre les pages ---------- */
 html.drag,
 html.drag body {

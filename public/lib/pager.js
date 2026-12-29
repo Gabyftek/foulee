@@ -4,7 +4,7 @@ import { still } from './motion.js';
 const phone = matchMedia('(max-width: 899px)');
 /* Un élément qui défile déjà sur le côté garde le geste pour lui. */
 const busy = t => {
-  if (t.closest('input,textarea,select,.seg,dialog')) return true;
+  if (t.closest('input,textarea,select,.seg,dialog,.map')) return true;
   for (let e = t; e && e.tagName !== 'MAIN'; e = e.parentElement)
     if (e.scrollWidth > e.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(e).overflowX)) return true;
   return false;

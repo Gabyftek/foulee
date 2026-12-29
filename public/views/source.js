@@ -22,7 +22,7 @@ export function connectForm() {
       ),
       h(
         'p',
-        "Foulée n'enregistre pas tes positions GPS. Elle écrit dans ton calendrier COROS quand tu envoies une séance, ou toute seule si tu actives l'envoi automatique.",
+        "Foulée n'enregistre pas les positions GPS de tes sorties. Elle écrit dans ton calendrier COROS quand tu envoies une séance, ou toute seule si tu actives l'envoi automatique.",
       ),
       h(
         'p.small.muted',

@@ -44,7 +44,8 @@ export function paces(vd) {
 export const hrEasy = lthr => (lthr ? [Math.round(lthr * 0.75), Math.round(lthr * 0.87)] : null);
 
 /* ---------- Structure d'une séance ----------
-   étape  : {t:'warm'|'work'|'rec'|'cool'|'easy', m|s, p:[rapide,lent]|null, hr:[bas,haut]|null}
+   étape  : {t:'warm'|'work'|'rec'|'cool'|'easy', m|s, p:[rapide,lent]|null, hr:[bas,haut]|null, lap?}
+            lap : l'étape dure jusqu'au bouton Lap de la montre ; m ou s n'est alors qu'une estimation
    groupe : {rep:n, sets:[étape, …]} */
 const around = (p, d = 2) => [Math.round(p) - d, Math.round(p) + d];
 const mean = a => (a[0] + a[1]) / 2;
@@ -399,7 +400,7 @@ export const fDay = (s, o = { weekday: 1, day: 1, month: 'long' }) =>
 export const fKm = k => fNum(k, 1) + ' km';
 const NAMES = { warm: 'Échauffement', cool: 'Retour au calme', easy: 'Course facile', rec: 'Récupération', work: 'Effort' };
 export function stepText(s) {
-  const q = s.m ? (s.m >= 1000 ? fKm(s.m / 1000) : s.m + ' m') : fDur(s.s);
+  const q = s.lap ? 'jusqu’au bouton Lap' : s.m ? (s.m >= 1000 ? fKm(s.m / 1000) : s.m + ' m') : fDur(s.s);
   const i = s.p
     ? `${fPace(s.p[0])}–${fPace(s.p[1])} /km${s.hr ? `, ${s.hr[0]}–${s.hr[1]} bpm` : ''}`
     : s.hr
@@ -428,8 +429,8 @@ export function toCoros(w) {
   const T = { warm: 1, work: 2, easy: 2, rec: 3, cool: 4 };
   const sec = s => ({
     sectionType: T[s.t],
-    targetType: s.m ? 1 : 2,
-    targetValue: s.m || s.s,
+    // 4 : étape libre, terminée par le bouton Lap de la montre.
+    ...(s.lap ? { targetType: 4 } : { targetType: s.m ? 1 : 2, targetValue: s.m || s.s }),
     ...(s.p && (s.t === 'work' || !s.hr)
       ? { intensityType: 2, intensityValueStart: s.p[0], intensityValueEnd: s.p[1] }
       : s.hr

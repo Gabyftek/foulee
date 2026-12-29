@@ -9,8 +9,9 @@ import { panel, DELTA, KC } from './parts.js';
 import { sourceCard } from './source.js';
 const { fPace, fKm, addDays, dow } = P;
 
+const routesBtn = () => h('a.btn', { href: '#parcours' }, icon('route'), 'Itinéraires');
 export function vRuns() {
-  if (!S.runs.length) return [h('div.head', h('h1', 'Tes séances')), panel('Relie tes sorties', null, '', sourceCard())];
+  if (!S.runs.length) return [h('div.head', h('h1', 'Tes séances'), routesBtn()), panel('Relie tes sorties', null, '', sourceCard())];
   const t = today(),
     from = addDays(t, -S.span),
     by = {};
@@ -42,10 +43,14 @@ export function vRuns() {
           )}`,
         ),
       ),
-      seg('Période', { 30: '30 j', 90: '90 j', 365: '1 an' }, S.span, k => {
-        S.span = k;
-        render({ fresh: true });
-      }),
+      h(
+        'div.row',
+        routesBtn(),
+        seg('Période', { 30: '30 j', 90: '90 j', 365: '1 an' }, S.span, k => {
+          S.span = k;
+          render({ fresh: true });
+        }),
+      ),
     ),
     pts.length
       ? h(

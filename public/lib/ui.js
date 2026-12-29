@@ -125,6 +125,14 @@ const ICON = {
   shoe: 'M3 7v9h18v-2c0-2-2-2.500-4-3l-6-4-2 2c-1.500 1-3.500 0-4-2zM3 19h18M11 11l1.500-1.500M13.500 12.500L15 11',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   share: 'M12 15V4M8 7l4-4 4 4M5 12v8h14v-8',
+  star: 'M12 4l2.500 5.200 5.700.700-4.200 3.900 1.100 5.700-5.100-2.900-5.100 2.900 1.100-5.700L3.800 9.900l5.700-.700z',
+  pin: 'M12 21s7-6.300 7-11.500a7 7 0 0 0-14 0C5 14.700 12 21 12 21zM12 7.500a2 2 0 1 0 0 4 2 2 0 0 0 0-4',
+  aim: 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM12 2v4M12 18v4M2 12h4M18 12h4',
+  route: 'M6 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM18 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM8 18h6a3.500 3.500 0 0 0 0-7h-4a3 3 0 0 1 0-5h6',
+  turn: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6',
+  drag: 'M9 6h.010M15 6h.010M9 12h.010M15 12h.010M9 18h.010M15 18h.010',
+  up1: 'M12 19V5M6 11l6-6 6 6',
+  down1: 'M12 5v14M6 13l6 6 6-6',
   flag: 'M6 21V4h12l-3 4 3 4H6',
 };
 export const icon = n => h('svg.i', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, h('path', { d: ICON[n] }));
@@ -151,6 +159,42 @@ export function sheet(title, ...body) {
     ),
   );
   pull(d);
+  document.body.append(d);
+  d.showModal();
+  return d;
+}
+/* Grand écran de travail : en-tête fixe avec l'action, aperçu qui reste visible, contenu qui défile.
+   o : { action, top, body, dirty(), wide, onclose } */
+export function full(title, o) {
+  const leave = () => {
+    if (!o.dirty?.()) return d.close();
+    ask('Quitter sans enregistrer', 'Tes changements seront perdus.', 'Quitter', () => d.close());
+  };
+  const d = h(
+    'dialog.full',
+    {
+      cls: o.wide ? 'wide-d' : '',
+      'aria-label': title,
+      oncancel: e => {
+        if (e.target !== d) return;
+        e.preventDefault();
+        leave();
+      },
+      onclose: e => {
+        if (e.target !== d) return;
+        const t = $('#toast');
+        if (d.contains(t)) document.body.append(t);
+        o.onclose?.();
+        setTimeout(() => d.remove(), 320);
+      },
+    },
+    h(
+      'div.fu',
+      h('header', h('button.x', { type: 'button', 'aria-label': 'Fermer', onclick: leave }, '×'), h('h2', title), o.action),
+      o.top ? h('div.fu-t', o.top) : null,
+      h('div.fu-b.stack', o.body),
+    ),
+  );
   document.body.append(d);
   d.showModal();
   return d;

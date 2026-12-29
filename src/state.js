@@ -6,7 +6,7 @@ const day = n => new Date(Date.now() + n * DAY * 1000).toISOString().slice(0, 10
 export async function state(env, u, days = 400) {
   const since = day(-days),
     q = (s, ...b) => env.DB.prepare(s).bind(...b),
-    [plans, ws, runs, daily, coros, comments, props, grants, ai, meta, slots, subs, garmin] = (
+    [plans, ws, runs, daily, coros, comments, props, grants, ai, meta, slots, subs, garmin, routes] = (
       await env.DB.batch([
         q('SELECT id, data, active, created FROM plans WHERE user_id=? ORDER BY created DESC', u.id),
         q(
@@ -32,6 +32,7 @@ export async function state(env, u, days = 400) {
         q('SELECT date, wid, title, sig FROM slots WHERE user_id=? AND date>=? ORDER BY date', u.id, day(-1)),
         q('SELECT COUNT(*) n FROM pushsubs WHERE user_id=?', u.id),
         q('SELECT synced, full, error FROM garmin WHERE user_id=?', u.id),
+        q(`SELECT id, created, json_remove(data,'$.line','$.alt','$.via') data FROM routes WHERE user_id=? ORDER BY created DESC`, u.id),
       ])
     ).map(r => r.results);
   const M = Object.fromEntries(meta.map(m => [m.id, JSON.parse(m.data)])),
@@ -59,5 +60,6 @@ export async function state(env, u, days = 400) {
     proposals: props.map(p => ({ id: p.id, date: p.date, created: p.created, ...JSON.parse(p.data) })),
     claude: { links: grants.map(g => ({ id: g.id, created: g.created, used: g.used })), key: ai[0] || null },
     push: subs[0].n,
+    routes: routes.map(r => ({ ...JSON.parse(r.data), id: r.id, created: r.created })),
   };
 }

@@ -3,7 +3,7 @@ import * as P from '../lib/plan.js';
 import * as I from '../lib/import.js';
 import * as T from '../lib/plantools.js';
 import { S, ctx, M, api, load, ev, wOn, toSend, setPref, bestRef } from '../lib/state.js';
-import { h, J, today, short, fDate, fTime, pTime, cap, act, icon, toast, sheet, ask, F, opt, save } from '../lib/ui.js';
+import { h, J, today, short, fDate, fTime, pTime, cap, act, icon, toast, sheet, ask, F, opt, save, seg } from '../lib/ui.js';
 import { open, quiet, render, week } from '../lib/nav.js';
 import { RACES } from '../lib/context.js';
 import { still, swap } from '../lib/motion.js';
@@ -291,7 +291,9 @@ function tool(title, intro, fields, compute, button) {
   const show = () => {
     try {
       r = compute();
-      out.replaceChildren(r ? h('div.box.stack', r.say ? h('p.small', r.say) : null, bars(T.weekKm(r.ws), r.shift ? null : old)) : '');
+      out.replaceChildren(
+        r ? h('div.box.stack', r.say ? h('p.small', r.say) : null, r.same ? null : bars(T.weekKm(r.ws), r.shift ? null : old)) : '',
+      );
     } catch (e) {
       r = null;
       out.replaceChildren(h('p.small.t-or', e.message));
@@ -318,7 +320,9 @@ function tool(title, intro, fields, compute, button) {
   );
   show();
 }
+let lapPick = null;
 function manage() {
+  lapPick = null;
   const p = S.plan,
     e = ctx.ePace,
     pick = (ic, t, s, fn, red) =>
@@ -425,6 +429,35 @@ function manage() {
           'Décaler',
         );
       }),
+      coming().some(x => x.steps.some(s => s.t === 'warm' && !s.rep))
+        ? pick('watch', 'Échauffement au bouton Lap', 'Passer aux efforts quand tu appuies sur Lap, pour toutes les séances', () => {
+            const has = coming().every(w => w.steps.every(s => s.t !== 'warm' || s.lap));
+            tool(
+              'Échauffement au bouton Lap',
+              'La montre attend que tu appuies sur Lap pour lancer les efforts. La distance prévue reste une estimation pour le total.',
+              seg('Fin de l’échauffement', { lap: 'Bouton Lap', fixe: 'Distance prévue' }, has ? 'fixe' : 'lap', k => {
+                lapPick = k;
+                document.querySelector('dialog[open] form')?.dispatchEvent(new Event('input'));
+              }),
+              () => {
+                const on = (lapPick || (has ? 'fixe' : 'lap')) === 'lap',
+                  ws = coming()
+                    .filter(w => w.steps.some(s => s.t === 'warm' && !!s.lap !== on))
+                    .map(w => ({ ...w, steps: w.steps.map(({ lap, ...s }) => ((s.t === 'warm' ? on : lap) ? { ...s, lap: true } : s)) }));
+                return {
+                  ws,
+                  same: true,
+                  meta: {},
+                  say: ws.length
+                    ? `${ws.length} séance${ws.length > 1 ? 's' : ''} à modifier. Pense ensuite à renvoyer le plan vers la montre.`
+                    : 'Rien à changer.',
+                  msg: 'Échauffements modifiés.',
+                };
+              },
+              'Appliquer',
+            );
+          })
+        : null,
       pick('share', 'Exporter ou partager', 'Fichier, agenda, tableur, lien pour un proche', exportForm),
       pick('trash', 'Supprimer ce plan', 'Tu pourras le rétablir pendant 30 jours', () => removePlan(p), true),
     ),

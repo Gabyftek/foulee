@@ -122,6 +122,12 @@ const T = {
     log.push(['create', a]);
     return `Workout scheduled.\nidInPlan: ${i}`;
   },
+  uploadRouteFile: a => {
+    if (!/\.gpx$/.test(a.fileName) || a.routeType !== 2 || (a.fileContent.match(/<trkpt/g) || []).length < 2)
+      return 'COROS API error: invalid route file';
+    log.push(['route', { ...a, fileContent: a.fileContent.slice(0, 400) }]);
+    return 'Route file accepted.';
+  },
   updateScheduledWorkout: a => {
     if (cal[a.idInPlan]?.date !== a.date)
       return `COROS API error: No standalone scheduled workout with idInPlan ${a.idInPlan} was found on ${a.date}.`;

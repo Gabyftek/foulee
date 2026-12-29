@@ -1,3 +1,4 @@
+import { decode, encode, length, climb, thumb, gpx, slug } from '../public/lib/route.js';
 import { Fail, rand, sha, same, now, isDate, json, all, limit, DAY } from './util.js';
 import { schema, TABLES, EXPORT } from './schema.js';
 import { state } from './state.js';
@@ -73,7 +74,13 @@ function workout(w) {
     const q = s.m ?? s.s;
     if (!['warm', 'work', 'rec', 'cool', 'easy'].includes(s.t) || !Number.isInteger(q) || q <= 0 || q > 400000)
       throw new Fail(400, 'Étape de séance incorrecte.');
-    return { t: s.t, ...(s.m ? { m: s.m } : { s: s.s }), p: pair(s.p, 120, 1499), hr: pair(s.hr, 30, 240) };
+    return {
+      t: s.t,
+      ...(s.m ? { m: s.m } : { s: s.s }),
+      p: pair(s.p, 120, 1499),
+      hr: pair(s.hr, 30, 240),
+      ...(s.lap ? { lap: true } : {}),
+    };
   };
   const data = {
     kind: w.kind,
@@ -83,10 +90,46 @@ function workout(w) {
     sec: Math.round(+w.sec || 0),
     skipped: !!w.skipped,
     ...(w.rpe ? { rpe: Math.max(1, Math.min(10, w.rpe | 0)) } : {}),
+    ...(typeof w.route === 'string' && /^[\w-]{8,40}$/.test(w.route) ? { route: w.route } : {}),
     ...(w.note ? { note: String(w.note).slice(0, 1000) } : {}),
     steps: w.steps.map(s => (s.rep ? { rep: Math.max(1, Math.min(20, s.rep | 0)), sets: (s.sets || []).slice(0, 6).map(step) } : step(s))),
   };
   return [w.date, JSON.stringify(data)];
+}
+/* Un itinéraire : tracé compressé, points choisis, altitudes régulières. Distance et dénivelé sont recalculés ici. */
+const spot = p => {
+  if (!p) return null;
+  if (!(Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180)) throw new Fail(400, 'Point incorrect.');
+  return { label: String(p.label || '').slice(0, 120), lat: +p.lat, lon: +p.lon };
+};
+function route(r) {
+  if (!r || typeof r.line !== 'string' || r.line.length > 90000) throw new Fail(400, 'Itinéraire trop long ou incorrect.');
+  let L;
+  try {
+    L = decode(r.line);
+  } catch {
+    throw new Fail(400, 'Tracé illisible.');
+  }
+  const km = length(L) / 1000;
+  if (L.length < 2 || !(km > 0.1 && km < 400) || L.some(p => Math.abs(p[0]) > 90 || Math.abs(p[1]) > 180))
+    throw new Fail(400, 'Itinéraire incorrect.');
+  const alt = (Array.isArray(r.alt) ? r.alt : [])
+      .slice(0, 200)
+      .map(Number)
+      .filter(x => x > -500 && x < 9000),
+    c = alt.length > 1 ? climb(alt) : null;
+  return {
+    name: str(r.name, 80, 'Nom'),
+    mode: ['boucle', 'aller', 'ar', 'gpx'].includes(r.mode) ? r.mode : 'aller',
+    km: +km.toFixed(2),
+    ...(c || {}),
+    start: spot(r.start),
+    end: spot(r.end),
+    via: (Array.isArray(r.via) ? r.via : []).slice(0, 14).map(p => [+p[0], +p[1]]),
+    line: r.line,
+    alt,
+    thumb: encode(thumb(L)),
+  };
 }
 const insertW = (env, u, plan, w) => {
   const [d, j] = workout(w),
@@ -243,6 +286,22 @@ const priv = {
     put('autopush', v => [0, 7, 14].includes(v));
     put('crit', v => ['tout', 'allure', 'fc', 'distance'].includes(v));
     put('auto', bool);
+    put(
+      'places',
+      v =>
+        Array.isArray(v) &&
+        v.length <= 20 &&
+        v.every(
+          p =>
+            /^[\w-]{1,20}$/.test(p.id) &&
+            typeof p.name === 'string' &&
+            p.name.trim() &&
+            typeof p.label === 'string' &&
+            Math.abs(p.lat) <= 90 &&
+            Math.abs(p.lon) <= 180,
+        ),
+      v => v.map(p => ({ id: p.id, name: p.name.trim().slice(0, 40), label: p.label.slice(0, 120), lat: +p.lat, lon: +p.lon })),
+    );
     put('tz', v => {
       try {
         return typeof v === 'string' && v.length < 65 && !!new Intl.DateTimeFormat('fr', { timeZone: v });
@@ -417,6 +476,39 @@ const priv = {
   'POST /api/coros/forget': async ({ env, u, b }) => {
     if (b.id) await exec(env, 'UPDATE workouts SET watch=NULL WHERE id=? AND user_id=?', String(b.id), u.id);
     if (isDate(b.date)) await exec(env, 'DELETE FROM slots WHERE user_id=? AND date=?', u.id, b.date);
+    return { ok: true };
+  },
+  /* Dépose un itinéraire dans la bibliothèque COROS. */
+  'POST /api/coros/route': async ({ env, u, b }) => {
+    await limit(env, 'push:' + u.id, 120, 3600);
+    const r = await one(env, 'SELECT id, data FROM routes WHERE id=? AND user_id=?', String(b.id), u.id);
+    if (!r) throw new Fail(404, 'Itinéraire introuvable.');
+    const d = JSON.parse(r.data);
+    await coros.pushRoute(env, u, d.name, slug(d.name) + '.gpx', gpx(d.name, decode(d.line), d.alt));
+    await exec(env, `UPDATE routes SET data=json_set(data,'$.sent',?) WHERE id=? AND user_id=?`, now(), r.id, u.id);
+    return { ok: true };
+  },
+  /* ---------- Itinéraires ---------- */
+  'GET /api/route': async ({ env, u, url }) => {
+    const r = await one(env, 'SELECT id, data FROM routes WHERE id=? AND user_id=?', url.searchParams.get('id') || '', u.id);
+    if (!r) throw new Fail(404, 'Itinéraire introuvable.');
+    return { route: { id: r.id, ...JSON.parse(r.data) } };
+  },
+  'POST /api/routes': async ({ env, u, b }) => {
+    const j = JSON.stringify(route(b.route));
+    if (b.id) {
+      if (!(await one(env, 'UPDATE routes SET data=? WHERE id=? AND user_id=? RETURNING id', j, String(b.id), u.id)))
+        throw new Fail(404, 'Itinéraire introuvable.');
+      return { id: String(b.id) };
+    }
+    if ((await one(env, 'SELECT COUNT(*) n FROM routes WHERE user_id=?', u.id)).n >= 60)
+      throw new Fail(400, 'Tu as déjà 60 itinéraires. Supprimes-en un.');
+    const i = id();
+    await exec(env, 'INSERT INTO routes VALUES(?,?,?,?)', i, u.id, j, now());
+    return { id: i };
+  },
+  'POST /api/routes/delete': async ({ env, u, b }) => {
+    await exec(env, 'DELETE FROM routes WHERE id=? AND user_id=?', String(b.id), u.id);
     return { ok: true };
   },
   'POST /api/coros/disconnect': async ({ env, u, b }) => {

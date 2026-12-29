@@ -98,7 +98,11 @@ export function evaluate(w, a, ctx) {
     C = [],
     P = paced(w) && w.kind !== 'E',
     ef = P ? efforts(w, a, T) : null,
-    r = a.km / w.km;
+    free = flat(w.steps)
+      .filter(s => s.lap)
+      .reduce((t, s) => t + (s.m ?? (s.s / ctx.ePace) * 1000) / 1000, 0),
+    // Une étape finie au bouton Lap n'a pas de longueur prévue : l'écart qu'elle explique ne compte pas.
+    r = free && a.km > w.km - free * 0.8 && a.km < w.km + Math.max(2, free) ? 1 : a.km / w.km;
   let d = r >= 0.9 && r <= 1.15 ? 100 : r < 0.9 ? clamp((100 * (r - 0.4)) / 0.5) : clamp((100 * (2.2 - r)) / 1.05),
     dt = `${fKm(a.km)} courus pour ${fKm(w.km)} prévus.`;
   if (ef && w.kind !== 'C') {

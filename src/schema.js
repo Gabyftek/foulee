@@ -39,6 +39,11 @@ const STEPS = [
   [
     `CREATE TABLE IF NOT EXISTS garmin(user_id TEXT PRIMARY KEY, data TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0, full INTEGER NOT NULL DEFAULT 0, busy INTEGER NOT NULL DEFAULT 0, error TEXT, accepted INTEGER NOT NULL)`,
   ],
+  // 5 : itinéraires enregistrés.
+  [
+    `CREATE TABLE IF NOT EXISTS routes(id TEXT PRIMARY KEY, user_id TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS rt_user ON routes(user_id, created)`,
+  ],
 ];
 async function migrate(db) {
   let v = 0;
@@ -81,5 +86,6 @@ export const TABLES = [
   'jobs',
   'shares',
   'slots',
+  'routes',
 ];
-export const EXPORT = ['activities', 'daily', 'plans', 'workouts', 'comments', 'proposals', 'runmeta'];
+export const EXPORT = ['activities', 'daily', 'plans', 'workouts', 'comments', 'proposals', 'runmeta', 'routes'];

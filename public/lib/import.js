@@ -260,10 +260,10 @@ export function parseSession(text, c = {}) {
   }
   return { steps, bad, notes: [...new Set(notes)] };
 }
-const autoTitle = (st, km) => {
+export const autoTitle = (st, km) => {
   const g = st.find(s => s.rep && s.sets.some(x => x.p)) || st.find(s => s.rep && s.sets[0].m !== 100),
     w = st.find(s => s.t === 'work'),
-    q = s => (s.m ? (s.m % 1000 ? s.m + ' m' : s.m / 1000 + ' km') : fDur(s.s)),
+    q = s => (s.lap ? 'libre' : s.m ? (s.m % 1000 ? s.m + ' m' : s.m / 1000 + ' km') : fDur(s.s)),
     mid = p => fPace((p[0] + p[1]) / 2);
   return g
     ? `${g.rep} × ${q(g.sets[0])}${g.sets[0].p ? ' à ' + mid(g.sets[0].p) : ''}`

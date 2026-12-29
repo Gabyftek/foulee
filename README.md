@@ -72,6 +72,16 @@ Claude propose des changements de plan mais ne les applique pas : la personne ac
 
 Trois critères : distance, allure en équivalent plat (la pente de chaque tour est prise en compte) et fréquence cardiaque. La note globale les combine, ou tu choisis un seul critère.
 
+## Construire une séance
+
+« Modifier » ouvre un éditeur par blocs : échauffement, efforts, récupérations, répétitions. Chaque étape finit à une distance, à une durée ou au **bouton Lap** de la montre, avec une cible d'allure ou de FC. L'étape au bouton Lap part vers COROS et dans le fichier Garmin. « Gérer le plan » permet de l'appliquer à tous les échauffements à venir.
+
+## Itinéraires
+
+Page « Itinéraires », ouverte depuis Séances ou depuis une séance à venir. On y trace une boucle d'une distance choisie, un aller-retour ou un aller simple, à partir d'une adresse, d'un favori ou d'un point de la carte. Le parcours s'envoie dans la bibliothèque COROS ou se télécharge en GPX, et on peut importer un GPX.
+
+Adresses, fond de carte, tracés à pied et altitudes viennent des services publics de la Géoplateforme de l'IGN, sans clé, pour la France, avec une limite de cinq demandes par seconde et par adresse IP. Le navigateur les interroge directement : l'IGN reçoit les points choisis. La carte utilise [Leaflet](https://leafletjs.com) (licence BSD-2, dans `public/vendor`).
+
 ## Coach
 
 Après chaque synchronisation, Foulée relit les séances et peut proposer un ajustement, un seul à la fois. Rien ne change sans l'accord de la personne, et chaque ajustement s'annule.
@@ -91,7 +101,7 @@ Dépose les nouveaux fichiers dans le dépôt GitHub (« Add file », « Upload 
 
 ## Ce que fait l'hébergeur
 
-Tu stockes des données de santé d'autres personnes. L'appli recueille leur accord, permet l'export et la suppression, et n'enregistre pas les positions GPS. Les données partent vers Anthropic seulement pour qui a relié Claude, et la météo est demandée à Open-Meteo par le navigateur de qui a choisi une ville. Tu restes responsable de ces données : n'invite que des personnes que tu connais, protège tes comptes GitHub et Cloudflare par une double authentification, et réponds aux demandes de suppression.
+Tu stockes des données de santé d'autres personnes. L'appli recueille leur accord, permet l'export et la suppression, et n'enregistre pas les positions GPS des sorties. Elle enregistre les adresses favorites et les itinéraires créés, qui peuvent révéler un domicile. Les données partent vers Anthropic seulement pour qui a relié Claude, et la météo est demandée à Open-Meteo par le navigateur de qui a choisi une ville. Tu restes responsable de ces données : n'invite que des personnes que tu connais, protège tes comptes GitHub et Cloudflare par une double authentification, et réponds aux demandes de suppression.
 
 ## Limites connues
 
@@ -110,4 +120,4 @@ npm test            # calculs, lecture de plans, lecture de COROS
 npx wrangler dev    # local ; secrets de test dans .dev.vars, d'après .dev.vars.example
 ```
 
-Aucune étape de construction : `public/` est servi tel quel, `src/` est le serveur. `test/serveur/` vérifie le serveur complet (comptes, COROS et Garmin simulés, connexion de Claude avec les clients officiels, notifications) : voir son en-tête. Ne définis jamais en ligne les variables dont le nom contient `TEST` : elles détournent les connexions vers les faux services.
+Aucune étape de construction : `public/` est servi tel quel, `src/` est le serveur. `test/serveur/` vérifie le serveur complet (comptes, COROS et Garmin simulés, itinéraires, connexion de Claude avec les clients officiels, notifications) : voir son en-tête. Ne définis jamais en ligne les variables dont le nom contient `TEST` : elles détournent les connexions vers les faux services.
