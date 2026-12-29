@@ -518,6 +518,38 @@ console.log('Étape au bouton Lap et itinéraires');
   await A('routes/delete', { id });
   t('itinéraire supprimé', (await A('state')).routes.length === 0);
 }
+console.log('Suivi du groupe');
+{
+  const P = (await A('people')).people,
+    z = P.find(p => p.email === 'z@x.fr');
+  t('rien de partagé par défaut', !z.partage && (await fails(A('people/view?id=' + z.id), /ne partage pas/)));
+  t(
+    'réservé à l’administrateur',
+    (await fails(Z('people'), /Réservé/)) &&
+      (await fails(Z('people/view?id=' + P[0].id), /Réservé/)) &&
+      (await fails(Z('people/ask', { id: P[0].id }), /Réservé/)),
+  );
+  await A('people/ask', { id: z.id });
+  let zs = await Z('state');
+  t('demande visible chez le membre', zs.user.profile.demande > 0 && zs.user.host === P[0].name);
+  t(
+    'un membre ne peut pas être forcé par les réglages',
+    !(await Z('prefs', { partage: { plan: true, forme: true } }).then(() => Z('state'))).user.profile.partage,
+  );
+  await Z('plans', mk('Plan Z'));
+  await Z('feel', { pain: true, legs: 1, today });
+  await Z('partage', { plan: true });
+  const v = await A('people/view?id=' + z.id),
+    txt = JSON.stringify(v);
+  t('plan partagé, forme non', v.plan.name && v.workouts.length > 0 && !v.forme && v.volume.length === 8);
+  t('ni ressenti, ni FC, ni notes, ni adresse', !/feel|pain|"hr"|rpe|"note"|places|email/.test(txt));
+  zs = await Z('state');
+  t('demande effacée, consultation notée', !zs.user.profile.demande && zs.user.profile.partage.vu > 0);
+  await Z('partage', { plan: true, forme: true });
+  t('forme partagée', !!(await A('people/view?id=' + z.id)).forme);
+  await Z('partage', {});
+  t('partage arrêté : accès coupé', await fails(A('people/view?id=' + z.id), /ne partage pas/));
+}
 console.log('Coach');
 {
   const st = await A('state'),

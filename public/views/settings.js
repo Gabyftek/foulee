@@ -7,6 +7,7 @@ import { panel, linked, openClaude, askPrompt, when } from './parts.js';
 import { sourceCard, garminForm, sync } from './source.js';
 import { fitOf } from '../lib/context.js';
 import { cityForm } from './sky.js';
+import { personInfo, sharePanel } from './people.js';
 import { shoePanel } from './shoes.js';
 import { gate, derive_ } from './gate.js';
 
@@ -302,7 +303,7 @@ export function vSet() {
       ...r.people.map(p =>
         h(
           'div.pl-r',
-          h('div', h('b', p.name), h('span.small.muted', p.email)),
+          h('div', h('b', p.name), h('span.small.muted', p.email), p.email === u.email ? null : h('div.stack.pl-i', personInfo(p))),
           p.email === u.email
             ? h('span.muted.small', 'toi')
             : h(
@@ -412,6 +413,7 @@ export function vSet() {
           h('button.btn', { onclick: cityForm }, city ? 'Changer' : 'Choisir ma ville'),
         ),
       ),
+      sharePanel('c6'),
       u.admin
         ? panel(
             'Ton groupe',
@@ -421,7 +423,7 @@ export function vSet() {
               'div.stack',
               people,
               h('button.btn', { onclick: act(() => link({}, "Inviter quelqu'un")) }, "Inviter quelqu'un"),
-              h('p.small.muted', "Tu vois les noms et adresses du groupe dans l'appli, jamais les entraînements."),
+              h('p.small.muted', 'Tu vois l’entraînement d’un membre seulement s’il l’accepte, et il peut arrêter quand il veut.'),
             ),
           )
         : null,
@@ -466,7 +468,7 @@ export const privacy = () =>
         'Foulée enregistre ton prénom, ton adresse e-mail, tes sorties, ton plan, ton ressenti et, si tu relies COROS ou Garmin, tes données de forme, de sommeil et de fréquence cardiaque.',
         "Ces données servent uniquement à afficher et adapter ton entraînement. Elles ne sont ni vendues, ni utilisées pour de la publicité. Il n'y a aucun outil de mesure d'audience.",
         'Elles ne sortent de Foulée que si tu le demandes. Si tu relies Claude, ou si tu ajoutes une clé API, tes séances, ta fréquence cardiaque, ton sommeil et ton plan sont envoyés à Anthropic pour écrire les commentaires. Si tu choisis une ville, ton navigateur demande la météo à Open-Meteo. Si tu actives les notifications, leur texte chiffré passe par le service de ton navigateur.',
-        'Les autres membres du groupe ne voient pas tes données. La personne qui héberge Foulée gère le serveur, chez Cloudflare, et peut techniquement accéder à la base. Les accès à COROS et à Claude, et la clé Garmin, y sont enregistrés chiffrés.',
+        'Les autres membres du groupe ne voient pas tes données. La personne qui gère Foulée voit ton prénom, ton adresse e-mail, ta date d’inscription et si une montre est reliée. Elle voit ton plan ou ta forme dans l’appli seulement si tu l’acceptes, et tu peux arrêter à tout moment. Elle gère aussi le serveur, chez Cloudflare, et peut techniquement accéder à la base. Les accès à COROS et à Claude, et la clé Garmin, y sont enregistrés chiffrés.',
         "Les positions GPS de tes sorties ne sont pas enregistrées. Tes adresses favorites et tes itinéraires le sont, dans ton compte. Le journal technique du serveur garde quelques jours les adresses des pages demandées et les messages d'erreur.",
         'Ton téléphone garde une copie du dernier affichage pour ouvrir Foulée sans réseau. Elle est effacée quand tu te déconnectes.',
         "Tes données restent tant que ton compte existe. Tu peux les télécharger, retirer ton accord en déconnectant ta montre ou Claude, ou tout supprimer dans les réglages. Pour toute question, écris à la personne qui t'a invité. Tu peux aussi saisir la CNIL.",

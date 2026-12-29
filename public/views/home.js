@@ -11,6 +11,7 @@ import { panel, KC, profile, facts, sendBtn, watchNote, runFacts, claudeText, li
 import { addPlan } from './addplan.js';
 import { sourceCard, connectForm, garminForm, sync } from './source.js';
 import { skyLine } from './sky.js';
+import { shareAsk } from './people.js';
 import { metricCards } from './metrics.js';
 import { coachPanel, coachAsks, cueLine } from './coach.js';
 const { fPace, fKm, addDays, diffDays, monday } = P;
@@ -520,6 +521,7 @@ export function vToday() {
       : null,
     h(
       'div.grid.home',
+      shareAsk('c12'),
       ask ? coachPanel('c12') : null,
       proposals('c12'),
       hero(w, t),

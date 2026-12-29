@@ -6,6 +6,7 @@ import * as coros from './coros.js';
 import * as garmin from './garmin.js';
 import { link } from './watch.js';
 import * as claude from './claude.js';
+import * as people from './people.js';
 import * as oauth from './oauth.js';
 import * as push from './push.js';
 import { mcp } from './mcp.js';
@@ -726,7 +727,65 @@ const priv = {
   },
   'GET /api/people': async ({ env, u }) => {
     if (!u.admin) throw new Fail(403, 'Réservé à la personne qui gère le groupe.');
-    return { people: await all(env, 'SELECT id, name, email, admin FROM users ORDER BY created') };
+    const L = await all(
+      env,
+      `SELECT u.id, u.name, u.email, u.admin, u.created, u.profile, c.synced cs, g.synced gs FROM users u LEFT JOIN coros c ON c.user_id=u.id LEFT JOIN garmin g ON g.user_id=u.id ORDER BY u.created`,
+    );
+    return {
+      people: L.map(({ profile, cs, gs, ...p }) => {
+        const { partage, demande } = JSON.parse(profile);
+        return {
+          ...p,
+          watch: cs != null ? 'COROS' : gs != null ? 'Garmin' : null,
+          synced: cs || gs || null,
+          partage: partage || null,
+          asked: demande || null,
+        };
+      }),
+    };
+  },
+  /* Fiche d'un membre : refusée tant qu'il n'a rien partagé. Il voit quand elle a été consultée. */
+  'GET /api/people/view': async ({ env, u, url }) => {
+    if (!u.admin) throw new Fail(403, 'Réservé à la personne qui gère le groupe.');
+    const x = await one(env, 'SELECT * FROM users WHERE id=?', url.searchParams.get('id') || '');
+    if (!x) throw new Fail(404, 'Compte introuvable.');
+    const r = await people.view(env, x);
+    await exec(
+      env,
+      `UPDATE users SET profile=json_set(profile,'$.partage.vu',?) WHERE id=? AND json_extract(profile,'$.partage') IS NOT NULL`,
+      now(),
+      x.id,
+    );
+    return r;
+  },
+  'POST /api/people/ask': async ({ env, u, b, wait }) => {
+    if (!u.admin) throw new Fail(403, 'Réservé à la personne qui gère le groupe.');
+    const x = await one(env, 'SELECT id, admin FROM users WHERE id=?', String(b.id));
+    if (!x || x.admin) throw new Fail(404, 'Compte introuvable.');
+    await limit(env, 'suivi:' + x.id, 2, 7 * DAY);
+    await exec(env, `UPDATE users SET profile=json_set(profile,'$.demande',?) WHERE id=?`, now(), x.id);
+    const msg = push
+      .send(env, x.id, {
+        title: `${u.name} aimerait suivre ton plan`,
+        body: 'Tu choisis ce que tu partages dans Foulée.',
+        url: '/#jour',
+        tag: 'partage',
+      })
+      .catch(() => 0);
+    if (wait) wait(msg);
+    else await msg;
+    return { ok: true };
+  },
+  /* Le choix du membre, et lui seul. */
+  'POST /api/partage': async ({ env, u, b }) => {
+    const v = { plan: b.plan === true, forme: b.forme === true, on: now() };
+    await exec(
+      env,
+      `UPDATE users SET profile=json_remove(json_set(profile,'$.partage',json(?)),'$.demande') WHERE id=?`,
+      JSON.stringify(v.plan || v.forme ? v : { plan: false, forme: false }),
+      u.id,
+    );
+    return { ok: true };
   },
   'POST /api/invite': async ({ env, u, b, url }) => {
     if (!u.admin) throw new Fail(403, 'Réservé à la personne qui gère le groupe.');

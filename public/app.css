@@ -2529,6 +2529,53 @@ details.more[open] > summary::after,
 .c12 > .tiles {
   margin: 0;
 }
+/* ---------- Suivi d'un membre ---------- */
+.pl-r {
+  align-items: flex-start;
+}
+.pl-i {
+  margin-top: 0.35rem;
+}
+.pl-i > * + * {
+  margin-top: 0.45rem;
+}
+.pw > summary {
+  display: grid;
+  grid-template-columns: 3rem 4px 1fr auto auto;
+  gap: 0.75rem;
+  align-items: center;
+  min-height: 54px;
+  cursor: pointer;
+}
+dialog.full .fu-b .ph {
+  padding: 0;
+  margin: 0;
+}
+.pw .d {
+  color: var(--ink);
+  font-weight: 700;
+  line-height: 1.15;
+}
+.pw small {
+  display: block;
+  font-weight: 400;
+}
+.pw .d small {
+  color: var(--mute);
+}
+.pw i {
+  width: 4px;
+  height: 32px;
+  border-radius: 2px;
+}
+.pw .k {
+  font-weight: 600;
+  min-width: 0;
+  color: var(--ink);
+}
+.pw .dots {
+  padding: 0 0 0.8rem 3.9rem;
+}
 /* ---------- Indicateurs et historique ---------- */
 .mts {
   display: grid;

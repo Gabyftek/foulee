@@ -105,6 +105,8 @@ Dépose les nouveaux fichiers dans le dépôt GitHub (« Add file », « Upload 
 
 ## Ce que fait l'hébergeur
 
+Dans Réglages › « Ton groupe », tu vois qui est inscrit et si une montre est reliée. Pour suivre le plan d'un membre, demande-le lui avec le bouton prévu : il choisit de partager son plan, sa forme, ou rien, voit quand tu as consulté sa fiche, et peut arrêter à tout moment. Le ressenti, les notes personnelles, les ajustements liés à une douleur ou à la fatigue et les adresses ne sont jamais montrés.
+
 Tu stockes des données de santé d'autres personnes. L'appli recueille leur accord, permet l'export et la suppression, et n'enregistre pas les positions GPS des sorties. Elle enregistre les adresses favorites et les itinéraires créés, qui peuvent révéler un domicile. Les données partent vers Anthropic seulement pour qui a relié Claude, et la météo est demandée à Open-Meteo par le navigateur de qui a choisi une ville. Tu restes responsable de ces données : n'invite que des personnes que tu connais, protège tes comptes GitHub et Cloudflare par une double authentification, et réponds aux demandes de suppression.
 
 ## Limites connues
