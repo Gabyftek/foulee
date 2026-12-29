@@ -15,7 +15,11 @@ const TY = {
   0x8b: [2, (v, o, le) => v.getUint16(o, le), 0],
   0x8c: [4, (v, o, le) => v.getUint32(o, le), 0],
 };
-export function parseFit(buf) {
+const SEMI = 180 / 2 ** 31,
+  POINT = [0, 1, 3, 4, 5];
+/* full : rend aussi chaque point (heure, position, FC, cadence, distance, altitude). */
+export function parseFit(buf, full = false) {
+  const pts = full ? [] : null;
   const v = new DataView(buf);
   if (buf.byteLength < 14 || v.getUint32(8, false) !== 0x2e464954) throw new Error("Ce fichier n'est pas un .FIT valide.");
   let o = v.getUint8(0);
@@ -50,7 +54,8 @@ export function parseFit(buf) {
           len = v.getUint8(o + 1),
           t = TY[v.getUint8(o + 2)];
         // Seuls l'heure et, pour les points de la trace, l'altitude sont utiles hors des tours et du résumé.
-        if (t && len === t[0] && (num === 253 || keep || (rec && (num === 2 || num === 78)))) used.push([num, size, t[1], t[2]]);
+        if (t && len === t[0] && (num === 253 || keep || (rec && (num === 2 || num === 78 || (full && POINT.includes(num))))))
+          used.push([num, size, t[1], t[2]]);
         size += len;
       }
       if (h & 0x20) {
@@ -63,7 +68,7 @@ export function parseFit(buf) {
     const d = defs[id];
     if (!d) throw new Error('Fichier .FIT endommagé.');
     if (o + d.size > buf.byteLength) throw new Error('Fichier .FIT incomplet.');
-    const m = d.keep ? {} : null;
+    const m = d.keep || (full && d.rec) ? {} : null;
     let t = 0,
       low = null,
       high = null;
@@ -72,8 +77,10 @@ export function parseFit(buf) {
       if (x === none || Number.isNaN(x)) continue;
       if (num === 253) t = x;
       if (m) m[num] = x;
-      else if (num === 2) low = x;
-      else if (num === 78) high = x;
+      if (d.rec) {
+        if (num === 2) low = x;
+        else if (num === 78) high = x;
+      }
     }
     o += d.size;
     if (t) last = t;
@@ -81,8 +88,20 @@ export function parseFit(buf) {
       t = ts;
       if (m) m[253] = ts;
     }
-    if (m) d.keep.push(m);
-    else if (d.rec && (high ?? low) !== null) {
+    if (d.keep) d.keep.push(m);
+    else if (pts && d.rec) {
+      const a = high ?? low;
+      pts.push({
+        t: t + EPOCH,
+        lat: m[0] == null ? null : m[0] * SEMI,
+        lon: m[1] == null ? null : m[1] * SEMI,
+        hr: m[3] ?? null,
+        cad: m[4] ? m[4] * 2 : null,
+        d: m[5] == null ? null : m[5] / 100,
+        alt: a === null ? null : a / 5 - 500,
+      });
+    }
+    if (d.rec && (high ?? low) !== null) {
       when.push(t);
       alts.push(high ?? low);
     }
@@ -145,6 +164,7 @@ export function parseFit(buf) {
     hr: s[16] || 0,
     hrmax: s[17] || 0,
     laps,
+    ...(pts ? { points: pts } : {}),
   };
 }
 /* Coût énergétique relatif selon la pente (Minetti), pour les montres qui ne donnent pas l'allure ajustée. */

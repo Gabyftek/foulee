@@ -2,6 +2,7 @@
 import { addDays } from '../lib/plan.js';
 import { S, api, load, toSend } from '../lib/state.js';
 import { parseFit, readFiles } from '../lib/fit.js';
+import { build, keep } from '../lib/trace.js';
 import { h, $, today, toast, act, sheet, F } from '../lib/ui.js';
 import { quiet, render } from '../lib/nav.js';
 
@@ -22,7 +23,7 @@ export function connectForm() {
       ),
       h(
         'p',
-        "Foulée n'enregistre pas les positions GPS de tes sorties. Elle écrit dans ton calendrier COROS quand tu envoies une séance, ou toute seule si tu actives l'envoi automatique.",
+        "Foulée n'enregistre pas les positions GPS de tes sorties sur son serveur. Quand tu ouvres une sortie, son tracé est chargé depuis COROS et gardé sur ton appareil. Elle écrit dans ton calendrier COROS quand tu envoies une séance, ou toute seule si tu actives l'envoi automatique.",
       ),
       h(
         'p.small.muted',
@@ -108,7 +109,12 @@ const picker = () => {
         try {
           for (const b of await readFiles(f))
             try {
-              runs.push(parseFit(b));
+              const { points, ...x } = parseFit(b, true);
+              runs.push(x);
+              // Le tracé reste sur cet appareil.
+              try {
+                await keep(x.id, build(points));
+              } catch {}
             } catch (e) {
               bad.push(e.message);
             }

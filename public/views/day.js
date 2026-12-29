@@ -15,6 +15,7 @@ import { proposals } from './home.js';
 import { skyLine } from './sky.js';
 import { cueLine, coachHint } from './coach.js';
 import { routePanel } from './routes.js';
+import { tracePanel } from './trace.js';
 import { shoeOf, setShoe } from './shoes.js';
 const { fPace, fKm, addDays, diffDays } = P;
 
@@ -74,6 +75,7 @@ function evalPanels(w, r) {
       ),
     ),
     claudePanel(w, r.date, 'c12'),
+    tracePanel(r.date, 'c12'),
     r.act.laps.length > 1
       ? panel(
           'Tour par tour',
@@ -490,6 +492,7 @@ export function vDay(d) {
               lapsChart(a.laps, new Set(), null, fPace, null),
             )
           : null,
+        a ? tracePanel(d, 'c12') : null,
         a && !own ? [claudePanel(null, d, 'c12'), likePanel(d, 'c12')] : null,
       ),
     ];

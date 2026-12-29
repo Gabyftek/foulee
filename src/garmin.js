@@ -314,6 +314,9 @@ export const poll = (env, user, today, wantHealth) =>
     }
     return { added };
   });
+/* Fichier .FIT d'origine, dans son archive. */
+export const original = (env, user, id) =>
+  session(env, user, cl => cl.get(`/download-service/files/activity/${String(id).slice(4)}`, null, true), false);
 /* Les tours viennent du fichier .FIT d'origine, un par appel pour rester dans le temps de calcul permis. */
 export const lapsStep = (env, user, today) =>
   session(

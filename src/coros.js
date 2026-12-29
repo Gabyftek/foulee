@@ -419,6 +419,21 @@ export const lapsStep = (env, user, today) =>
     false,
   );
 /* Dépose une séance dans COROS. Si Foulée y a déjà mis une séance ce jour-là, elle est remplacée, jamais doublée. */
+/* Fichier .FIT d'une sortie : COROS donne une adresse temporaire, lue seulement si elle est chez COROS. */
+export async function original(env, user, a) {
+  const txt = await session(env, user, cl => cl.call('queryActivityFitFileDownloadUrls', { labelId: a.id, sportType: a.sport }), false),
+    url = txt.match(/https?:\/\/[^\s"'<>]+\.fit[^\s"'<>]*/i)?.[0];
+  if (!url) return null;
+  const u = new URL(url);
+  if (
+    !(u.protocol === 'https:' && /(^|\.)coros\.com$/.test(u.hostname)) &&
+    !(env.COROS_TEST_URL && u.origin === new URL(env.COROS_TEST_URL).origin)
+  )
+    throw new Fail(502, 'COROS a donné une adresse de fichier inattendue.');
+  const r = await fetch(url, { redirect: 'manual', signal: timeout(30000) }).catch(() => null);
+  if (!r?.ok) throw new Fail(502, 'Le fichier de cette sortie n’a pas pu être lu chez COROS. Réessaie plus tard.');
+  return r.body;
+}
 export const push = (env, user, w, today) =>
   session(
     env,

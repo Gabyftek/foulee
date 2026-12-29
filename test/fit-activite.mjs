@@ -1,7 +1,13 @@
 // Fabrique un petit fichier .FIT d'activité (séance, tours, points) et le range dans un .zip, comme Garmin.
 const EPOCH = 631065600;
-const TYPES = { u8: [0x02, 1, 'setUint8'], en: [0x00, 1, 'setUint8'], u16: [0x84, 2, 'setUint16'], u32: [0x86, 4, 'setUint32'] };
-export function fitActivity({ start, km, sec, hr = 150, sport = 1, lapM = 1000, every = 1 }) {
+const TYPES = {
+  u8: [0x02, 1, 'setUint8'],
+  en: [0x00, 1, 'setUint8'],
+  u16: [0x84, 2, 'setUint16'],
+  u32: [0x86, 4, 'setUint32'],
+  s32: [0x85, 4, 'setInt32'],
+};
+export function fitActivity({ start, km, sec, hr = 150, sport = 1, lapM = 1000, every = 1, gps = false, reps = false }) {
   const out = [];
   const def = (local, global, fields) => {
     out.push(0x40 | local, 0, 0, global & 255, global >> 8, fields.length);
@@ -23,6 +29,12 @@ export function fitActivity({ start, km, sec, hr = 150, sport = 1, lapM = 1000, 
       [3, 'u8'],
       [5, 'u32'],
       [6, 'u16'],
+      ...(gps
+        ? [
+            [0, 's32'],
+            [1, 's32'],
+          ]
+        : []),
     ],
     LAP = [
       [253, 'u32'],
@@ -47,8 +59,25 @@ export function fitActivity({ start, km, sec, hr = 150, sport = 1, lapM = 1000, 
       [17, 'u8'],
     ];
   def(0, 20, REC);
-  for (let s = 0; s <= sec; s += every)
-    data(0, REC, [t0 + s, 2500 + Math.round(50 * Math.sin(s / 300)), hr, Math.round((s / pace) * 1e5), 3000]);
+  let dm = 0,
+    pul = hr - 12;
+  for (let s = 0; s <= sec; s += every) {
+    // reps : efforts de 3 minutes, plus vite, que la FC suit avec du retard.
+    const fast = reps && s > sec * 0.2 && s < sec * 0.85 && s % 300 < 180,
+      v = reps ? (fast ? 1.22 : 0.9) * (1 + 0.03 * Math.sin(s / 7)) : 1,
+      k = (2 * Math.PI * dm) / 3200,
+      deg = x => Math.round((x * 2 ** 31) / 180);
+    pul += ((fast ? hr + 22 : hr - 8) + (reps ? (s / sec) * 8 : 0) - pul) / 28;
+    data(0, REC, [
+      t0 + s,
+      reps ? Math.round((500 + 210 + 14 * Math.sin(k)) * 5) : 2500 + Math.round(50 * Math.sin(s / 300)),
+      reps ? Math.round(pul) : hr,
+      reps ? Math.round(dm * 100) : Math.round((s / pace) * 1e5),
+      3000,
+      ...(gps ? [deg(45.76 + 0.0045 * Math.sin(k) + 0.0012 * Math.sin(3 * k)), deg(4.83 + 0.0062 * Math.cos(k))] : []),
+    ]);
+    dm += (v * 1000 * every) / pace;
+  }
   def(1, 19, LAP);
   const n = Math.ceil((km * 1000) / lapM);
   let at = 0;

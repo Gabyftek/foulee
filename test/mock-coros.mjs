@@ -1,4 +1,5 @@
 // Faux service COROS pour les tests : mêmes étapes de connexion et mêmes formats de réponse, données inventées.
+import { fitActivity } from './fit-activite.mjs';
 import http from 'node:http';
 import { createHash } from 'node:crypto';
 const PORT = 9911,
@@ -118,6 +119,8 @@ const T = {
     `Activity detail ${a.labelId} (Outdoor Run)\nDevices: COROS PACE 3 ABC123, type 33\nAccessories: ${+a.labelId.slice(-1) % 2 ? 'COROS HEART RATE DEF456, type 120' : 'not recorded'}\nGear: not available\nWeather: 8.2 °C, feels 8.5 °C, humidity 95.0 %, wind 6.6 km/h, from NW\nRecovery heart rate: stopped 2026-12-28 10:23:29 +01:00, 164 → 121 bpm; 1 min 134 bpm, 2 min 121 bpm (120 samples)\n  Seconds 1–120 (bpm): 164 164`,
   queryActivitySummary: () =>
     '🏃 Outdoor Run Activity Details\n====\n\nWorkout Time: 55:04\nDistance: 11.63 km\nAdjusted Pace: 4:39 /km\nBest Kilometer: 4:16 /km\nAverage Heart Rate: 155 bpm\nAverage Cadence: 169 spm\nAverage Stride Length: 1.25 m\nAverage Power: 264 W\nElevation Gain / Loss: 117 m / 116 m\nTraining Load: 103\nAerobic TE: 2.7\nAnaerobic TE: 0.3',
+  queryActivityFitFileDownloadUrls: a =>
+    `Activity FIT file download URL(s):\n1. ${a.labelId}_abc.fit\n   ${a.labelId.endsWith('9') ? 'https://pirate.example/x' : O}/fit/${a.labelId}_abc.fit`,
   queryTrainingSchedule: a => {
     const L = Object.entries(cal).filter(([, w]) => w.date >= a.startDate && w.date <= a.endDate);
     return L.length
@@ -211,6 +214,11 @@ http
       if (u.pathname === '/revoke') {
         log.push(['revoke']);
         return J({});
+      }
+      if (u.pathname.startsWith('/fit/')) {
+        const f = fitActivity({ start: 1798446505, km: 11.63, sec: 3304, hr: 150, gps: true, reps: true });
+        s.writeHead(200, { 'Content-Type': 'application/octet-stream' });
+        return s.end(f);
       }
       if (u.pathname === '/mcp') {
         s.writeHead(307, { Location: O + '/eu/mcp' });

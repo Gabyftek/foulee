@@ -78,7 +78,8 @@ export async function recall() {
 export const forget = () => {
   last = '';
   S.user = null;
-  return self.caches ? caches.delete(BOX).catch(() => {}) : null;
+  // Les tracés GPS gardés sur l'appareil partent avec la déconnexion.
+  return self.caches ? Promise.all([BOX, 'foulee-traces'].map(k => caches.delete(k))).catch(() => {}) : null;
 };
 /* ---------- Raccourcis ---------- */
 export const wOn = d => S.workouts.find(w => w.date === d),

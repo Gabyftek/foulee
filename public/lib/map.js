@@ -19,7 +19,13 @@ const pin = (L, cls, txt = '') =>
 /* o : { tap(point), drag(i, point), via(i) } */
 export async function map(box, o = {}) {
   const L = await lib(),
-    m = L.map(box, { zoomControl: false, attributionControl: true, zoomSnap: 0.5, tapHold: false }).setView([46.6, 2.5], 5.5);
+    m = L.map(box, {
+      zoomControl: false,
+      attributionControl: true,
+      zoomSnap: 0.5,
+      tapHold: false,
+      ...(o.still ? { dragging: false, scrollWheelZoom: false } : {}),
+    }).setView([46.6, 2.5], 5.5);
   m.attributionControl.setPrefix('');
   if (matchMedia('(pointer: fine)').matches)
     L.control.zoom({ position: 'topright', zoomInTitle: 'Zoomer', zoomOutTitle: 'Dézoomer' }).addTo(m);

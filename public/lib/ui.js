@@ -115,6 +115,7 @@ const ICON = {
   send: 'M12 20V5M5.5 11.5L12 5l6.5 6.5',
   up: 'M12 16V4M7 9l5-5 5 5M4 20h16',
   plus: 'M12 5v14M5 12h14',
+  minus: 'M5 12h14',
   check: 'M5 12l5 5 9-10',
   talk: 'M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5',
   bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',

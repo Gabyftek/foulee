@@ -612,6 +612,22 @@ console.log('Étape au bouton Lap et itinéraires');
   await A('routes/delete', { id });
   t('itinéraire supprimé', (await A('state')).routes.length === 0);
 }
+console.log('Tracés');
+{
+  const raw = async (u, id) => {
+      const r = await fetch(B + '/api/trace?id=' + id, { headers: { Cookie: u.cookie() } });
+      return r.ok ? { n: (await r.arrayBuffer()).byteLength, c: r.headers.get('cache-control') } : { e: (await r.json()).error };
+    },
+    C = (await A('state')).runs.filter(r => r.source === 'coros'),
+    good = C.find(r => !r.id.endsWith('9')),
+    bad = C.find(r => r.id.endsWith('9')),
+    f = await raw(A, good.id);
+
+  t('fichier d’origine transmis, sans mise en cache', f.n > 50000 && /no-store/.test(f.c));
+  t('adresse hors de COROS refusée', /inattendue/.test((await raw(A, bad.id)).e));
+  t('la sortie d’un autre reste inaccessible', /introuvable/.test((await raw(Z, good.id)).e));
+  t('liaison COROS intacte après une erreur', !(await A('state')).link?.error);
+}
 console.log('Suivi du groupe');
 const mondayOf = d => add(d, -((new Date(d + 'T12:00:00Z').getUTCDay() + 6) % 7));
 {
@@ -804,6 +820,7 @@ t(
   gs = await L('state');
   const recent = gs.runs.filter(r => r.date >= add(today, -90)),
     laps = JSON.parse(recent.at(-1).laps);
+  t('tracé Garmin transmis', (await fetch(B + '/api/trace?id=' + recent.at(-1).id, { headers: { Cookie: L.cookie() } })).status === 200);
   t('tours lus dans les fichiers .FIT', recent.every(r => r.laps) && laps.length > 5 && laps[0][0] === 1000 && laps[0][2] === 148);
   await L('plans', mk('Garmin'));
   t('pas d’envoi vers la montre COROS', await fails(L('coros/push', { id: (await L('state')).workouts[0].id, today }), /COROS/));

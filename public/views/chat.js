@@ -1,8 +1,8 @@
 // Discussion avec le coach : l'onglet Coach, et la même conversation sous chaque séance courue.
-import { S, api, load } from '../lib/state.js';
-import { h, today, short, act, icon, toast, sheet, F } from '../lib/ui.js';
-import { go, quiet, open } from '../lib/nav.js';
-import { addDays } from '../lib/plan.js';
+import { S, M, api, load } from '../lib/state.js';
+import { h, today, short, cap, fDate, act, icon, toast, sheet, F } from '../lib/ui.js';
+import { go, quiet, open, week, render } from '../lib/nav.js';
+import { addDays, fKm } from '../lib/plan.js';
 import { TASK } from '../lib/context.js';
 import { still } from '../lib/motion.js';
 import { panel, linked } from './parts.js';
@@ -13,6 +13,38 @@ import { coachHint } from './coach.js';
 const kept = {}; // texte commencé, gardé si la page se redessine
 let sending = null, // message en route, pas encore noté par le serveur
   timer = null;
+/* ---------- Ce qui s'affiche : la conversation du moment, pas tout l'historique ---------- */
+const RECENT = 1800, // une conversation reprend dans la demi-heure
+  mem = (k, v) => {
+    try {
+      if (v === undefined) return +localStorage.getItem(k) || 0;
+      localStorage.setItem(k, String(v));
+    } catch {}
+    return 0;
+  };
+let touched = 0,
+  since = null; // premier message affiché, fixé à l'ouverture de l'appli
+const past = {}; // historique déplié, par discussion
+/* Premier message à montrer : les derniers échanges, une réponse pas encore vue, ou une question en attente. */
+function start(day) {
+  if (Date.now() - touched > RECENT * 1000) since = null;
+  touched = Date.now();
+  const C = S.chat,
+    t = Date.now() / 1000,
+    seen = mem('coachVu') || S.chat.at(-1)?.id || 0,
+    cut = mem('coachDepuis'),
+    fresh = C.findIndex(m => m.id > cut && (t - m.created < RECENT || (m.role === 'assistant' && m.id > seen)));
+  let i = fresh;
+  // La réponse s'affiche avec sa question.
+  while (i > 0 && C[i].role === 'assistant' && C[i - 1].id > cut) i--;
+  const q = asked('chat') ? C.findLastIndex(m => m.role === 'user') : -1,
+    k = [i, q].filter(x => x >= 0),
+    first = k.length ? C[Math.min(...k)].id : Infinity;
+  since = Math.min(since ?? Infinity, first);
+  if (since <= cut) since = first;
+  if (!day && !S.peek && C.length && !document.hidden) mem('coachVu', C.at(-1).id);
+  return since;
+}
 const paras = t =>
   t
     .replace(/\*\*|^#+\s*/gm, '')
@@ -158,6 +190,7 @@ const bubble = (m, all) =>
 export function thread(day, ideas) {
   const list = h('div.msgs', { role: 'log', 'aria-label': 'Discussion avec le coach' }),
     more = h('div.stack'),
+    old = h('div.old'),
     chips = h('div.chips'),
     ta = h('textarea', {
       rows: 1,
@@ -201,11 +234,35 @@ export function thread(day, ideas) {
       ta,
       btn,
     ),
-    root = h('div.thread', list, more, chips, form);
+    root = h('div.thread', old, list, more, chips, form);
   root.fill = () => {
-    const L = [...S.chat, ...(sending ? [sending] : [])].filter(m => !day || m.day === day).slice(day ? -20 : -80),
+    const from = start(day),
+      A = S.chat.filter(m => !day || m.day === day),
+      N = past[day || ''] ? A : A.filter(m => m.id >= from),
+      L = [...N, ...(sending && (!day || sending.day === day) ? [sending] : [])],
       a = asked('chat'),
       mine = busy() && (!day || (sending ? sending.day : a.k) === day);
+    old.replaceChildren(
+      ...(A.length > N.length || past[day || '']
+        ? [
+            h(
+              'button.link.small',
+              {
+                type: 'button',
+                onclick: () => {
+                  past[day || ''] = !past[day || ''];
+                  fillAll();
+                },
+              },
+              past[day || '']
+                ? 'Masquer les anciens messages'
+                : `Voir ${A.length - N.length > 1 ? `les ${A.length - N.length} messages précédents` : 'le message précédent'}`,
+            ),
+          ]
+        : []),
+    );
+    old.hidden = !old.childElementCount;
+    root.classList.toggle('vide', !L.length);
     list.replaceChildren(...L.map(m => bubble(m, !day)), ...(mine ? [h('div.msg.co', waitLine('chat'))] : []));
     list.hidden = !list.childElementCount;
     // Ce qu'il propose se règle ici même, sous sa réponse.
@@ -310,6 +367,40 @@ export const activate = () => {
 export const activatePanel = (cls, text) =>
   panel(null, null, cls + ' claude slim', h('div.row.between', h('p', text), h('button.btn', { onclick: activate }, 'Activer le coach')));
 
+/* À côté de la discussion : ce qui arrive et ses derniers avis. */
+function side(t) {
+  const W = S.workouts.filter(w => w.date >= t && !w.skipped && !M[w.id]).slice(0, 4),
+    C = S.comments.slice(0, 4),
+    row = (title, sub, fn) => h('button.lk', { onclick: fn }, h('b', title), h('span.small.muted', sub));
+  return h(
+    'div.co-s',
+    W.length
+      ? panel(
+          'Prochaines séances',
+          null,
+          '',
+          W.map(w =>
+            row(w.title, `${w.date === t ? 'Aujourd’hui' : cap(fDate(w.date, { weekday: 'long', day: 'numeric' }))}, ${fKm(w.km)}`, () =>
+              open(w.date),
+            ),
+          ),
+        )
+      : null,
+    C.length
+      ? panel(
+          'Ses derniers avis',
+          null,
+          '',
+          C.map(c => {
+            const d = c.k.slice(2),
+              wk = c.k[0] === 's';
+            return row(c.body.resume, wk ? `Semaine du ${short(d)}` : `Séance du ${short(d)}`, () => (wk ? week(d) : open(d)));
+          }),
+        )
+      : null,
+  );
+}
+
 /* ---------- L'onglet ---------- */
 export function vChat() {
   if (!S.claude.coach)
@@ -332,6 +423,22 @@ export function vChat() {
     h(
       'div.head',
       h('h1', 'Ton coach'),
+      S.chat.some(m => m.id >= start()) && !busy()
+        ? h(
+            'button.btn',
+            {
+              onclick: () => {
+                // Elle repart d'une page vide. Le coach, lui, garde le fil.
+                mem('coachDepuis', S.chat.at(-1).id);
+                since = null;
+                past[''] = false;
+                render();
+              },
+            },
+            icon('plus'),
+            'Nouvelle discussion',
+          )
+        : null,
       S.chat.length
         ? h(
             'button.link.danger',
@@ -358,29 +465,29 @@ export function vChat() {
                 );
               },
             },
-            'Effacer',
+            'Tout effacer',
           )
         : null,
     ),
     coachHint(),
     S.claude.coach.error ? h('p.t-or', S.claude.coach.error, ' ', h('a', { href: '#reglages/claude' }, 'Voir les réglages')) : null,
-    S.chat.length
-      ? null
-      : panel(
-          null,
-          null,
-          'claude',
+    h(
+      'div.co-g',
+      h(
+        'section.panel.claude.talk',
+        h(
+          'div.hi',
           h('p.cl-r', `Bonjour ${S.user.name}. De quoi veux-tu parler ?`),
           h('p.muted', 'Je connais ton plan, tes sorties et ta forme. Je peux aussi te proposer un changement, que tu acceptes ou non.'),
         ),
-    h(
-      'div.talk',
-      thread(null, [
-        ran ? 'Comment était ma dernière séance ?' : 'Comment va ma forme ?',
-        'Que penses-tu de ma semaine ?',
-        'Je suis fatigué, on allège ?',
-        ...(S.plan?.raceDate >= t ? ['Mon objectif est-il réaliste ?'] : []),
-      ]),
+        thread(null, [
+          ran ? 'Comment était ma dernière séance ?' : 'Comment va ma forme ?',
+          'Que penses-tu de ma semaine ?',
+          'Je suis fatigué, on allège ?',
+          ...(S.plan?.raceDate >= t ? ['Mon objectif est-il réaliste ?'] : []),
+        ]),
+      ),
+      side(t),
     ),
     h('p.small.muted.fine', 'Claude peut se tromper et ne remplace pas un médecin.'),
   ];

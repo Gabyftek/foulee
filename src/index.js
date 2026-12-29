@@ -8,6 +8,7 @@ import { link } from './watch.js';
 import * as claude from './claude.js';
 import * as coach from './coach.js';
 import * as avis from './avis.js';
+import { trace } from './trace.js';
 import * as people from './people.js';
 import * as oauth from './oauth.js';
 import * as push from './push.js';
@@ -817,6 +818,8 @@ const priv = {
     if (!v.coach) await avis.forget(env, u.id);
     return { ok: true };
   },
+  /* Le fichier traverse le serveur sans y être gardé : l'appareil le lit et le met en réserve. */
+  'GET /api/trace': ({ env, u, url }) => trace(env, u, url.searchParams.get('id')),
   /* ---------- Avis pour un membre ---------- */
   'POST /api/avis/ask': async ({ env, u, b }) => {
     if (!u.admin) throw new Fail(403, 'Réservé à la personne qui gère le groupe.');

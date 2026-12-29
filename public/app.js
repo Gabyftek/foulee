@@ -38,7 +38,7 @@ const cur = () => {
 };
 const page = c => ['seance', 'semaine', 'parcours'].includes(c.k);
 /* La discussion s'ouvre sur les derniers messages. */
-const top = k => scrollTo(0, k === 'coach' && S.chat.length ? document.documentElement.scrollHeight : 0);
+const top = k => scrollTo(0, k === 'coach' && document.querySelector('.talk .msg') ? document.documentElement.scrollHeight : 0);
 let shown = null, // page affichée
   home = 'plan', // onglet d'où l'on a ouvert la page de détail
   hand = null; // carte touchée, pour la transition
