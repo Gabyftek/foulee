@@ -3,10 +3,10 @@ import * as R from '../lib/route.js';
 import * as G from '../lib/geo.js';
 import { map } from '../lib/map.js';
 import { S, api, setPref } from '../lib/state.js';
-import { h, today, nf, act, icon, toast, sheet, full, ask, F, save, seg } from '../lib/ui.js';
+import { h, today, nf, act, icon, toast, sheet, full, ask, F, save, seg, toggle } from '../lib/ui.js';
 import { lines } from '../lib/charts.js';
 import { quiet, render } from '../lib/nav.js';
-import { fKm, diffDays } from '../lib/plan.js';
+import { fKm, diffDays, flat } from '../lib/plan.js';
 import { panel } from './parts.js';
 
 const places = () => S.user.profile.places || [],
@@ -184,7 +184,24 @@ function placeField(label, value, pick) {
 }
 
 /* ---------- Créer ou modifier un itinéraire ---------- */
+/* Séance rapide sans côte : le plat aide à tenir l'allure. Efforts courts : la piste, si elle est proche. */
+export function wants(w) {
+  if (!w || w.kind === 'E' || /c[ôo]te|trail|vallon|d\+|bosse/i.test(`${w.title} ${w.why || ''}`)) return { flat: false, track: false };
+  const W = flat(w.steps).filter(s => s.t === 'work' && s.p);
+  if (!W.length) return { flat: false, track: false };
+  const len = s => s.m ?? (s.s / ((s.p[0] + s.p[1]) / 2)) * 1000,
+    big = Math.max(...W.map(len));
+  return { flat: true, track: w.kind === 'Q' && W.length >= 3 && big >= 150 && big <= 1300 };
+}
+/* « 3 tours par effort », sur une piste de 400 m. */
+const rounds = w => {
+  const s = w && flat(w.steps).find(x => x.t === 'work' && x.p && x.m);
+  if (!s) return '';
+  const n = s.m / 400;
+  return Math.abs(n - Math.round(n * 2) / 2) < 0.01 ? ` Tes efforts de ${s.m} m font ${nf(n, 1)} tour${n >= 2 ? 's' : ''} de 400 m.` : '';
+};
 export function routeForm({ route, km, workout } = {}) {
+  const wish = wants(workout);
   const st = {
     mode: route && route.mode !== 'gpx' ? route.mode : 'boucle',
     start: route?.start || places()[0] || null,
@@ -194,6 +211,10 @@ export function routeForm({ route, km, workout } = {}) {
     dir: Math.floor(Math.random() * 360),
     line: route ? R.decode(route.line) : null,
     alt: route?.alt || [],
+    flat: route ? false : wish.flat,
+    tracks: [],
+    track: null, // piste choisie comme destination
+    skip: !wish.track, // la piste n'est pas proposée d'office
   };
   let dirty = false,
     job = 0,
@@ -204,7 +225,8 @@ export function routeForm({ route, km, workout } = {}) {
     chart = h('div'),
     name = h('input', { value: route?.name || '', maxlength: 80, placeholder: 'Boucle du matin' }),
     ends = h('div.stack'),
-    tools = h('div.stack');
+    tools = h('div.stack'),
+    near = h('div');
   name.addEventListener('input', () => {
     named = true;
     dirty = true;
@@ -214,7 +236,8 @@ export function routeForm({ route, km, workout } = {}) {
     if (!M) return;
     const P = [];
     if (st.start) P.push({ at: at(st.start), cls: 'go', title: 'Départ', i: 'start' });
-    if (st.mode !== 'boucle' && st.end) P.push({ at: at(st.end), cls: 'end', title: 'Arrivée', i: 'end' });
+    M.ring(st.track?.ring);
+    if (st.mode !== 'boucle' && st.end) P.push({ at: at(st.end), cls: st.track ? 'trk-p' : 'end', title: 'Arrivée', i: 'end' });
     st.via.forEach((p, i) => P.push({ at: p, cls: 'via', txt: i + 1, title: 'Point de passage : touche pour le retirer', i }));
     M.points(P);
   };
@@ -257,10 +280,23 @@ export function routeForm({ route, km, workout } = {}) {
         stale();
         return L;
       };
-      let L;
+      let L, got;
       if (st.mode === 'boucle' && !st.via.length) {
-        const r = await R.loop(at(st.start), st.km * 1000, st.dir, ask_);
+        const r = st.flat
+          ? await R.flattest(
+              at(st.start),
+              st.km * 1000,
+              st.dir,
+              ask_,
+              x => G.heights(x, R.length(x)),
+              (i, n) => {
+                stale();
+                stats(`Je cherche le plus plat… ${i} sur ${n}`);
+              },
+            )
+          : await R.loop(at(st.start), st.km * 1000, st.dir, ask_);
         L = r.line;
+        got = r.alt;
         st.auto = r.via;
       } else if (st.mode === 'boucle') L = await ask_([at(st.start), ...st.via, at(st.start)]);
       else {
@@ -271,7 +307,7 @@ export function routeForm({ route, km, workout } = {}) {
       st.line = L;
       st.alt = [];
       draw(fit);
-      st.alt = await G.heights(L, R.length(L)).catch(() => []);
+      st.alt = got?.length ? got : await G.heights(L, R.length(L)).catch(() => []);
       stale();
       draw(false);
       if (!named) name.value = suggest();
@@ -282,6 +318,7 @@ export function routeForm({ route, km, workout } = {}) {
     }
   };
   const suggest = () => {
+    if (st.track) return `Piste d’athlétisme${st.start.name ? ' depuis ' + st.start.name : ''}`.slice(0, 80);
     const w = p => (p?.name || p?.label?.split(',')[0] || '').replace(/^Ma position$|^Point sur la carte$/, ''),
       a = w(st.start),
       b = w(st.end),
@@ -292,11 +329,104 @@ export function routeForm({ route, km, workout } = {}) {
         : `${b ? (a ? a + ' vers ' + b : 'Vers ' + b) : MODES[st.mode]}, ${k} km`
     ).slice(0, 80);
   };
+  const say_ = (...k) => near.replaceChildren(...k);
+  const trackCard = () => {
+    const t = st.track || st.tracks[0];
+    if (!t)
+      return say_(
+        ...(wish.track && st.scouted
+          ? [h('p.small.muted', 'Aucune piste d’athlétisme trouvée à moins de 8 km : je cherche le parcours le plus plat.')]
+          : []),
+      );
+    say_(
+      h(
+        'div.trk',
+        h(
+          'p',
+          h('b', st.track ? 'Direction la piste. ' : 'Une piste est proche. '),
+          `Piste d’athlétisme à ${fKm(t.m / 1000)} à vol d’oiseau.${rounds(workout)}`,
+        ),
+        st.track
+          ? h('p.small.muted', 'L’aller peut servir d’échauffement, le retour de retour au calme. Vérifie ses horaires d’accès.')
+          : null,
+        h(
+          'div.row',
+          st.track
+            ? h('button.btn', { type: 'button', onclick: leave }, 'Plutôt une boucle plate')
+            : h('button.btn', { type: 'button', onclick: () => toTrack(t) }, 'Aller à la piste'),
+        ),
+      ),
+    );
+  };
+  /* Cherche les pistes autour du départ. */
+  const scout = async () => {
+    if (!st.start || !(st.flat || wish.track)) return say_();
+    const key = st.start.lat + ',' + st.start.lon;
+    if (st.scouted !== key) {
+      st.scouted = key;
+      st.tracks = [];
+      const L = await G.tracks(at(st.start)).catch(() => []);
+      if (st.scouted !== key) return;
+      st.tracks = L;
+    }
+    trackCard();
+  };
+  const toTrack = t => {
+    st.track = t;
+    st.mode = 'ar';
+    st.via = [];
+    st.end = { label: 'Piste d’athlétisme', lat: +t.at[0].toFixed(5), lon: +t.at[1].toFixed(5) };
+    fields();
+    side();
+    trackCard();
+    run();
+  };
+  const leave = () => {
+    st.track = null;
+    st.skip = true;
+    st.mode = 'boucle';
+    st.end = null;
+    fields();
+    side();
+    trackCard();
+    run();
+  };
+  /* Nouveau départ : la piste d'abord si la séance s'y prête, sinon la boucle. */
+  const go = async () => {
+    if (st.track) {
+      st.track = st.end = null;
+      st.mode = 'boucle';
+      fields();
+    }
+    if (!st.skip && st.mode === 'boucle') {
+      const me = ++job;
+      stats('Je cherche une piste proche…');
+      await scout();
+      if (me !== job) return;
+      const t = st.tracks[0];
+      if (t && t.m <= 5000) return toTrack(t);
+    } else scout();
+    run();
+  };
+  const shape = h('div');
+  const forms = () =>
+    shape.replaceChildren(
+      seg('Forme du parcours', MODES, st.mode, k => {
+        st.mode = k;
+        st.track = null;
+        st.skip = true;
+        fields();
+        side();
+        trackCard();
+        run();
+      }),
+    );
   const fields = () => {
+    forms();
     const s = placeField('Départ', st.start, p => {
         st.start = p;
         M?.see(at(p));
-        run();
+        go();
       }),
       e =
         st.mode === 'boucle'
@@ -320,6 +450,18 @@ export function routeForm({ route, km, workout } = {}) {
     tools.replaceChildren(
       ...[
         st.mode === 'boucle' && !st.via.length ? h('div.fld', h('div.row.between', h('span.lb', 'Distance visée'), o), k) : null,
+        st.mode === 'boucle' && !st.via.length
+          ? toggle(
+              'Le plus plat possible',
+              st.flat,
+              v => {
+                st.flat = v;
+                scout();
+                run();
+              },
+              wish.flat ? 'Activé pour cette séance d’allure' : 'Compare plusieurs boucles',
+            )
+          : null,
         h(
           'div.row',
           st.mode === 'boucle' && !st.via.length
@@ -394,19 +536,7 @@ export function routeForm({ route, km, workout } = {}) {
       'Enregistrer',
     ),
     top: [box, say],
-    body: [
-      seg('Forme du parcours', MODES, st.mode, k => {
-        st.mode = k;
-        fields();
-        side();
-        run();
-      }),
-      ends,
-      tools,
-      chart,
-      F('Nom', name),
-      h('p.small.muted', NOTE),
-    ],
+    body: [shape, ends, near, tools, chart, F('Nom', name), h('p.small.muted', NOTE)],
   });
   fields();
   side();
@@ -417,7 +547,7 @@ export function routeForm({ route, km, workout } = {}) {
       if (!st.start) {
         st.start = { label: 'Point sur la carte', lat: p[0], lon: p[1] };
         fields();
-        return run();
+        return go();
       }
       if (st.mode !== 'boucle' && !st.end) {
         st.end = { label: 'Point sur la carte', lat: p[0], lon: p[1] };
@@ -454,7 +584,7 @@ export function routeForm({ route, km, workout } = {}) {
       if (st.line) draw(true);
       else if (st.start) {
         m.see(at(st.start), 13.5);
-        run();
+        go();
       } else if (S.user.profile.city) m.see([S.user.profile.city.lat, S.user.profile.city.lon], 12.5);
     })
     .catch(e => box.replaceChildren(h('p', e.message)));
@@ -606,7 +736,10 @@ export function routePanel(w, cls) {
         await quiet();
       });
   const choose = () => {
-    const L = [...S.routes].sort((a, b) => Math.abs(a.km - w.km) - Math.abs(b.km - w.km));
+    const calm = wants(w).flat,
+      // Séance d'allure : un parcours vallonné recule dans la liste.
+      cost = r => Math.abs(r.km - w.km) + (calm && r.up != null ? Math.max(0, r.up / r.km - 5) * 0.6 : 0),
+      L = [...S.routes].sort((a, b) => cost(a) - cost(b));
     const d = sheet(
       'Itinéraire de la séance',
       h(
@@ -621,7 +754,7 @@ export function routePanel(w, cls) {
             },
           },
           icon('plus'),
-          `Créer une boucle de ${nf(w.km)} km`,
+          wants(w).track ? 'Chercher une piste ou du plat' : `Créer une boucle ${wants(w).flat ? 'plate ' : ''}de ${nf(w.km)} km`,
         ),
         L.length
           ? h(
@@ -641,7 +774,13 @@ export function routePanel(w, cls) {
   };
   return panel(
     'Itinéraire',
-    r ? null : 'Trace ton parcours, puis envoie-le à ta montre',
+    r
+      ? null
+      : wants(w).track
+        ? 'Séance d’allure : une piste ou du plat t’aide à tenir le rythme'
+        : wants(w).flat
+          ? 'Séance d’allure : je privilégie le plat'
+          : 'Trace ton parcours, puis envoie-le à ta montre',
     cls,
     r ? h('div.rts', card(r)) : null,
     h(

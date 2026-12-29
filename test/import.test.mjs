@@ -128,3 +128,49 @@ test('fichier Garmin', async () => {
   assert.equal(s[3].durationType, 'repeatUntilStepsCmplt');
   assert.equal(s[3].repeatSteps ?? s[3].targetValue, 5);
 });
+test('texte et blocs : aller-retour sans perte', () => {
+  for (const t of [
+    'échauffement lap\n6 x 800 m à 3:15 récup 75 s\n2 km retour au calme',
+    '3 km échauffement lap\n5 x 1200 m à 3:18-3:22 récup lap\n10 min retour au calme',
+    '16 km facile à 4:35-4:55 138-160 bpm\n4 km à 3:58-4:02',
+    '4 x (2 km à 3:36-3:40 + 90 s récup + 200 m à 3:00-3:04 + 2 min récup)',
+    '20 min facile\n8 x 30 s récup 60 s',
+  ]) {
+    const a = S(t);
+    assert.deepEqual(a.bad, [], t);
+    const u = I.toText(a.steps),
+      b = S(u);
+    assert.deepEqual(b.bad, [], u);
+    assert.deepEqual(b.steps, a.steps, `${t} => ${u}`);
+  }
+  const l = S('échauffement lap\n6 x 800 m à 3:15 récup 75 s').steps;
+  assert.equal(l[0].lap, true);
+  assert.equal(l[0].t, 'warm');
+  assert.ok(!l[1].sets.some(x => x.lap));
+});
+test('le texte des séances générées se relit à l’identique', () => {
+  let bad = [];
+  const seen = new Set();
+  for (const goal of Object.keys(P.GOALS)) {
+    const r = P.generate({
+      goal,
+      days: 6,
+      km: 60,
+      longDay: 6,
+      start: '2026-12-28',
+      raceDate: goal === 'forme' ? null : '2027-04-18',
+      raceKm: 30,
+      ref: { m: 10000, sec: 2400 },
+      lthr: 170,
+    });
+    for (const w of r.workouts) {
+      const u = I.toText(w.steps);
+      if (seen.has(u)) continue;
+      seen.add(u);
+      const b = S(u);
+      const n = x => JSON.stringify(P.flat(x).map(s => [s.m, s.s, s.p, /warm|cool/.test(s.t) ? 'easy' : s.t]));
+      if (b.bad.length || n(b.steps) !== n(w.steps)) bad.push(u.replace(/\n/g, ' | ') + ' => ' + I.toText(b.steps).replace(/\n/g, ' | '));
+    }
+  }
+  assert.deepEqual(bad.slice(0, 6), [], String(bad.length));
+});

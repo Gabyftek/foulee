@@ -57,7 +57,7 @@ Dans **Plan**, choisis « Ajouter un plan » :
 - **Importer** : fichier `.json` (de Foulée ou écrit par une IA), `.csv`, texte, page `.html`, ou texte collé. Une séance par ligne : `2027-01-05 | VMA | 3 km échauffement + 5 x 1200 m à 3:20 récup 90 s + 2 km retour au calme`, ou « Semaine 1 » puis « Mardi : … ». Un aperçu montre tout avant l'import ;
 - **En construire un** à partir de ton objectif, de ton chrono et de ton volume.
 
-« Gérer le plan » permet de le renommer, plafonner le volume, recaler les allures, décaler les dates, le partager ou le supprimer. Un plan supprimé peut être rétabli pendant 30 jours.
+La même séance peut s'écrire en texte, dans un volet du même écran. « Gérer le plan » permet de le renommer, plafonner le volume, recaler les allures, décaler les dates, le partager ou le supprimer. Un plan supprimé peut être rétabli pendant 30 jours.
 
 ## Claude
 
@@ -79,6 +79,8 @@ Trois critères : distance, allure en équivalent plat (la pente de chaque tour 
 ## Itinéraires
 
 Page « Itinéraires », ouverte depuis Séances ou depuis une séance à venir. On y trace une boucle d'une distance choisie, un aller-retour ou un aller simple, à partir d'une adresse, d'un favori ou d'un point de la carte. Le parcours s'envoie dans la bibliothèque COROS ou se télécharge en GPX, et on peut importer un GPX.
+
+Pour une séance d'allure sans côte, Foulée cherche d'abord une piste d'athlétisme proche (BD TOPO de l'IGN) si les efforts sont courts, sinon la plus plate de plusieurs boucles.
 
 Adresses, fond de carte, tracés à pied et altitudes viennent des services publics de la Géoplateforme de l'IGN, sans clé, pour la France, avec une limite de cinq demandes par seconde et par adresse IP. Le navigateur les interroge directement : l'IGN reçoit les points choisis. La carte utilise [Leaflet](https://leafletjs.com) (licence BSD-2, dans `public/vendor`).
 

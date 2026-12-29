@@ -83,12 +83,21 @@ const T = {
     });
   },
   queryEvoLab: a =>
-    a.section === 'trainingLoad'
-      ? 'Training Load Assessment\n========================\n\n' +
-        [0, 1, 2].map(i => `${day(i)}\nComment: Maintaining\nShort-Term Load: 105\nLong-Term Load: 114\nLoad Ratio: 0.92`).join('\n\n')
-      : a.section === 'recovery'
-        ? 'Recovery Status\n========================\n\nRecovery: 88%\nLevel: Fresh\nEstimated Full Recovery: 9h'
-        : 'Fitness Assessment Overview\n========================\n\nVO2max: 55\nRunning Level: 80\nThreshold Pace: 4:10 /km\n5 km Prediction: 19:50\n10 km Prediction: 41:10\nHalf Marathon Prediction: 1:31:34\nMarathon Prediction: 3:11:35\nThreshold HR: 175 bpm',
+    a.days && !a.section
+      ? `EvoLab — ${day(a.days)} to ${day(0)}\n` +
+        [...Array(a.days)]
+          .map((_, i) =>
+            i % 4 === 3
+              ? `${day(i)}: load 6-week 109, load 7-day 46, ratio 0.42`
+              : `${day(i)}: VO2max ${55 - Math.floor(i / 60)}, running level 80.5, threshold pace 4:${String(10 + Math.floor(i / 20)).padStart(2, '0')} /km, threshold HR 175 bpm, load 6-week 114, load 7-day 105, ratio 0.92`,
+          )
+          .join('\n')
+      : a.section === 'trainingLoad'
+        ? 'Training Load Assessment\n========================\n\n' +
+          [0, 1, 2].map(i => `${day(i)}\nComment: Maintaining\nShort-Term Load: 105\nLong-Term Load: 114\nLoad Ratio: 0.92`).join('\n\n')
+        : a.section === 'recovery'
+          ? 'Recovery Status\n========================\n\nRecovery: 88%\nLevel: Fresh\nEstimated Full Recovery: 9h'
+          : 'Fitness Assessment Overview\n========================\n\nVO2max: 55\nRunning Level: 80\nThreshold Pace: 4:10 /km\n5 km Prediction: 19:50\n10 km Prediction: 41:10\nHalf Marathon Prediction: 1:31:34\nMarathon Prediction: 3:11:35\nThreshold HR: 175 bpm',
   querySleepHrv: () =>
     'Sleep HRV — x\n========================\nNote: dates are wake-up days.\n\nHRV Assessment — Last 7 days\n========================\n\n' +
     [...Array(7)]

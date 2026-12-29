@@ -79,6 +79,24 @@ export function fitness(t) {
     marathon: p(g(/\nMarathon Prediction:\s*([\d:]+)/)),
   };
 }
+/* Historique quotidien d'EvoLab : une ligne par jour, valeurs absentes les jours sans course. */
+export function evolab(t) {
+  const out = {};
+  for (const m of t.matchAll(/(\d{4}-\d\d-\d\d): ([^\n"\\]+)/g)) {
+    const g = r => m[2].match(r)?.[1],
+      o = {},
+      put = (k, v, lo, hi) => {
+        if (v >= lo && v <= hi) o[k] = v;
+      };
+    put('vo2', num(g(/VO2max ([\d.]+)/)), 15, 95);
+    put('thr', g(/threshold pace ([\d:]+)/) ? secs(g(/threshold pace ([\d:]+)/)) : null, 120, 900);
+    put('lthr', num(g(/threshold HR (\d+)/)), 80, 230);
+    put('l6', num(g(/load 6-week (\d+)/)), 0, 5000);
+    put('l7', num(g(/load 7-day (\d+)/)), 0, 5000);
+    if (Object.keys(o).length) out[m[1]] = o;
+  }
+  return out;
+}
 export const prs = t =>
   [...t.matchAll(/^(.+?): ([\d:]+) \((\d{4}-\d\d-\d\d)/gm)]
     .map(m => ({ name: m[1], sec: secs(m[2]), date: m[3] }))

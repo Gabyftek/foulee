@@ -2,7 +2,7 @@
 import * as P from '../lib/plan.js';
 import * as I from '../lib/import.js';
 import { S, D, ctx, api, readCtx } from '../lib/state.js';
-import { h, today, toast, act, full, F, ask, icon, seg } from '../lib/ui.js';
+import { h, today, toast, act, full, F, ask, icon, seg, cap } from '../lib/ui.js';
 import { quiet, open } from '../lib/nav.js';
 import { KIND } from '../lib/context.js';
 import { still } from '../lib/motion.js';
@@ -212,6 +212,7 @@ export function editForm(w, day) {
       T.workKm && P.flat(steps).some(s => s.t === 'work' && s.p) ? h('span', `${fKm(T.workKm)} d’effort à ${fPace(T.workPace)}`) : '',
     );
     sums.forEach((e, s) => e.replaceChildren(...line(s)));
+    if (!first) fill();
   };
   const line = s => {
     if (s.rep) return [h('b', `${s.rep} ×`), h('small', s.sets.map(x => P.stepText(x).qty).join(' + '))];
@@ -549,6 +550,12 @@ export function editForm(w, day) {
   };
   const saveAll = act(async () => {
     document.activeElement?.blur?.();
+    // Un texte tout juste tapé est pris en compte avant d'enregistrer.
+    if (understood.isConnected && txt.closest('details').open && txt.value.trim() && txt.value !== I.toText(steps)) {
+      clearTimeout(tw);
+      read();
+      if (understood.classList.contains('t-or')) throw new Error(understood.textContent);
+    }
     if (!steps.length) throw new Error('Ajoute au moins un bloc.');
     if (!date.value) throw new Error('Choisis une date.');
     const T = P.totals(steps, ctx.ePace);
@@ -566,10 +573,40 @@ export function editForm(w, day) {
       nw ? 'Séance ajoutée.' : w.watch === 'ok' ? 'Séance modifiée. Renvoie-la vers la montre.' : 'Séance modifiée.',
     );
   });
-  const txt = h('textarea', {
-    rows: 3,
-    'aria-label': 'Séance en texte',
-    placeholder: '3 km échauffement + 6 x 800 m à 3:15 récup 75 s + 2 km retour au calme',
+  /* Le texte et les blocs montrent la même séance : ce qu'on écrit remplace les blocs dès que tout est compris. */
+  const understood = h('p.small', { 'aria-live': 'polite' }),
+    txt = h('textarea', {
+      rows: 5,
+      'aria-label': 'Séance en texte',
+      placeholder: 'échauffement lap\n6 x 800 m à 3:15 récup 75 s\n2 km retour au calme',
+    });
+  let tw;
+  const read = () => {
+    const t = txt.value.trim();
+    if (!t) return understood.replaceChildren('');
+    const r = I.parseSession(t, readCtx(null, true)),
+      n = r.steps.length;
+    understood.className = 'small ' + (r.bad.length || !n ? 't-or' : 't-gr');
+    if (r.bad.length || !n)
+      return understood.replaceChildren(
+        r.bad.length ? `Pas compris : « ${r.bad[0]} »` : 'Écris au moins une étape, par exemple « 8 km facile ».',
+      );
+    if (n > 20) return understood.replaceChildren('Vingt étapes au plus. Regroupe-les dans une répétition.');
+    understood.replaceChildren(`Compris : ${n} étape${n > 1 ? 's' : ''}.${r.notes.length ? ' ' + cap(r.notes[0]) + '.' : ''}`);
+    swapTo(() => {
+      steps.splice(0, steps.length, ...r.steps);
+      openStep = null;
+      touch();
+    });
+  };
+  const fill = () => {
+    if (document.activeElement === txt) return;
+    txt.value = I.toText(steps);
+    understood.replaceChildren('');
+  };
+  txt.addEventListener('input', () => {
+    clearTimeout(tw);
+    tw = setTimeout(read, 450);
   });
   title.addEventListener('input', () => {
     autoT = false;
@@ -583,6 +620,17 @@ export function editForm(w, day) {
     body: [
       F('Titre', title),
       h('div.stack', F('Date', date), kinds),
+      h(
+        'details.more.txt',
+        { ontoggle: e => e.target.open && document.activeElement !== txt && fill() },
+        h('summary', 'Écrire la séance en texte'),
+        h(
+          'div.stack.top',
+          txt,
+          understood,
+          h('p.small.muted', 'Une étape par ligne. « lap » termine l’étape au bouton Lap. Allures en min:s par km.'),
+        ),
+      ),
       h('h3', 'Déroulé'),
       list,
       h(
@@ -595,32 +643,6 @@ export function editForm(w, day) {
           ['rec', 'Récupération'],
           ['cool', 'Retour au calme'],
         ].map(([k, l]) => h('button.btn', { type: 'button', onclick: () => add(k) }, icon('plus'), l)),
-      ),
-      h(
-        'details.more',
-        h('summary', 'Écrire la séance en texte'),
-        h(
-          'div.stack',
-          txt,
-          h(
-            'button.btn',
-            {
-              type: 'button',
-              onclick: () => {
-                const b = I.build(date.value, title.value, txt.value, readCtx(null, true));
-                if (!txt.value.trim() || !b.w || b.bad.length)
-                  return toast(`Étape non comprise : ${b.bad[0] || 'écris au moins une étape'}`);
-                swapTo(() => {
-                  steps.splice(0, steps.length, ...b.w.steps);
-                  openStep = null;
-                  touch();
-                });
-                list.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-              },
-            },
-            'Remplacer les blocs',
-          ),
-        ),
       ),
       nw
         ? null

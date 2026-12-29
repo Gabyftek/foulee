@@ -62,6 +62,7 @@ function shell() {
           h('span', cls === 'tabs' ? TABS[n][3] || TABS[n][0] : TABS[n][0]),
         ),
       ),
+      cls === 'tabs' ? h('i.ind', { 'aria-hidden': 'true' }) : null,
     );
   const main = h('main');
   $('#app').replaceChildren(
@@ -155,10 +156,12 @@ function paint() {
   document.querySelectorAll('nav a').forEach(a => {
     const me = a.dataset.n === on;
     me ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+    if (a.parentNode.classList.contains('tabs')) return;
     const bar = a.querySelector('.ind');
     if (me && !bar) a.append(h('i.ind'));
     else if (!me) bar?.remove();
   });
+  $('nav.tabs').style.setProperty('--i', ORDER.indexOf(on));
   $('.slot').replaceChildren(live());
   document.title =
     (c.k === 'seance' ? 'Séance' : c.k === 'semaine' ? 'Bilan de semaine' : c.k === 'parcours' ? 'Itinéraires' : TABS[c.k][0]) +

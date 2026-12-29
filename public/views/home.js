@@ -7,61 +7,14 @@ import { lines, legend, donut, ring } from '../lib/charts.js';
 import { open, quiet, week, render } from '../lib/nav.js';
 import { RACES, fitOf } from '../lib/context.js';
 import { pop } from '../lib/motion.js';
-import {
-  panel,
-  tile,
-  KC,
-  profile,
-  facts,
-  sendBtn,
-  watchNote,
-  runFacts,
-  dayRow,
-  claudeText,
-  linked,
-  openClaude,
-  askPrompt,
-} from './parts.js';
+import { panel, KC, profile, facts, sendBtn, watchNote, runFacts, claudeText, linked, openClaude, askPrompt } from './parts.js';
 import { addPlan } from './addplan.js';
 import { sourceCard, connectForm, garminForm, sync } from './source.js';
 import { skyLine } from './sky.js';
+import { metricCards } from './metrics.js';
 import { coachPanel, coachAsks, cueLine } from './coach.js';
 const { fPace, fKm, addDays, diffDays, monday } = P;
 
-function tiles() {
-  const t = today(),
-    c = fitOf(S.user.profile),
-    out = [],
-    p = S.plan;
-  if (p?.raceDate && p.raceDate >= t)
-    out.push(tile(p.name, 'J-' + diffDays(t, p.raceDate), p.target ? 'objectif ' + fTime(p.target) : short(p.raceDate), 'none'));
-  const r = S.daily[t]?.load ?? A.loadRatio(S.runs, t, ctx.lthr);
-  if (r)
-    out.push(
-      tile(
-        'Charge récente',
-        '× ' + nf(r, 2),
-        r < 0.8 ? 'en dessous' : r <= 1.3 ? 'équilibrée' : r <= 1.5 ? 'en hausse' : 'trop haute',
-        r < 0.8 ? 'none' : r <= 1.3 ? 'good' : r <= 1.5 ? 'warn' : 'bad',
-      ),
-    );
-  const l = Object.keys(S.daily)
-      .filter(d => S.daily[d].hrv)
-      .sort()
-      .at(-1),
-    x = S.daily[l];
-  if (x && diffDays(l, t) < 4)
-    out.push(
-      tile(
-        'VFC nocturne',
-        x.hrv + ' ms',
-        x.hrvState === 'low' ? 'sous ta normale' : x.hrvState === 'high' ? 'au-dessus' : 'normale',
-        x.hrvState === 'low' ? 'warn' : 'good',
-      ),
-    );
-  if (c.vo2max) out.push(tile('VO2max', c.vo2max, S.link?.brand || 'montre', 'none'));
-  return out.length ? h('div.tiles', out) : null;
-}
 /* La semaine d'un coup d'œil : un cercle par jour, puis la distance. */
 function strip() {
   const t = today(),
@@ -105,8 +58,8 @@ function strip() {
     ),
     h(
       'div.sk',
-      h('p', h('b.n', nf(done, 1)), h('span.muted', goal ? ` / ${Math.round(goal)} km` : ' km cette semaine')),
-      goal ? h('span.small.muted', k >= 1 ? 'Volume atteint' : `encore ${fKm(goal - done)}`) : null,
+      h('p', h('b.n', nf(done, 1)), h('span.muted', goal ? ` / ${Math.round(goal)} km cette semaine` : ' km cette semaine')),
+      h('button.link.flush', { type: 'button', onclick: () => week(m) }, 'Bilan'),
     ),
     goal ? h('div.meter', h('i.b-cy', { w: k * 100 + '%' })) : null,
   );
@@ -276,13 +229,18 @@ function advicePanel(w) {
         )
       : null,
     h(
-      'div.stack',
-      scale('legs', 'Tes jambes', 'très lourdes', 'très légères'),
-      scale('energy', 'Ton énergie', 'au plus bas', 'en pleine forme'),
+      'details.more',
+      { open: !(f.legs && f.energy) },
+      h('summary', f.legs && f.energy ? `Ressenti noté : jambes ${f.legs}/5, énergie ${f.energy}/5` : 'Comment tu te sens ce matin ?'),
       h(
-        'label.check',
-        h('input', { type: 'checkbox', checked: !!f.pain, onchange: e => store('pain', e.target.checked) }),
-        "J'ai une douleur inhabituelle",
+        'div.stack.top',
+        scale('legs', 'Tes jambes', 'très lourdes', 'très légères'),
+        scale('energy', 'Ton énergie', 'au plus bas', 'en pleine forme'),
+        h(
+          'label.check',
+          h('input', { type: 'checkbox', checked: !!f.pain, onchange: e => store('pain', e.target.checked) }),
+          "J'ai une douleur inhabituelle",
+        ),
       ),
     ),
   );
@@ -434,19 +392,6 @@ function lastPanel(cls) {
     h('button.btn.wide', { onclick: x => open(w.date, x.currentTarget.closest('.panel')) }, "Voir l'évaluation"),
   );
 }
-function weekPanel(cls) {
-  const m = monday(today()),
-    L = S.workouts.filter(w => monday(w.date) === m);
-  return L.length
-    ? panel(
-        'Ta semaine',
-        S.plan.weeks?.find(w => w.monday === m)?.phase,
-        cls,
-        { head: h('button.link', { onclick: e => week(m, e.currentTarget.closest('.panel')) }, 'Bilan') },
-        h('div.list', L.map(dayRow)),
-      )
-    : null;
-}
 /* Dernier commentaire de Claude, ou l'invitation à le relier. */
 function claudePanel(cls) {
   const c = S.comments[0],
@@ -543,9 +488,15 @@ export function vToday() {
   const t = today(),
     w = wOn(t),
     ask = coachAsks(),
+    M_ = metricCards(),
     err = S.link?.error;
   return [
-    h('div.hello', h('h1.sr', 'Tableau de bord'), h('p', `Bonjour ${S.user.name}`), h('p.muted', cap(fDate(t)))),
+    h(
+      'div.hello',
+      h('h1.sr', 'Tableau de bord'),
+      h('p', `Bonjour ${S.user.name}`),
+      h('p.muted', S.plan?.raceDate >= t ? `Course dans ${diffDays(t, S.plan.raceDate)} j` : cap(fDate(t))),
+    ),
     strip(),
     err
       ? h(
@@ -568,18 +519,16 @@ export function vToday() {
         )
       : null,
     h(
-      'div.grid',
+      'div.grid.home',
       ask ? coachPanel('c12') : null,
       proposals('c12'),
       hero(w, t),
+      M_.length ? panel('Ta forme', 'Touche une carte pour voir son historique', 'c12', h('div.mts', M_)) : null,
       advicePanel(w),
-      h('div.c12', tiles()),
       ask ? null : coachPanel('c12'),
       claudePanel('c12'),
       !S.link && !S.runs.length ? panel('Relie tes sorties', null, 'c12', sourceCard()) : null,
-      S.runs.length
-        ? [volume(10, 'c8'), intensity(last28(), 'Temps passé sur 28 jours', 'c4'), weekPanel('c4'), lastPanel('c4'), goalPanel('c4')]
-        : null,
+      S.runs.length ? [volume(10, 'c8'), lastPanel('c4')] : null,
     ),
   ];
 }

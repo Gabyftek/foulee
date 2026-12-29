@@ -77,9 +77,8 @@ export function circle(a, m, bearing, n = 4) {
   return Array.from({ length: n }, (_, i) => toward(c, bearing + 180 + ((i + 1) * 360) / (n + 1), r));
 }
 /* Cherche une boucle de la longueur voulue. ask(points) renvoie un tracé ; quelques essais suffisent. */
-export async function loop(a, m, bearing, ask, tries = 4) {
-  let k = 0.78,
-    best = null,
+export async function loop(a, m, bearing, ask, tries = 4, k = 0.78) {
+  let best = null,
     err;
   for (let i = 0; i < tries; i++) {
     const via = circle(a, m * k, bearing);
@@ -94,11 +93,40 @@ export async function loop(a, m, bearing, ask, tries = 4) {
     }
     const d = length(L),
       off = Math.abs(d - m) / m;
-    if (d > 300 && (!best || off < best.off)) best = { line: L, m: d, off, via };
+    if (d > 300 && (!best || off < best.off)) best = { line: L, m: d, off, via, k };
     if (off < 0.04) break;
     k *= Math.max(0.55, Math.min(1.7, m / Math.max(d, m * 0.3)));
   }
   if (!best) throw err || new Error('Aucune boucle trouvée ici. Essaie un autre départ ou une autre distance.');
+  return best;
+}
+/* La boucle la plus plate parmi quelques directions. heights(line) renvoie les altitudes ; step(i, n) suit l'avancement.
+   S'arrête dès qu'une boucle monte de moins de 4 m par kilomètre. */
+export async function flattest(a, m, bearing, ask, heights, step = () => {}, n = 4) {
+  let best = null,
+    k,
+    err;
+  for (let i = 0; i < n; i++) {
+    step(i + 1, n);
+    let r;
+    try {
+      r = await loop(a, m, bearing + (i * 360) / n, ask, k ? 2 : 3, k);
+    } catch (e) {
+      err = e;
+      if (e.stop) break;
+      continue;
+    }
+    k = r.k;
+    r.alt = await heights(r.line).catch(e => {
+      if (e.old) throw e;
+      return [];
+    });
+    const up = r.alt.length > 1 ? climb(r.alt).up / (r.m / 1000) : 15;
+    r.score = up + r.off * 60; // une distance très fausse pèse autant qu'un peu de dénivelé
+    if (!best || r.score < best.score) best = r;
+    if (up < 4 && r.off < 0.08) break;
+  }
+  if (!best) throw err;
   return best;
 }
 /* Ajoute un point de passage là où il rallonge le moins. swap : remplace plutôt le point le plus proche. */

@@ -18,7 +18,7 @@ export function pager(main, next) {
     main.style.transform = `translate3d(${x}px,0,0)`;
     if (s.peer) s.peer.style.transform = `translate3d(${x + s.dir * w}px,0,0)`;
     const i = s.ind;
-    if (i) i.style.transform = `translateX(${(-x / w) * i.parentNode.offsetWidth}px)`;
+    if (i) i.style.transform = `translateX(calc(var(--i) * 100% + ${(-x / w) * i.offsetWidth}px))`;
   };
   const drop = () => {
     s?.peer?.remove();

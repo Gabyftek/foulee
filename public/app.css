@@ -381,28 +381,27 @@ nav.tabs a {
 nav.tabs a[aria-current] {
   color: var(--cy);
 }
-nav.tabs a[aria-current] svg {
-  animation: bump 0.4s var(--ease);
-}
-@keyframes bump {
-  40% {
-    transform: translateY(-3px) scale(1.1);
-  }
-}
 nav.tabs a {
   overflow: visible;
 }
-nav.tabs a > :not(.ind) {
+nav.tabs a > * {
   position: relative;
   z-index: 1;
 }
 nav.tabs .ind {
   position: absolute;
-  inset: 0;
+  left: 0.3rem;
+  top: 0.3rem;
+  bottom: 0.3rem;
+  width: calc((100% - 0.6rem) / 5);
   border-radius: 18px;
   background: linear-gradient(180deg, rgba(2, 228, 241, 0.24), rgba(2, 228, 241, 0.09));
   box-shadow: inset 0 0 0 1px rgba(2, 228, 241, 0.35);
-  view-transition-name: repere-bas;
+  transform: translateX(calc(var(--i, 0) * 100%));
+  transition: transform 0.36s cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+html.drag nav.tabs .ind {
+  transition: none;
 }
 main {
   max-width: 1360px;
@@ -2530,6 +2529,103 @@ details.more[open] > summary::after,
 .c12 > .tiles {
   margin: 0;
 }
+/* ---------- Indicateurs et historique ---------- */
+.mts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+.mt {
+  display: grid;
+  gap: 0.15rem;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--in);
+  padding: 0.7rem 0.85rem;
+  min-width: 0;
+  transition:
+    transform 0.18s var(--ease),
+    border-color 0.18s;
+}
+.mt:hover {
+  border-color: var(--mute);
+}
+.mt:active {
+  transform: scale(0.97);
+}
+.mt-n {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--mute);
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+.mt-n svg {
+  width: 15px;
+  height: 15px;
+}
+.mt b {
+  font-size: 1.4rem;
+  font-stretch: 108%;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.spk {
+  display: block;
+  width: 100%;
+  height: 28px;
+  margin: 0.15rem 0;
+}
+.spk path {
+  fill: none;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+}
+.hi-t {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem;
+}
+.hi-t b {
+  display: block;
+  font-size: 2.1rem;
+  font-stretch: 112%;
+  line-height: 1.1;
+}
+.chips.scroller {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  margin-inline: -1.1rem;
+  padding-inline: 1.1rem;
+  scrollbar-width: none;
+}
+.scroller .chip {
+  flex: none;
+}
+.facts small {
+  display: block;
+}
+.feel-s {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+@media (min-width: 900px) {
+  .home {
+    grid-auto-flow: dense;
+  }
+}
+@media (min-width: 700px) {
+  .mts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
 /* ---------- Grand écran de travail ---------- */
 dialog.full {
   width: 100%;
@@ -2782,6 +2878,23 @@ dialog.full header h2 {
   color: var(--cy);
 }
 /* ---------- Itinéraires ---------- */
+.trk {
+  display: grid;
+  gap: 0.6rem;
+  border: 1px solid color-mix(in srgb, var(--or) 45%, var(--line));
+  border-radius: 14px;
+  background: rgba(255, 162, 74, 0.1);
+  padding: 0.85rem;
+}
+.pin.trk-p span {
+  background: var(--or);
+  width: 26px;
+  height: 18px;
+  border-radius: 9px;
+}
+.rt-trk {
+  stroke: var(--or);
+}
 .map {
   height: 40dvh;
   min-height: 220px;

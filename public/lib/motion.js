@@ -79,7 +79,7 @@ export function touch() {
     'pointerdown',
     e => {
       if (calm.matches || e.button) return;
-      const b = e.target.closest?.('.btn,.day,.ses,.pick,nav a,.scale button,.rpe button,.ib,.wk > summary');
+      const b = e.target.closest?.('.btn,.day,.ses,.pick,.nav a,.scale button,.rpe button,.ib,.wk > summary');
       if (!b || b.disabled) return;
       const r = b.getBoundingClientRect(),
         d = Math.min(420, Math.max(r.width, r.height) * 1.6),

@@ -94,9 +94,12 @@ function split(t) {
     .filter(Boolean);
 }
 const REC = /(?:\br[ée]cup[a-zéè]*\.?|\brepos|\brec\b\.?|\br(?=\s*[=:]?\s*\d))\s*[=:]?\s*(?:de\s+)?/i;
+const LAP = /\blap\b|jusqu'?\s*au\s*(?:bouton|lap)|\blibre\b/i;
 function recOf(s) {
-  const r = s.match(REC);
+  const r = s.match(REC) || s.match(/\br[ée]cup\w*(?=\s*lap)/i);
   if (!r) return null;
+  if (LAP.test(s.slice(r.index)))
+    return { step: { t: 'rec', ...(qty(s.slice(r.index))?.q || { s: 90 }), p: null, hr: null, lap: true }, i: r.index };
   const q = qty(s.slice(r.index));
   return q ? { step: { t: 'rec', ...q.q, p: null, hr: null }, i: r.index } : null;
 }
@@ -108,7 +111,10 @@ export function parseSession(text, c = {}) {
     slow = (c.ePace || 330) * 0.93;
   let lastRep = null;
   const single = (s, inRep) => {
-    const q = qty(s);
+    // « Échauffement lap » : sans longueur, l'étape dure jusqu'au bouton Lap.
+    const lap = LAP.test(s),
+      warmish = /[ée]chauff|warm/i.test(s),
+      q = qty(s) || (lap ? { q: warmish ? { m: 3000 } : inRep ? { s: 90 } : { m: 2000 }, i: 0, t: '' } : null);
     if (!q) return null;
     const rest = s.slice(0, q.i) + ' ' + s.slice(q.i + q.t.length),
       p = paceOf(rest, c),
@@ -121,10 +127,12 @@ export function parseSession(text, c = {}) {
           ? /r[ée]cup|trot|marche|repos/i.test(s)
             ? 'rec'
             : 'work'
-          : p && p[1] < slow
-            ? 'work'
-            : 'easy';
-    return { t, ...q.q, p: t === 'rec' ? null : p, hr };
+          : /^r[ée]cup\.?$/i.test(rest.trim())
+            ? 'rec'
+            : (p && p[1] < slow) || /\befforts?\b/i.test(s)
+              ? 'work'
+              : 'easy';
+    return { t, ...q.q, p: t === 'rec' ? null : p, hr, ...(lap ? { lap: true } : {}) };
   };
   const rep = (n, inner) => {
     n = Math.max(1, Math.min(60, n));
@@ -259,6 +267,24 @@ export function parseSession(text, c = {}) {
     if (steps.at(-1).t === 'easy' && steps.length > 2) steps.at(-1).t = 'cool';
   }
   return { steps, bad, notes: [...new Set(notes)] };
+}
+/* La séance écrite dans la langue que parseSession sait relire. */
+export function toText(steps) {
+  const q = s => (s.lap ? '' : s.m ? (s.m % 1000 ? s.m + ' m' : s.m / 1000 + ' km') : s.s % 60 ? s.s + ' s' : s.s / 60 + ' min'),
+    aim = s => (s.p ? ` à ${fPace(s.p[0])}-${fPace(s.p[1])}` : '') + (s.hr && (!s.p || s.t !== 'work') ? ` ${s.hr[0]}-${s.hr[1]} bpm` : ''),
+    one = (s, inRep) => {
+      const w = { warm: 'échauffement', cool: 'retour au calme', easy: 'facile', rec: 'récup', work: inRep ? '' : 'effort' }[s.t];
+      return `${q(s)} ${w}${s.lap ? ' lap' : ''}${aim(s)}`.trim().replace(/ +/g, ' ');
+    };
+  return steps
+    .map(s => {
+      if (!s.rep) return one(s);
+      const [a, b] = s.sets;
+      return s.sets.length === 2 && a.t === 'work' && b.t === 'rec' && !a.lap
+        ? `${s.rep} x ${one(a, true)} récup ${b.lap ? 'lap' : q(b)}`
+        : `${s.rep} x (${s.sets.map(x => one(x, true)).join(' + ')})`;
+    })
+    .join('\n');
 }
 export const autoTitle = (st, km) => {
   const g = st.find(s => s.rep && s.sets.some(x => x.p)) || st.find(s => s.rep && s.sets[0].m !== 100),

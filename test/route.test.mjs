@@ -105,3 +105,21 @@ test('un échauffement plus long que l’estimation n’abaisse pas la note', ()
   assert.equal(d(x, T.km + 2.8), 100);
   assert.ok(d(fixed, T.km + 5) < 100);
 });
+test('boucle la plus plate retenue', async () => {
+  // Une colline au nord : les boucles vers le sud sont plates.
+  const ask = async Q =>
+      Q.flatMap((p, i) =>
+        i
+          ? Array.from({ length: 10 }, (_, k) => [
+              Q[i - 1][0] + ((p[0] - Q[i - 1][0]) * (k + 1)) / 10,
+              Q[i - 1][1] + ((p[1] - Q[i - 1][1]) * (k + 1)) / 10,
+            ])
+          : [p],
+      ),
+    h = async L => R.sample(L, 60).map(s => 340 + Math.max(0, s.p[0] - A0[0]) * 9000);
+  const seen = [],
+    r = await R.flattest(A0, 10000, 0, ask, h, i => seen.push(i));
+  assert.ok(R.climb(r.alt).up < 40, String(R.climb(r.alt).up));
+  assert.ok(Math.abs(r.m - 10000) < 900);
+  assert.ok(seen.length >= 2 && seen.length <= 4);
+});

@@ -1,5 +1,5 @@
 // Adresses, tracés à pied et altitudes : services publics de l'IGN (Géoplateforme), interrogés par le navigateur, sans clé.
-import { sample } from './route.js';
+import { sample, dist } from './route.js';
 const G = 'https://data.geopf.fr/',
   f5 = x => x.toFixed(5);
 let last = 0;
@@ -49,6 +49,29 @@ export async function heights(L, m) {
     A = j.elevations || [];
   if (A.length !== S.length || A.some(a => !(a > -500 && a < 9000))) return [];
   return A.map(a => Math.round(a * 10) / 10);
+}
+/* Pistes d'athlétisme dans un carré autour d'un point, de la plus proche à la plus lointaine. */
+export async function tracks(p, km = 8) {
+  const a = km / 111.2,
+    o = a / Math.cos((p[0] * Math.PI) / 180),
+    b = [p[0] - a, p[1] - o, p[0] + a, p[1] + o].map(x => x.toFixed(4)).join(','),
+    j = await get(
+      `wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=BDTOPO_V3:terrain_de_sport&OUTPUTFORMAT=application/json&COUNT=60&CQL_FILTER=${encodeURIComponent(`nature='Piste de sport' AND BBOX(geometrie,${b})`)}`,
+      'La recherche de pistes',
+    );
+  return (j.features || [])
+    .filter(f => /athl/i.test(f.properties?.nature_detaillee || ''))
+    .map(f => {
+      const g = f.geometry,
+        ring = (g?.type === 'MultiPolygon' ? g.coordinates[0]?.[0] : g?.coordinates?.[0]) || [],
+        L = ring.map(c => [c[1], c[0]]),
+        q = i => (Math.min(...L.map(c => c[i])) + Math.max(...L.map(c => c[i]))) / 2;
+      return L.length > 3 ? { ring: L, at: [q(0), q(1)] } : null;
+    })
+    .filter(Boolean)
+    .map(t => ({ ...t, m: dist(p, t.at) }))
+    .sort((x, y) => x.m - y.m)
+    .slice(0, 3);
 }
 export const locate = () =>
   new Promise((ok, no) => {

@@ -28,6 +28,7 @@ export async function map(box, o = {}) {
     { maxZoom: 19, attribution: 'Plan et tracés © IGN' },
   ).addTo(m);
   const G = L.layerGroup().addTo(m),
+    T = L.layerGroup().addTo(m),
     N = L.layerGroup().addTo(m);
   if (o.tap) m.on('click', e => o.tap([+e.latlng.lat.toFixed(5), +e.latlng.lng.toFixed(5)]));
   const ro = new ResizeObserver(() => box.isConnected && m.invalidateSize());
@@ -41,6 +42,11 @@ export async function map(box, o = {}) {
       const l = L.polyline(P, { className: 'rt-line', weight: 4.5, interactive: false }).addTo(G);
       marks(P).forEach(k => L.marker(k.p, { icon: pin(L, 'km', k.km), interactive: false, keyboard: false }).addTo(G));
       if (fit) m.fitBounds(l.getBounds(), { padding: [34, 34], animate: false });
+    },
+    /* Contour d'une piste. */
+    ring(P) {
+      T.clearLayers();
+      if (P) L.polyline(P, { className: 'rt-trk', weight: 4, interactive: false }).addTo(T);
     },
     points(P) {
       N.clearLayers();

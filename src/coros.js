@@ -307,17 +307,31 @@ async function health(env, user, cl, today) {
       return '';
     }
   };
+  // La première fois : un an d'historique de forme, et 90 jours de sommeil et de repos. Ensuite, les derniers jours suffisent.
+  const old = await env.DB.prepare(`SELECT 1 FROM daily WHERE user_id=? AND date<? AND json_extract(health,'$.thr') IS NOT NULL LIMIT 1`)
+      .bind(user.id, addDays(today, -20))
+      .first(),
+    past = R.evolab(await opt('queryEvoLab', { days: old ? 14 : 365 }));
   const [fit, load, rec, hrv, daily, pr] = [
     await opt('queryEvoLab', {}),
     await opt('queryEvoLab', { section: 'trainingLoad' }),
     await opt('queryEvoLab', { section: 'recovery' }),
     await opt('querySleepHrv', { days: 7 }),
-    await opt('queryDailyHealthData', { days: 7 }),
+    await opt('queryDailyHealthData', old ? { days: 7 } : { startDate: ymd(addDays(today, -89)), endDate: ymd(today) }),
     await opt('queryPersonalRecords', { sport: 'run' }),
   ];
-  const days = R.daily({}, { load, hrv, health: daily, recovery: rec }, today),
+  const days = R.daily(past, { load, hrv, health: daily, recovery: rec }, today),
     f = fit ? { ...R.fitness(fit), prs: R.prs(pr) } : null;
-  if (f?.vo2max) Object.assign((days[today] ||= {}), { vo2: f.vo2max, p5: f.p5, p10: f.p10, semi: f.semi, marathon: f.marathon });
+  if (f?.vo2max)
+    Object.assign((days[today] ||= {}), {
+      vo2: f.vo2max,
+      ...(f.threshold && { thr: f.threshold }),
+      ...(f.lthr && { lthr: f.lthr }),
+      p5: f.p5,
+      p10: f.p10,
+      semi: f.semi,
+      marathon: f.marathon,
+    });
   await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO daily(user_id,date,health) SELECT ?,key,value FROM json_each(?) WHERE true ON CONFLICT DO UPDATE SET health=json_patch(COALESCE(health,'{}'),excluded.health)`,
