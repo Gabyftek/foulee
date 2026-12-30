@@ -4403,3 +4403,45 @@ main > .its .it {
 .segx::-webkit-scrollbar {
   display: none;
 }
+/* Progrès : charge commune, puis un sport à la fois. */
+.l-rd {
+  stroke: var(--rd);
+}
+.f-rd {
+  fill: var(--rd);
+}
+.chart.load .ln {
+  stroke-width: 3;
+}
+.tiles.ld {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 0;
+}
+.tiles.ld .tile:first-child {
+  grid-column: auto;
+}
+.tiles.ld .tile b {
+  font-size: 1.8rem;
+}
+.tiles.ld .pill {
+  white-space: normal;
+}
+.sptabs {
+  margin: 1.4rem 0 1rem;
+}
+.sptabs .seg {
+  display: flex;
+  width: 100%;
+}
+.sptabs .seg button {
+  flex: 1;
+  min-height: 46px;
+  font-size: 1rem;
+}
+.grid.dense {
+  grid-auto-flow: dense;
+}
+
+.s-or {
+  stop-color: var(--or);
+}

@@ -8,8 +8,9 @@ import { lines, legend, ring } from '../lib/charts.js';
 import { quiet, render, open } from '../lib/nav.js';
 import { KIND } from '../lib/context.js';
 import { workoutFit } from '../lib/workoutfit.js';
-import { panel, DELTA, KC, profile, stepsList, facts, sendBtn, watchNote } from './parts.js';
+import { panel, tile, DELTA, KC, profile, stepsList, facts, sendBtn, watchNote } from './parts.js';
 import { editForm } from './edit.js';
+import { intensity } from './home.js';
 import { skyLine } from './sky.js';
 import { tracePanel } from './trace.js';
 const { fKm, addDays, monday, diffDays } = P;
@@ -457,45 +458,225 @@ export function hoursPanel(back, cls) {
     ),
   );
 }
-export function crossPanels() {
-  const R = K.rides(S.others),
-    from = addDays(today(), -365),
-    P_ = R.filter(r => r.kind === 'velo' && r.meta?.np && r.sec >= 1500 && r.date >= from).slice(-40),
-    N = R.filter(r => r.kind === 'natation' && r.km >= 0.5 && r.date >= from).slice(-40),
-    out = [levelsCard('c6')];
-  if (P_.length >= 3)
-    out.push(
-      panel(
-        'Puissance à vélo',
-        'Puissance normalisée de chaque sortie de plus de 25 minutes',
-        'c6',
-        lines({
-          label: 'Puissance normalisée',
-          xs: P_.map(r => short(r.date)),
-          fmt: v => v,
-          goal: ctx.ftp,
-          series: [{ color: 'or', v: P_.map(r => r.meta.np), dots: true }],
-          tip: i =>
-            [`${P_[i].meta.np} W pendant ${K.hours(P_[i].sec)}`, short(P_[i].date), P_[i].hr ? `${P_[i].hr} bpm` : ''].filter(Boolean),
-        }),
-        ctx.ftp ? h('p.small.muted', `La ligne marque ta FTP, ${ctx.ftp} W.`) : null,
+const day = o => o.date,
+  since = n => addDays(today(), 1 - n),
+  best = (L, f) => L.filter(x => f(x) > 0).sort((a, b) => f(b) - f(a))[0] || null;
+/* Volume d'un sport, semaine par semaine. f : valeur d'une sortie ou d'une séance. */
+function weekly(kind, back, cls, title, sub, f, say, color) {
+  const m = monday(today()),
+    W = S.cross.filter(w => w.sport === kind && !w.skipped),
+    last = W.map(day).sort().at(-1),
+    ahead = Math.min(back > 14 ? 12 : 4, last ? Math.max(0, diffDays(m, monday(last)) / 7) : 0),
+    X = Array.from({ length: back + ahead }, (_, i) => addDays(m, (i - back + 1) * 7)),
+    R = K.rides(S.others).filter(r => r.kind === kind),
+    add = L => L.reduce((t, x) => t + f(x), 0),
+    did = X.map(w => (w > m ? null : add(within(R, w)))),
+    goal = X.map(w => (l => (l.length ? add(l) : null))(within(W, w))),
+    has = goal.some(x => x != null);
+  if (![...did, ...goal].some(x => x > 0)) return null;
+  return panel(
+    title,
+    sub,
+    cls,
+    { head: legend([['Fait', color], ['Semaine en cours', 'cy'], ...(has ? [['Prévu', 'vi', 'dash']] : [])]) },
+    lines({
+      label: title,
+      xs: X.map(short),
+      zero: true,
+      now: ahead ? back - 1 : null,
+      fmt: v => nf(v, 1),
+      series: [
+        { color, v: did.map((x, i) => (i === back - 1 ? null : x)), fill: true, dots: back < 28 },
+        { color: 'cy', v: did.map((x, i) => (i === back - 1 ? x : null)), dots: true },
+        ...(has ? [{ color: 'vi', v: goal, dash: true }] : []),
+      ],
+      tip: i => [
+        `Semaine du ${short(X[i])}`,
+        ...(did[i] != null ? [say(did[i])] : []),
+        ...(goal[i] != null ? [`${say(goal[i])} prévus`] : []),
+      ],
+    }),
+    table(
+      ['Semaine du', 'Fait', 'Prévu'],
+      X.map((w, i) => [short(w), did[i] == null ? '–' : say(did[i]), goal[i] == null ? '–' : say(goal[i])]).reverse(),
+    ),
+  );
+}
+const none = (what, n) =>
+  panel(
+    `Pas de ${what} sur cette période`,
+    null,
+    'c12',
+    h('p.muted', `Choisis une période plus longue que ${n} jours pour voir tes tendances.`),
+  );
+/* Progrès à vélo sur n jours. back : semaines affichées. */
+export function bikePanels(n, back) {
+  const R = K.rides(S.others).filter(r => r.kind === 'velo'),
+    L = R.filter(r => r.date >= since(n)),
+    a = K.rideTotal(L),
+    pw = L.filter(r => r.meta?.np && r.sec >= 1500),
+    // À effort cardiaque égal, plus de puissance : la forme monte.
+    at = ctx.lthrV ? Math.round((ctx.lthrV * 0.82) / 5) * 5 : 140,
+    eq = r => (r.meta.np / r.hr) * at,
+    ef = L.filter(r => r.meta?.np && r.hr > 90 && r.sec >= 2400),
+    long = best(L, r => r.sec),
+    hard = best(
+      L.filter(r => r.sec >= 3600),
+      r => r.meta?.np,
+    ),
+    row = (t, r, v) => (r ? h('tr', h('th', { scope: 'row' }, t), h('td', short(r.date)), h('td', h('b', v))) : null);
+  if (!a)
+    return [
+      none('vélo', n),
+      weekly(
+        'velo',
+        back,
+        'c12',
+        'Heures de vélo par semaine',
+        null,
+        x => x.sec / 3600,
+        v => K.hours(v * 3600),
+        'or',
       ),
-    );
-  if (N.length >= 3)
-    out.push(
-      panel(
-        'Allure en natation',
-        'Moyenne de chaque nage, repos compris',
-        'c6',
-        lines({
-          label: 'Allure aux 100 m',
-          xs: N.map(r => short(r.date)),
-          invert: true,
-          fmt: v => P.fPace(v),
-          series: [{ color: 'gr', v: N.map(r => r.sec / r.km / 10), dots: true }],
-          tip: i => [`${P.fPace(N[i].sec / N[i].km / 10)} /100 m`, `${K.actSize({ sport: 'natation', km: N[i].km })}, ${short(N[i].date)}`],
-        }),
+      levelsCard('c6'),
+    ];
+  return [
+    h(
+      'div.c12',
+      h(
+        'div.tiles',
+        tile('Temps', K.hours(a.sec), `${L.length} sortie${L.length > 1 ? 's' : ''}`),
+        tile('Distance', fKm(Math.round(a.km)), L.some(r => r.meta?.ht) ? 'home trainer compris' : 'sur la route'),
+        a.up ? tile('Dénivelé', `${nf(a.up)} m`, 'cumulés') : null,
+        ctx.ftp ? tile('FTP', `${ctx.ftp} W`, S.user.profile.ftp ? 'réglée par toi' : 'de ta montre') : null,
       ),
-    );
-  return out;
+    ),
+    weekly(
+      'velo',
+      back,
+      'c8',
+      'Heures de vélo par semaine',
+      'Route et home trainer',
+      x => x.sec / 3600,
+      v => K.hours(v * 3600),
+      'or',
+    ),
+    intensity(L, `D’après ta FC, sur ${n} jours`, 'c4', ctx.lthrV, 'tes sorties faciles'),
+    pw.length >= 2
+      ? panel(
+          'Puissance de tes sorties',
+          'Puissance normalisée, sorties de plus de 25 minutes',
+          'c6',
+          lines({
+            label: 'Puissance normalisée',
+            xs: pw.map(r => short(r.date)),
+            fmt: v => v,
+            goal: ctx.ftp,
+            series: [{ color: 'or', v: pw.map(r => r.meta.np), dots: true }],
+            tip: i => [`${pw[i].meta.np} W pendant ${K.hours(pw[i].sec)}`, short(pw[i].date), ...(pw[i].hr ? [`${pw[i].hr} bpm`] : [])],
+          }),
+          ctx.ftp ? h('p.small.muted', `Ta FTP : ${ctx.ftp} W.`) : null,
+        )
+      : null,
+    ef.length >= 3
+      ? panel(
+          `Ta puissance à ${at} bpm`,
+          'Plus la courbe monte, plus tu es puissant pour le même effort cardiaque',
+          'c6',
+          lines({
+            label: `Puissance ramenée à ${at} bpm`,
+            xs: ef.map(r => short(r.date)),
+            fmt: v => v,
+            series: [{ color: 'gr', v: ef.map(eq), dots: true }],
+            tip: i => [`${Math.round(eq(ef[i]))} W à ${at} bpm`, `Réel : ${ef[i].meta.np} W à ${ef[i].hr} bpm`, short(ef[i].date)],
+          }),
+          h(
+            'p.small.muted',
+            'Estimation sur les sorties de plus de 40 minutes. La chaleur, la fatigue et le home trainer font varier ce repère.',
+          ),
+        )
+      : null,
+    panel(
+      'Tes meilleures sorties',
+      `Sur ${n} jours`,
+      'c6',
+      h(
+        'table.n',
+        h(
+          'tbody',
+          row('La plus longue', long, K.hours(long?.sec || 0)),
+          row(
+            'La plus lointaine',
+            best(L, r => r.km),
+            fKm(Math.round(best(L, r => r.km)?.km || 0)),
+          ),
+          row(
+            'Le plus de dénivelé',
+            best(L, r => r.meta?.up),
+            `${nf(best(L, r => r.meta?.up)?.meta.up || 0)} m`,
+          ),
+          row('La plus puissante, 1 h et plus', hard, `${hard?.meta.np} W`),
+        ),
+      ),
+    ),
+    levelsCard('c6'),
+  ];
+}
+/* Progrès en natation sur n jours. */
+export function swimPanels(n, back) {
+  const L = K.rides(S.others).filter(r => r.kind === 'natation' && r.date >= since(n) && r.km > 0),
+    a = K.rideTotal(L),
+    m = v => `${nf(Math.round(v))} m`,
+    pace = r => r.sec / r.km / 10,
+    N = L.filter(r => r.km >= 0.4),
+    W = L.filter(r => r.meta?.swolf),
+    fast = L.flatMap(r => (r.meta?.laps || []).filter(l => l[0] >= 100).map(l => ({ date: r.date, m: l[0], p: (l[1] / l[0]) * 100 }))).sort(
+      (x, y) => x.p - y.p,
+    )[0],
+    vol = c => weekly('natation', back, c, 'Mètres nagés par semaine', null, x => x.km * 1000, m, 'gr');
+  if (!a) return [none('natation', n), vol('c12'), levelsCard('c6')];
+  return [
+    h(
+      'div.c12',
+      h(
+        'div.tiles',
+        tile('Distance', m(a.km * 1000), `${L.length} séance${L.length > 1 ? 's' : ''}`),
+        tile('Temps', K.hours(a.sec), 'repos compris'),
+        tile('Allure moyenne', P.fPace(a.sec / a.km / 10), 'aux 100 m'),
+        fast ? tile('Meilleure série', P.fPace(fast.p), `sur ${fast.m} m, ${short(fast.date)}`) : null,
+      ),
+    ),
+    vol('c12'),
+    N.length >= 2
+      ? panel(
+          'Allure de tes nages',
+          'Plus la courbe monte, plus tu nages vite. Repos compris',
+          'c6',
+          lines({
+            label: 'Allure aux 100 m',
+            xs: N.map(r => short(r.date)),
+            invert: true,
+            fmt: v => P.fPace(v),
+            series: [{ color: 'gr', v: N.map(pace), dots: true }],
+            tip: i => [`${P.fPace(pace(N[i]))} /100 m`, `${m(N[i].km * 1000)}, ${short(N[i].date)}`],
+          }),
+        )
+      : null,
+    W.length >= 2
+      ? panel(
+          'SWOLF',
+          'Temps et coups de bras par longueur : plus il baisse, plus tu es efficace',
+          'c6',
+          lines({
+            label: 'SWOLF moyen',
+            xs: W.map(r => short(r.date)),
+            fmt: v => nf(v),
+            series: [{ color: 'cy', v: W.map(r => r.meta.swolf), dots: true }],
+            tip: i => [`SWOLF ${W[i].meta.swolf}`, short(W[i].date)],
+          }),
+          h('p.small.muted', 'Compare seulement des bassins de même longueur.'),
+        )
+      : null,
+    levelsCard('c6'),
+  ];
 }

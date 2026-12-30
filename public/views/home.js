@@ -360,9 +360,10 @@ export function volume(back, cls) {
     ),
   );
 }
-export function intensity(runs, sub, cls) {
-  if (!ctx.lthr) return null;
-  const z = A.zones(runs, ctx.lthr),
+/* l : FC au seuil du sport. what : ce qu'il faudrait ralentir. */
+export function intensity(runs, sub, cls, l = ctx.lthr, what = 'tes footings') {
+  if (!l) return null;
+  const z = A.zones(runs, l),
     b = z.bounds,
     tot = z.t.reduce((a, x) => a + x, 0);
   if (!tot) return null;
@@ -394,7 +395,7 @@ export function intensity(runs, sub, cls) {
       'p.note',
       e >= 75
         ? 'Bonne base facile : environ 80 % est un repère courant.'
-        : `Le repère courant est d'environ 80 % en facile. Ralentis tes footings.`,
+        : `Le repère courant est d'environ 80 % en facile. Ralentis ${what}.`,
     ),
   );
 }

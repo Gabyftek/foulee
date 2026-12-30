@@ -389,6 +389,7 @@ export const loads = (S, c) =>
     ...S.runs,
     ...rides(S.others).map(r => ({
       id: r.id,
+      kind: r.kind,
       date: r.date,
       sec: r.sec,
       hr: r.hr && c.lthrV && r.kind === 'velo' ? Math.round((r.hr * c.lthr) / c.lthrV) : r.hr,

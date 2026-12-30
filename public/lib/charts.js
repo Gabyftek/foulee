@@ -174,6 +174,110 @@ export function lines(o) {
     return box;
   });
 }
+/* Charge : deux courbes en haut, et en dessous la charge de chaque jour (ou semaine) empilée par sport.
+   o : { label, xs:[texte], series:[{color, v}], bars:[{ from, to, parts:[{color, v}] }], tip(i)->[lignes], H } */
+export function loadChart(o) {
+  return fluid(o.H || 320, (W, H) => {
+    const n = o.xs.length,
+      L = 34,
+      R = 12,
+      T = 12,
+      B = 26,
+      low = 84, // hauteur des barres
+      Hc = H - B - low - 22, // bas des courbes
+      all = o.series.flatMap(s => s.v),
+      mn = Math.min(...all),
+      mx = Math.max(...all),
+      pad = Math.max(3, (mx - mn) * 0.12),
+      a = Math.max(0, mn - pad),
+      b = mx + pad,
+      X = i => (n < 2 ? (L + W - R) / 2 : L + (i / (n - 1)) * (W - L - R)),
+      Y = v => T + (1 - (v - a) / (b - a)) * (Hc - T),
+      one = n < 2 ? W - L - R : (W - L - R) / (n - 1),
+      top = Math.max(1, ...o.bars.map(x => x.parts.reduce((t, p) => t + p.v, 0))),
+      step = Math.max(1, Math.ceil(n / Math.max(2, Math.floor((W - L) / 74)))),
+      cross = h('line.cross', { y1: T, y2: H - B }),
+      pts = o.series.map(s => h('circle.pt', { r: 5, cls: 'f-' + s.color })),
+      tip = h('div.tip', { role: 'status' });
+    let cur = n - 1;
+    const show = i => {
+      cur = Math.max(0, Math.min(n - 1, i));
+      const x = X(cur);
+      cross.setAttribute('x1', x);
+      cross.setAttribute('x2', x);
+      o.series.forEach((s, k) => {
+        pts[k].setAttribute('cx', x);
+        pts[k].setAttribute('cy', Y(s.v[cur]));
+      });
+      tip.replaceChildren(...o.tip(cur).map((t, k) => h(k ? 'span' : 'b', t)));
+      box.classList.add('on');
+      const tw = tip.offsetWidth || 140;
+      tip.style.left = Math.max(0, Math.min(W - tw, x - tw / 2)) + 'px';
+    };
+    const hide = () => box.classList.remove('on'),
+      move = e => {
+        const r = svg.getBoundingClientRect();
+        show(Math.round(((e.clientX - r.left - L) / (W - L - R)) * (n - 1)));
+      };
+    const svg = h(
+      'svg.chart.load',
+      {
+        viewBox: `0 0 ${W} ${H}`,
+        width: W,
+        height: H,
+        role: 'img',
+        'aria-label': o.label,
+        tabindex: 0,
+        onpointermove: move,
+        onpointerdown: move,
+        onpointerleave: e => e.pointerType === 'mouse' && hide(),
+        onblur: hide,
+        onkeydown: e => {
+          const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+          if (!d) return;
+          e.preventDefault();
+          show(box.classList.contains('on') ? cur + d : cur);
+        },
+      },
+      ticks(a, b, 3).map(t =>
+        h('g', h('line.gl', { x1: L, x2: W - R, y1: Y(t), y2: Y(t) }), h('text', { x: L - 8, y: Y(t) + 4, 'text-anchor': 'end' }, t)),
+      ),
+      h('line.gl', { x1: L, x2: W - R, y1: H - B, y2: H - B }),
+      o.bars.map(q => {
+        const gap = Math.min(3, one * (q.to - q.from + 1) * 0.2),
+          x0 = Math.max(L - 4, X(q.from) - one / 2 + gap / 2),
+          x1 = Math.min(W - R + 4, X(q.to) + one / 2 - gap / 2);
+        let y = H - B;
+        return q.parts
+          .filter(p => p.v > 0)
+          .map(p => {
+            const k = (p.v / top) * low;
+            y -= k;
+            return h('rect', {
+              x: x0,
+              y,
+              width: Math.max(1.5, x1 - x0),
+              height: Math.max(1, k - (q.parts.length > 1 ? 0.8 : 0)),
+              cls: 'f-' + p.color,
+            });
+          });
+      }),
+      o.xs.map((t, i) =>
+        i % step === 0 && (n - 1 - i >= step * 0.6 || i === n - 1)
+          ? h('text', { x: X(i), y: H - 7, 'text-anchor': i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle' }, t)
+          : null,
+      ),
+      h(
+        'g.draw',
+        o.series.map(s => h('path.ln', { d: 'M' + s.v.map((v, i) => `${X(i)} ${Y(v)}`).join('L'), cls: 'l-' + s.color })),
+      ),
+      cross,
+      pts,
+    );
+    const box = h('div.pl', tip, svg);
+    return box;
+  });
+}
 export const legend = L =>
   h(
     'p.key',
