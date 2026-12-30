@@ -60,7 +60,7 @@ Un compte suit une seule montre à la fois.
 - **Séances** : endurance, intervalles, sortie longue. À vélo les cibles sont en % de la FTP, affichées en watts, ou en fréquence cardiaque sans capteur de puissance. En natation, en min:s aux 100 m. Une séance peut être « enchaînée » avec la précédente.
 - **Repères** : la FTP vient de la montre (puissance normalisée divisée par l'intensité), l'allure seuil en natation est estimée d'après les séries nagées. Chacun peut les corriger dans les réglages.
 - **Relevé** : puissance, dénivelé, cadence, tours, séries en bassin, et chaque partie d'un triathlon enregistré d'une traite. Une séance prévue est rattachée à ce qui a été fait, puis notée sur la durée, la puissance ou l'allure.
-- **Montre et home trainer** : COROS accepte les séances de vélo, pas celles de natation. Toute séance de vélo se télécharge en `.zwo` (Zwift), `.mrc` ou `.fit`.
+- **Montre et home trainer** : COROS accepte les séances de vélo, pas celles de natation. Toute séance de vélo se télécharge en `.zwo` (MyWhoosh par son [Workout Builder](https://workout.mywhoosh.com), Zwift), `.mrc` ou `.fit`. Une étape peut viser des watts exacts : le fichier tient compte de la FTP réglée dans le logiciel.
 - **Plans** : progression à vélo, cyclosportive, triathlon S, M, L et XL, réglés en heures par semaine (`public/lib/multiplan.js`). Le coach Claude peut aussi écrire et modifier ces séances.
 - Dans la base, une séance de vélo ou de natation porte `sport` ; la course n'en a pas. `state.js` les range à part (`cross`), pour que les kilomètres de course restent justes. Le calcul est dans `public/lib/cross.js`.
 

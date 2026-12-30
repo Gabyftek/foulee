@@ -1,5 +1,5 @@
 // Écrit une séance au format .FIT « workout », lisible par les montres Garmin (dossier GARMIN/NewFiles).
-import { watts, hrAt } from './cross.js';
+import { wattsOf, hrAt } from './cross.js';
 const enc = new TextEncoder();
 const crc = b => {
   const T = [0, 0xcc01, 0xd801, 0x1400, 0xf001, 0x3c00, 0x2800, 0xe401, 0xa001, 0x6c00, 0x7800, 0xb401, 0x5000, 0x9c01, 0x8801, 0x4400];
@@ -31,7 +31,7 @@ export function workoutFit(w, created = Date.now(), c = {}) {
     row = (l, ...v) => out.push(l, ...v.flat()),
     S = [];
   const add = s0 => {
-    const pw = s0.f && c.ftp && c.watts !== false ? watts(s0.f, c.ftp) : null,
+    const pw = wattsOf(s0, c),
       s = s0.f && !pw ? { ...s0, hr: hrAt(s0.f, c.lthrV) } : s0;
     const dist = !!s.m,
       hr = s.hr && (!s.p || s.t !== 'work'),

@@ -173,7 +173,9 @@ const pill = on => {
 export async function sync(force) {
   const link = S.link;
   if (busy || !link) return;
-  if (!force && Date.now() / 1000 - link.synced < 3600) return laps().then(autoPush);
+  // full < 2 : le vélo et la natation n'ont pas encore été relus, inutile d'attendre une heure.
+  const due = link.src === 'coros' && link.full < 2 && Date.now() / 1000 - link.synced > 60;
+  if (!force && !due && Date.now() / 1000 - link.synced < 3600) return laps().then(autoPush);
   busy = true;
   pill(true);
   try {

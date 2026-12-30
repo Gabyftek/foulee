@@ -18,26 +18,71 @@ const { fKm, addDays, monday, diffDays } = P;
 const file = (w, x) => `${w.date} ${w.title}.${x}`.replace(/[^\p{L}\d ._-]/gu, '').replace(/ +/g, ' ');
 /* Fichiers pour les logiciels de home trainer et les compteurs. */
 function fileSheet(w) {
-  const go = (t, s, fn) => h('button.pick.big', { type: 'button', onclick: fn }, icon('up'), h('div', h('b', t), h('span.small.muted', s)));
+  let own = null;
+  try {
+    own = +localStorage.getItem('ftp-ht') || null;
+  } catch {}
+  const f = h('input', { type: 'number', inputmode: 'numeric', min: 60, max: 600, value: own || ctx.ftp || '' }),
+    soft = () => (+f.value >= 60 && +f.value <= 600 ? +f.value : undefined),
+    go = (t, s, fn) => h('button.pick.big', { type: 'button', onclick: fn }, icon('up'), h('div', h('b', t), h('span.small.muted', s)));
+  f.onchange = () => {
+    try {
+      localStorage.setItem('ftp-ht', f.value);
+    } catch {}
+  };
   sheet(
     'Envoyer vers un home trainer',
     h(
       'div.stack',
-      ctx.ftp
-        ? h('p.muted', `Les puissances suivent la FTP réglée dans ton logiciel. Celle de Foulée est de ${ctx.ftp} W.`)
-        : h('p.t-or', 'Ta FTP n’est pas connue de Foulée. Les fichiers restent justes : ils utilisent celle de ton logiciel.'),
-      go('Fichier .zwo', 'Zwift, MyWhoosh et les applis compatibles', () => save(file(w, 'zwo'), K.toZwo(w, ctx), 'application/xml')),
-      go('Fichier .mrc', 'La plupart des autres logiciels', () => save(file(w, 'mrc'), K.toMrc(w, ctx), 'text/plain')),
-      go('Fichier .fit', 'Compteur ou montre Garmin, à copier par câble dans GARMIN/NewFiles', () =>
-        save(file(w, 'fit'), workoutFit(w, Date.now(), ctx), 'application/octet-stream'),
+      F(
+        'FTP réglée dans MyWhoosh, Zwift…',
+        f,
+        'Ces logiciels calculent en % de FTP. Avec la bonne valeur ici, ils te demanderont exactement les watts de Foulée.',
       ),
-      h('p.small.muted', 'Dans Zwift, copie le .zwo dans Documents/Zwift/Workouts, dans le dossier à ton numéro, puis relance l’appli.'),
+      h('h3', 'MyWhoosh'),
+      h(
+        'ol.steps',
+        h(
+          'li',
+          h('p', 'Télécharge la séance.'),
+          h(
+            'button.btn.main',
+            { type: 'button', onclick: () => save(file(w, 'zwo'), K.toZwo(w, ctx, soft()), 'application/xml') },
+            icon('up'),
+            'Fichier .zwo',
+          ),
+        ),
+        h(
+          'li',
+          h('p', 'Ouvre le Workout Builder avec ton compte MyWhoosh et importe le fichier.'),
+          h('a.btn', { href: 'https://workout.mywhoosh.com', target: '_blank', rel: 'noopener' }, 'Ouvrir le Workout Builder'),
+        ),
+        h(
+          'li',
+          h('p', 'Appuie sur « Export to MyWhoosh ». La séance arrive dans le dossier MyWorkout. Relance MyWhoosh s’il était ouvert.'),
+        ),
+      ),
+      h(
+        'details.more',
+        h('summary', 'Zwift et autres'),
+        h(
+          'div.stack.top',
+          h(
+            'p.small.muted',
+            'Zwift lit le même fichier .zwo : importe-le depuis un ordinateur, dans son dossier de séances, puis relance l’appli.',
+          ),
+          go('Fichier .mrc', 'La plupart des autres logiciels', () => save(file(w, 'mrc'), K.toMrc(w, ctx, soft()), 'text/plain')),
+          go('Fichier .fit', 'Compteur ou montre Garmin, à copier par câble dans GARMIN/NewFiles', () =>
+            save(file(w, 'fit'), workoutFit(w, Date.now(), ctx), 'application/octet-stream'),
+          ),
+        ),
+      ),
     ),
   );
 }
 const buttons = (w, done) => [
   !w.skipped && !done ? sendBtn(w, 'main') : null,
-  w.sport === 'velo' && !done && !w.skipped ? h('button.btn', { onclick: () => fileSheet(w) }, icon('up'), 'Fichier home trainer') : null,
+  w.sport === 'velo' && !done && !w.skipped ? h('button.btn', { onclick: () => fileSheet(w) }, icon('up'), 'MyWhoosh, Zwift…') : null,
 ];
 const swimNote = w =>
   w.sport === 'natation' && S.coros

@@ -665,6 +665,7 @@ console.log('Plusieurs activités par jour');
     'triathlon : trois parties, la course rejoint les courses',
     tri.meta.segs.length === 3 && q.runs.some(r => r.of === tri.id && r.km === 10),
   );
+  t('FC au seuil retrouvée dans l’historique quand le résumé l’omet', q.user.profile.coros.lthr > 90);
   const step = { t: 'work', s: 480, p: null, f: [95, 100], hr: null },
     V = {
       date: add(today, 4),
@@ -702,6 +703,9 @@ console.log('Plusieurs activités par jour');
   t('natation refusée par COROS, dit clairement', await fails(A('coros/push', { id: nid, today }), /natation/));
   await A('prefs', { ftp: 280, css: 105, lthrv: 160, watts: true });
   t('FTP changée : envoi à refaire', (await A('state')).cross.find(w => w.id === vid).watch === 'stale');
+  await A('workouts/save', { workout: { ...V, id: vid, steps: [{ t: 'work', s: 600, f: [107, 107], w: [300, 300] }] } });
+  t('watts exacts gardés', (await A('state')).cross.find(w => w.id === vid).steps[0].w.join() === '300,300');
+  await A('workouts/save', { workout: { ...V, id: vid } });
   t('repère absurde refusé', await fails(A('prefs', { ftp: 5000 })));
   t('étape absurde refusée', await fails(A('workouts', { workout: { ...V, steps: [{ t: 'work', s: 60, f: [5, 900] }] } })));
   await A('prefs', { ftp: null, css: null, lthrv: null, watts: null });

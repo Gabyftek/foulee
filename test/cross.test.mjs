@@ -23,7 +23,7 @@ test('écriture en texte : vélo, home trainer, natation', () => {
   assert.equal(w.kind, 'L');
   assert.deepEqual([w.steps[0].t, w.steps[0].s, w.steps[0].f], ['easy', 10800, [60, 75]]);
   w = read('2027-01-05 | Vélo : sweet spot | 20 min échauffement + 3 x 12 min à 225 W récup 3 min');
-  assert.deepEqual(w.steps[1].sets[0].f, [87, 93]);
+  assert.deepEqual(w.steps[1].sets[0].f, [90, 90]);
   w = read('2027-01-05 | Natation : seuil | 400 m échauffement + 8 x 100 m à 1:45 récup 15 s + 200 m retour au calme');
   assert.equal(w.sport, 'natation');
   assert.equal(w.km, 1.4);
@@ -175,7 +175,7 @@ test('COROS et home trainer', () => {
   });
   assert.equal(x.sections[0].targetType, 4);
   assert.equal(K.toCoros(w, { ...c, watts: false }).sections[1].sets[0].intensityType, 1);
-  assert.match(K.toZwo(w, c), /<SteadyState Duration="480" Power="0.97"|Power="0.98"/);
+  assert.match(K.toZwo(w, c), /<SteadyState Duration="480" Power="0.975"/);
   assert.match(K.toMrc(w, c), /\[COURSE DATA\]/);
 });
 test('lecture COROS : vélo, séries en bassin, multisport', () => {
@@ -263,4 +263,22 @@ test('dossiers pour le coach et avis automatique, avec ou sans course', () => {
   assert.ok(review(S, X, '2027-01-12').title);
   S.workouts = [];
   assert.ok(review(S, derive(S, '2027-01-12'), '2027-01-12').title);
+});
+test('watts exacts : écrits, relus, envoyés tels quels, même si la FTP change', () => {
+  const w = read('2027-01-05 | Home trainer : watts | 15 min échauffement + 5 x 4 min à 315 W récup 3 min + 10 min à 180-200 W');
+  assert.deepEqual(w.steps[1].sets[0].w, [315, 315]);
+  assert.deepEqual(w.steps[1].sets[0].f, [126, 126]);
+  assert.match(K.stepText(w.steps[1].sets[0], 'velo', c).target, /^315 W/);
+  assert.match(I.toText(w.steps, 'velo'), /à 315 W[\s\S]*à 180-200 W/);
+  const x = K.toCoros(w, { ...c, ftp: 280 }).sections[1].sets[0];
+  assert.deepEqual([x.intensityValueStart, x.intensityValueEnd], [315, 315]);
+  // Le logiciel applique sa propre FTP : la part écrite dans le fichier en tient compte.
+  assert.ok(Math.abs(+/Duration="240" Power="([\d.]+)"/.exec(K.toZwo(w, c, 290))[1] * 290 - 315) < 0.5);
+  const y = read('2027-01-05 | Vélo : seuil | 3 x 10 min à 100 % récup 5 min');
+  assert.ok(Math.abs(+/Duration="600" Power="([\d.]+)"/.exec(K.toZwo(y, c, 300))[1] * 300 - 250) < 1);
+  assert.equal(read('2027-01-05 | Vélo : essai | 3 x 10 min à 250 W récup 5 min', { ftp: null }).steps[0].sets[0].w[0], 250);
+  assert.match(
+    K.toZwo(read('2027-01-05 | Vélo : essai | 3 x 10 min à 250 W récup 5 min', { ftp: null }), { ...c, ftp: null }, 250),
+    /Power="1.000"/,
+  );
 });

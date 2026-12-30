@@ -14,7 +14,7 @@ const TYPES = { warm: 'Échauffement', easy: 'Facile', work: 'Effort', rec: 'Ré
   INNER = { work: 'Effort', rec: 'Récupération', easy: 'Facile' },
   TONE = { warm: 'dim', easy: 'dim', work: 'cy', rec: 'mu', cool: 'dim' };
 const mid = p => (p[0] + p[1]) / 2;
-const metric = s => (s.f ? 'watts' : s.hr && (!s.p || s.t !== 'work') ? 'fc' : s.p ? 'allure' : 'libre');
+const metric = s => (s.w ? 'w' : s.f ? 'watts' : s.hr && (!s.p || s.t !== 'work') ? 'fc' : s.p ? 'allure' : 'libre');
 
 /* ---------- Lecture et écriture des valeurs ---------- */
 const dText = m => (m >= 1000 ? fNum(m / 1000, 2) + ' km' : m + ' m');
@@ -64,6 +64,7 @@ const UNIT = {
     step: () => 1,
     mode: 'numeric',
   },
+  w: { text: String, read: t => (/^\s*\d+\s*w?\s*$/i.test(t) ? parseInt(t) : null), min: 20, max: 2000, step: () => 1, mode: 'numeric' },
   bpm: { text: String, read: t => (/^\s*\d+\s*$/.test(t) ? +t : null), min: 60, max: 230, step: () => 1, mode: 'numeric' },
   reps: { text: String, read: t => (/^\s*\d+\s*$/.test(t) ? +t : null), min: 1, max: 500, step: () => 1, mode: 'numeric' },
   rest: { text: tText, read: tRead, min: 0, max: 900, step: () => 15 },
@@ -298,7 +299,7 @@ export function editForm(w, day, sp = {}) {
                 onclick: () => {
                   s.t = k;
                   if (k === 'rec') s.p = s.hr = null;
-                  if (sport === 'velo') s.f = [...(fresh_(k)?.f || K.ZV.endurance[1])];
+                  if (sport === 'velo') (delete s.w, (s.f = [...(fresh_(k)?.f || K.ZV.endurance[1])]));
                   draw();
                   touch();
                 },
@@ -370,13 +371,21 @@ export function editForm(w, day, sp = {}) {
           seg(
             'Cible',
             sport === 'velo'
-              ? { libre: 'Aucune', watts: 'Puissance', fc: 'FC' }
+              ? { libre: 'Aucune', w: 'Watts', watts: '% FTP', fc: 'FC' }
               : sport
                 ? { libre: 'Aucune', allure: 'Allure' }
                 : { libre: 'Aucune', allure: 'Allure', fc: 'FC' },
             m,
             k => {
-              if (sport) delete s.f;
+              const had = K.wattsOf(s, { ftp: ctx.ftp });
+              if (sport) {
+                delete s.f;
+                delete s.w;
+              }
+              if (k === 'w') {
+                s.hr = null;
+                Object.assign(s, K.exact(had || K.watts(fresh_(s.t).f, ctx.ftp || 200), ctx.ftp));
+              }
               if (k === 'watts') {
                 s.hr = null;
                 s.f = [...fresh_(s.t).f];
@@ -400,6 +409,12 @@ export function editForm(w, day, sp = {}) {
             },
           ),
         ),
+        m === 'w'
+          ? range('w', s.w, ['Au moins (W)', 'Au plus (W)'], ctx.ftp ? powerChips().map(([l, f]) => [l, K.watts(f, ctx.ftp)]) : [], 'watts')
+          : '',
+        m === 'w'
+          ? h('p.small.muted.n', 'Watts exacts : mets la même valeur deux fois pour une cible fixe. Ils ne changent pas avec ta FTP.')
+          : '',
         m === 'watts' ? range('pct', s.f, ['Au moins (% FTP)', 'Au plus (% FTP)'], powerChips(), '% de la FTP') : '',
         m === 'watts'
           ? h(
@@ -438,6 +453,7 @@ export function editForm(w, day, sp = {}) {
             v[1 - i] = x;
             e[1 - i].querySelector('.stp').put(x);
           }
+          if (s.w) s.f = K.exact(s.w, ctx.ftp).f;
           touch();
         }),
       );
@@ -449,6 +465,7 @@ export function editForm(w, day, sp = {}) {
               list_.map(([l, x]) => [`${l} ${unit === 'pace' ? fPace(mid(x)) : unit === 'pace100' ? K.f100(mid(x)) : x.join('–')}`, x]),
               x => {
                 [v[0], v[1]] = x;
+                if (s.w) s.f = K.exact(s.w, ctx.ftp).f;
                 draw();
                 touch();
               },

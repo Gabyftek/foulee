@@ -159,7 +159,7 @@ const T = {
           [0, 1, 2].map(i => `${day(i)}\nComment: Maintaining\nShort-Term Load: 105\nLong-Term Load: 114\nLoad Ratio: 0.92`).join('\n\n')
         : a.section === 'recovery'
           ? 'Recovery Status\n========================\n\nRecovery: 88%\nLevel: Fresh\nEstimated Full Recovery: 9h'
-          : 'Fitness Assessment Overview\n========================\n\nVO2max: 55\nRunning Level: 80\nThreshold Pace: 4:10 /km\n5 km Prediction: 19:50\n10 km Prediction: 41:10\nHalf Marathon Prediction: 1:31:34\nMarathon Prediction: 3:11:35\nThreshold HR: 175 bpm',
+          : 'Fitness Assessment Overview\n========================\n\nVO2max: 55\nRunning Level: 80\nThreshold Pace: 4:10 /km\n5 km Prediction: 19:50\n10 km Prediction: 41:10\nHalf Marathon Prediction: 1:31:34\nMarathon Prediction: 3:11:35',
   querySleepHrv: () =>
     'Sleep HRV — x\n========================\nNote: dates are wake-up days.\n\nHRV Assessment — Last 7 days\n========================\n\n' +
     [...Array(7)]

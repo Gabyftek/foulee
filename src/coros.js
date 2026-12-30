@@ -355,6 +355,26 @@ async function health(env, user, cl, today) {
   ];
   const days = R.daily(past, { load, hrv, health: daily, recovery: rec }, today),
     f = fit ? { ...R.fitness(fit), prs: R.prs(pr) } : null;
+  // Le résumé de COROS omet parfois la FC ou l'allure au seuil : l'historique, lui, les donne.
+  if (f)
+    for (const [k, h] of [
+      ['lthr', 'lthr'],
+      ['threshold', 'thr'],
+    ])
+      f[k] ||=
+        Object.keys(past)
+          .sort()
+          .map(d => past[d][h])
+          .filter(Boolean)
+          .at(-1) ||
+        (
+          await env.DB.prepare(
+            `SELECT json_extract(health,'$.${h}') v FROM daily WHERE user_id=? AND date>=? AND json_extract(health,'$.${h}')>0 ORDER BY date DESC LIMIT 1`,
+          )
+            .bind(user.id, addDays(today, -120))
+            .first()
+        )?.v ||
+        null;
   if (f?.vo2max)
     Object.assign((days[today] ||= {}), {
       vo2: f.vo2max,

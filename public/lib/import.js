@@ -46,9 +46,13 @@ function crossAim(s, c) {
   const two = x => (x[0] < x[1] ? x : [Math.max(20, x[0] - 3), x[0] + 3]);
   if ((r = s.match(/(\d{2,3})\s*(?:-|à|et)\s*(\d{2,3})\s*%/))) return { f: two([+r[1], +r[2]]) };
   if ((r = s.match(/(\d{2,3})\s*%/))) return { f: two([+r[1], +r[1]]) };
-  if (c.ftp && (r = s.match(/(\d{2,4})\s*(?:-|à|et)\s*(\d{2,4})\s*w(?:atts?)?\b/i)))
-    return { f: two([+r[1], +r[2]].map(x => Math.round((x / c.ftp) * 100))) };
-  if (c.ftp && (r = s.match(/(\d{2,4})\s*w(?:atts?)?\b/i))) return { f: two([1, 1].map(() => Math.round((+r[1] / c.ftp) * 100))) };
+  // Des watts écrits en toutes lettres restent exacts, quelle que soit la FTP.
+  if ((r = s.match(/(\d{2,4})\s*(?:-|à|et)\s*(\d{2,4})\s*w(?:atts?)?\b/i)))
+    return K.exact(
+      [+r[1], +r[2]].sort((a, b) => a - b),
+      c.ftp,
+    );
+  if ((r = s.match(/(\d{2,4})\s*w(?:atts?)?\b/i))) return K.exact([+r[1], +r[1]], c.ftp);
   const z = /sweet/i.test(s)
     ? 'sweet'
     : /sprint|\bz6\b/i.test(s)
@@ -181,9 +185,9 @@ export function parseSession(text, c = {}) {
               : 'easy';
     if (c.sport) {
       const a = crossAim(rest, c),
-        hot = a.f ? a.f[0] >= 76 : a.p && c.css ? a.p[0] < c.css * 10 * 1.06 : !!a.p,
+        hot = a.f ? a.f[0] >= 76 : a.w ? true : a.p && c.css ? a.p[0] < c.css * 10 * 1.06 : !!a.p,
         k = t === 'easy' && (hot || /\befforts?\b/i.test(s)) ? 'work' : t === 'work' && !inRep && !hot && !/effort/i.test(s) ? 'easy' : t;
-      return { t: k, ...q.q, p: a.p || null, ...(a.f ? { f: a.f } : {}), hr, ...(lap ? { lap: true } : {}) };
+      return { t: k, ...q.q, p: a.p || null, ...(a.f ? { f: a.f } : {}), ...(a.w ? { w: a.w } : {}), hr, ...(lap ? { lap: true } : {}) };
     }
     return { t, ...q.q, p: t === 'rec' ? null : p, hr, ...(lap ? { lap: true } : {}) };
   };
@@ -219,7 +223,7 @@ export function parseSession(text, c = {}) {
         (lastRep = {
           rep: Math.min(20, n),
           sets: [
-            { t: 'work', s: u(+r[1]), p: a.p || null, ...(a.f ? { f: a.f } : {}), hr: hrOf(inner) },
+            { t: 'work', s: u(+r[1]), p: a.p || null, ...(a.f ? { f: a.f } : {}), ...(a.w ? { w: a.w } : {}), hr: hrOf(inner) },
             { t: 'rec', s: u(+r[2]), p: null, hr: null },
           ],
         }),
@@ -325,13 +329,15 @@ export function parseSession(text, c = {}) {
 export function toText(steps, sport) {
   const q = s => (s.lap ? '' : s.m ? (s.m % 1000 ? s.m + ' m' : s.m / 1000 + ' km') : s.s % 60 ? s.s + ' s' : s.s / 60 + ' min'),
     aim = s =>
-      s.f
-        ? ` à ${s.f[0]}-${s.f[1]} %`
-        : sport === 'natation'
-          ? s.p
-            ? ` à ${K.f100(s.p[0])}-${K.f100(s.p[1])}`
-            : ''
-          : (s.p ? ` à ${fPace(s.p[0])}-${fPace(s.p[1])}` : '') + (s.hr && (!s.p || s.t !== 'work') ? ` ${s.hr[0]}-${s.hr[1]} bpm` : ''),
+      s.w
+        ? ` à ${s.w[0] === s.w[1] ? s.w[0] : s.w.join('-')} W`
+        : s.f
+          ? ` à ${s.f[0]}-${s.f[1]} %`
+          : sport === 'natation'
+            ? s.p
+              ? ` à ${K.f100(s.p[0])}-${K.f100(s.p[1])}`
+              : ''
+            : (s.p ? ` à ${fPace(s.p[0])}-${fPace(s.p[1])}` : '') + (s.hr && (!s.p || s.t !== 'work') ? ` ${s.hr[0]}-${s.hr[1]} bpm` : ''),
     one = (s, inRep) => {
       const w = { warm: 'échauffement', cool: 'retour au calme', easy: 'facile', rec: 'récup', work: inRep ? '' : 'effort' }[s.t];
       return `${q(s)} ${w}${s.lap ? ' lap' : ''}${aim(s)}`.trim().replace(/ +/g, ' ');

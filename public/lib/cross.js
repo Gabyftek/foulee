@@ -35,6 +35,10 @@ export function hrAt(f, l) {
   return r && r.map(x => Math.round(x * l));
 }
 export const watts = (f, ftp) => f.map(x => Math.round((x * ftp) / 100));
+/* Une étape peut viser des watts exacts (w), qui ne bougent pas avec la FTP. f en garde alors l'équivalent arrondi, s'il est connu. */
+export const wattsOf = (s, c) => s.w || (s.f && c.ftp && c.watts !== false ? watts(s.f, c.ftp) : null);
+export const pctOf = (s, ftp) => (s.w && ftp ? s.w.map(x => (x / ftp) * 100) : s.f || null);
+export const exact = (w, ftp) => ({ w, f: ftp ? w.map(x => Math.max(5, Math.min(400, Math.round((x / ftp) * 100)))) : null });
 export const f100 = p => fPace(p / 10); // s/km -> min:s aux 100 m
 
 /* Repères de la personne : ceux qu'elle a réglés, sinon ceux que ses sorties permettent de déduire. */
@@ -79,7 +83,8 @@ export function totals(w, c = {}) {
       // Une récupération en natation est un repos au bord, pas une distance nagée.
       dm = x.m ?? (swim && x.t === 'rec' ? 0 : (x.s / p) * 1000),
       ds = x.s ?? (x.m / 1000) * p,
-      f = x.f ? mid(x.f) : FB[x.t];
+      pc = pctOf(x, c.ftp),
+      f = pc ? mid(pc) : FB[x.t];
     m += dm;
     s += ds;
     p4 += f ** 4 * ds;
@@ -132,18 +137,20 @@ export const zoneOf = f => {
               ? 'PMA'
               : 'sprint';
 };
+const wText = w => (w[0] === w[1] ? `${w[0]} W` : `${w.join('–')} W`);
 export function stepText(s, sport, c = {}) {
   const swim = sport === 'natation',
     q = s.lap ? 'jusqu’au bouton Lap' : s.m ? (swim ? fNum(s.m) + ' m' : s.m >= 1000 ? fKm(s.m / 1000) : s.m + ' m') : fDur(s.s),
     note = s.n ? `, ${s.n}` : '';
   let t;
   if (swim) t = s.t === 'rec' && !s.p ? 'au repos' : s.p ? `${f100(mid(s.p))} /100 m` : s.t === 'work' ? 'soutenu' : 'souple';
+  else if (s.w && s.f) t = `${wText(s.w)}, ${zoneOf(s.f)}`;
   else if (s.f) {
     const pct = `${s.f[0]}–${s.f[1]} %`,
       hr = hrAt(s.f, c.lthrV);
     t = c.watts !== false && c.ftp ? `${watts(s.f, c.ftp).join('–')} W` : hr ? `${hr.join('–')} bpm` : `${pct} FTP`;
     t += `, ${zoneOf(s.f)}`;
-  } else t = s.hr ? `${s.hr[0]}–${s.hr[1]} bpm` : s.t === 'rec' ? 'souple' : s.t === 'work' ? 'à l’effort' : 'facile';
+  } else t = s.w ? wText(s.w) : s.hr ? `${s.hr[0]}–${s.hr[1]} bpm` : s.t === 'rec' ? 'souple' : s.t === 'work' ? 'à l’effort' : 'facile';
   return { name: NAMES[s.t], qty: q, target: t + note };
 }
 export const stepLines = (w, c) =>
@@ -266,9 +273,9 @@ export function efforts(w, a, c) {
       L = a.laps.filter(l => l[0] >= min && (l[1] / l[0]) * 1000 <= lim);
     return L.length ? { L, m: sum(L, l => l[0]), sec: sum(L, l => l[1]), pace: (sum(L, l => l[1]) / sum(L, l => l[0])) * 1000 } : null;
   }
-  const P = F.filter(s => s.f && s.s);
+  const P = F.filter(s => pctOf(s, c.ftp) && s.s);
   if (!P.length || !c.ftp || a.laps.length < 3) return null;
-  const lo = (Math.min(...P.map(s => s.f[0])) * c.ftp) / 100,
+  const lo = (Math.min(...P.map(s => pctOf(s, c.ftp)[0])) * c.ftp) / 100,
     min = Math.min(...P.map(s => s.s)) * 0.6,
     L = a.laps.filter(l => l[7] >= lo * 0.88 && l[1] >= min);
   return L.length ? { L, sec: sum(L, l => l[1]), pw: Math.round(sum(L, l => l[7] * l[1]) / sum(L, l => l[1])) } : null;
@@ -310,7 +317,7 @@ export function evaluate(w, a, c) {
     }
   } else {
     add('distance', 'Durée', 0, part(a.sec / w.sec), hours(w.sec), hours(a.sec), `${hours(a.sec)} de vélo pour ${hours(w.sec)} prévues.`);
-    const hard = flat(w.steps).filter(s => s.t === 'work' && s.f);
+    const hard = flat(w.steps).filter(s => s.t === 'work' && pctOf(s, c.ftp));
     if (c.ftp && (a.np || a.pw)) {
       const e = hard.length ? efforts(w, a, c) : null;
       if (e && e.sec >= T.workSec * 0.45) {
@@ -396,7 +403,7 @@ export function toCoros(w, c) {
   const T = { warm: 1, work: 2, easy: 2, rec: 3, cool: 4 },
     sec = s => {
       const hr = s.hr || (s.f && hrAt(s.f, c.lthrV)),
-        pw = s.f && c.watts !== false && c.ftp ? watts(s.f, c.ftp) : null,
+        pw = wattsOf(s, c),
         aim = pw
           ? { intensityType: 4, intensityValueStart: Math.max(10, pw[0]), intensityValueEnd: Math.min(2000, pw[1]) }
           : hr
@@ -419,10 +426,15 @@ export function toCoros(w, c) {
 const xml = s => String(s).replace(/[<>&"']/g, x => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[x]);
 const dur = (s, c) => Math.round(s.s ?? (s.m / 1000) * (3600 / (c.kmh || 30)));
 /* Séance pour Zwift et les applis qui lisent le .zwo. Les puissances y sont des parts de FTP. */
-export function toZwo(w, c) {
-  const p = x => (x / 100).toFixed(2),
+/* ftp : celle réglée dans le logiciel, pour que les watts demandés soient ceux de Foulée. */
+const share = (s, c, ftp) => {
+  const w = c.ftp ? s.w || (s.f && s.f.map(x => (x * c.ftp) / 100)) : s.w;
+  return w && ftp ? w.map(x => (x / ftp) * 100) : pctOf(s, c.ftp) || [FB[s.t] - 5, FB[s.t] + 5];
+};
+export function toZwo(w, c, ftp = c.ftp) {
+  const p = x => (x / 100).toFixed(3),
     one = s => {
-      const f = s.f || [FB[s.t] - 5, FB[s.t] + 5],
+      const f = share(s, c, ftp),
         d = dur(s, c);
       return s.t === 'warm'
         ? `    <Warmup Duration="${d}" PowerLow="${p(Math.min(45, f[0]))}" PowerHigh="${p(f[1])}"/>`
@@ -443,10 +455,10 @@ ${flat(w.steps).map(one).join('\n')}
 `;
 }
 /* Format .mrc, lu par la plupart des autres logiciels de home trainer. */
-export function toMrc(w, c) {
+export function toMrc(w, c, ftp = c.ftp) {
   let t = 0;
   const L = flat(w.steps).flatMap(s => {
-    const f = Math.round(mid(s.f || [FB[s.t], FB[s.t]])),
+    const f = +mid(share(s, c, ftp)).toFixed(1),
       a = t;
     t += dur(s, c) / 60;
     return [`${a.toFixed(2)}\t${f}`, `${t.toFixed(2)}\t${f}`];
@@ -465,9 +477,11 @@ export function autoTitle(steps, w, c) {
         ? e.p
           ? ` à ${f100(mid(e.p))}`
           : ''
-        : e.f
-          ? ` ${{ 'sweet spot': 'en sweet spot', seuil: 'au seuil', PMA: 'en PMA', tempo: 'en tempo', sprint: 'en sprint' }[zoneOf(e.f)] || ''}`
-          : '');
+        : e.w
+          ? ` à ${wText(e.w)}`
+          : e.f
+            ? ` ${{ 'sweet spot': 'en sweet spot', seuil: 'au seuil', PMA: 'en PMA', tempo: 'en tempo', sprint: 'en sprint' }[zoneOf(e.f)] || ''}`
+            : '');
   if (e) return `${g ? g.rep + ' × ' : ''}${q(e)}${aim}`.trimEnd();
   const T = totals({ ...w, steps }, c);
   return swim ? 'Nage en endurance' : T.sec >= 7200 ? 'Sortie longue' : w.ht ? 'Endurance sur home trainer' : 'Sortie en endurance';
