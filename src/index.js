@@ -11,6 +11,8 @@ import * as coach from './coach.js';
 import * as avis from './avis.js';
 import { trace } from './trace.js';
 import * as people from './people.js';
+import * as coaching from './coaching.js';
+import { serve } from './cote.js';
 import * as oauth from './oauth.js';
 import * as push from './push.js';
 import { mcp } from './mcp.js';
@@ -227,16 +229,33 @@ const wipe = (env, uid) =>
     ...TABLES.map(t => env.DB.prepare(`DELETE FROM ${t} WHERE user_id=?`).bind(uid)),
     env.DB.prepare('DELETE FROM avis WHERE author=?').bind(uid),
     env.DB.prepare(`DELETE FROM asks WHERE kind='member' AND k LIKE ?`).bind(uid + '|%'),
+    ...coaching.wipe(env, uid),
     env.DB.prepare('DELETE FROM users WHERE id=?').bind(uid),
   ]);
 
+/* L'athlète sait aussitôt qui a ouvert son lien. */
+const hello = (env, uid, name) =>
+  push
+    .send(env, uid, {
+      title: `${name} est maintenant ton coach`,
+      body: 'Tu peux changer ses droits ou l’arrêter dans les réglages.',
+      url: '/#reglages/coaching',
+      tag: 'coaching',
+    })
+    .catch(() => 0);
 const open_ = {
   'GET /api/session': async ({ env, req }) => {
     const u = await userOf(env, req),
       first = !(await env.DB.prepare('SELECT 1 FROM users LIMIT 1').first());
     return { in: !!u, first, ready: !!(env.SETUP_CODE && env.TOKEN_KEY?.length >= 32) };
   },
-  'POST /api/signup': async ({ env, req, b, ip }) => {
+  /* Qui invite, et à quoi : visible avec le lien seulement. */
+  'GET /api/coaching/invite': async ({ env, url, ip }) => {
+    await limit(env, 'lien:' + ip, 60, 900);
+    const { name, admin, rights } = await coaching.peek(env, url.searchParams.get('c'));
+    return { name, admin, rights };
+  },
+  'POST /api/signup': async ({ env, req, b, ip, wait }) => {
     await limit(env, 'signup:' + ip, 10, 900);
     if (!b.consent) throw new Fail(400, "Ton accord est nécessaire pour enregistrer tes données d'entraînement.");
     const email = mailOf(b),
@@ -250,6 +269,10 @@ const open_ = {
     if (first) {
       if (!env.SETUP_CODE || !same(await sha(code), await sha(env.SETUP_CODE)))
         throw new Fail(403, "Ce code d'installation est incorrect.");
+    } else if (b.coaching) {
+      // Le lien de qui gère Foulée ouvre aussi un compte à son coach. Les autres membres passent par une invitation.
+      if (!(await coaching.peek(env, code)).admin)
+        throw new Fail(403, 'Il te faut d’abord un compte : demande une invitation à la personne qui gère Foulée, puis rouvre ce lien.');
     } else if (
       !(await env.DB.prepare(`DELETE FROM codes WHERE id=? AND kind='invite' AND expires>? RETURNING id`)
         .bind(await sha(code), t)
@@ -261,6 +284,15 @@ const open_ = {
     await env.DB.prepare('INSERT INTO users(id,email,name,salt,pw,admin,consent_at,created) VALUES(?,?,?,?,?,?,?,?)')
       .bind(uid, email, name, salt, await sha(salt + key), first ? 1 : 0, t, t)
       .run();
+    // Le lien sert une seule fois : s'il vient d'être pris, le compte créé avec lui disparaît aussi.
+    if (b.coaching && !first)
+      try {
+        const p = await coaching.accept(env, { id: uid }, code);
+        wait(hello(env, p.id, name));
+      } catch (e) {
+        await wipe(env, uid);
+        throw e;
+      }
     return login(env, req, uid);
   },
   'POST /api/login': async ({ env, req, b, ip }) => {
@@ -698,13 +730,14 @@ const priv = {
     await exec(env, 'DELETE FROM drafts WHERE user_id=?', u.id);
     return { ok: true };
   },
-  'POST /api/proposals': async ({ env, u, b }) => {
+  'POST /api/proposals': async ({ env, u, b, par }) => {
     const r = await one(
       env,
-      `UPDATE proposals SET status=? WHERE id=? AND user_id=? AND status='new' RETURNING date, data`,
+      `UPDATE proposals SET status=? WHERE id=? AND user_id=? AND status='new' AND COALESCE(json_extract(data,'$.par'),'')=? RETURNING date, data`,
       b.ok ? 'oui' : 'non',
       String(b.id),
       u.id,
+      par || '',
     );
     if (!r) throw new Fail(404, "Cette proposition n'est plus d'actualité.");
     if (!b.ok) return { ok: true };
@@ -879,7 +912,7 @@ const priv = {
       .notify(env, x.id, 'claude', {
         title: `${u.name} t’a écrit un avis`,
         body: body.resume,
-        url: (k[0] === 's' ? '/#semaine/' : '/#seance/') + k.slice(2),
+        url: (/^s/i.test(k) ? '/#semaine/' : '/#seance/') + k.slice(2),
         tag: 'avis',
       })
       .catch(() => 0);
@@ -887,6 +920,32 @@ const priv = {
   },
   'POST /api/avis/delete': async ({ env, u, b }) => {
     await avis.drop(env, u, b.id);
+    return { ok: true };
+  },
+  /* ---------- Personal coaching : l'athlète donne l'accès, le coach l'accepte ---------- */
+  'POST /api/coaching/invite': async ({ env, u, b, url }) => {
+    await limit(env, 'coaching:' + u.id, 20, 3600);
+    return { link: `${url.origin}/#coaching=${await coaching.invite(env, u, b)}` };
+  },
+  'POST /api/coaching/uninvite': async ({ env, u }) => {
+    await coaching.uninvite(env, u);
+    return { ok: true };
+  },
+  'POST /api/coaching/accept': async ({ env, u, b, wait }) => {
+    const p = await coaching.accept(env, u, b.c);
+    wait(hello(env, p.id, u.name));
+    return { id: p.id, name: p.name };
+  },
+  'POST /api/coaching/rights': async ({ env, u, b }) => {
+    await coaching.change(env, u, b);
+    return { ok: true };
+  },
+  'POST /api/coaching/end': async ({ env, u, b }) => {
+    await coaching.end(env, u, b);
+    return { ok: true };
+  },
+  'POST /api/coaching/read': async ({ env, u }) => {
+    await exec(env, 'UPDATE coaching SET read=? WHERE athlete=?', now(), u.id);
     return { ok: true };
   },
   'POST /api/invite': async ({ env, u, b, url }) => {
@@ -914,6 +973,12 @@ const priv = {
       compte: { nom: u.name, email: u.email, profil: JSON.parse(u.profile), accord_donne_le: new Date(u.consent_at * 1000).toISOString() },
     };
     for (const t of EXPORT) out[t] = await all(env, `SELECT * FROM ${t} WHERE user_id=?`, u.id);
+    out.coachs = await all(
+      env,
+      'SELECT x.name, c.rights, c.created, c.seen, c.log FROM coaching c JOIN users x ON x.id=c.coach WHERE c.athlete=?',
+      u.id,
+    );
+    out.messages_comme_coach = await all(env, 'SELECT role, text, day, created FROM cchat WHERE coach=?', u.id);
     return json(out, 200, { 'Content-Disposition': 'attachment; filename="foulee-mes-donnees.json"' });
   },
   'POST /api/account/delete': async ({ env, req, u, b }) => {
@@ -963,13 +1028,16 @@ export default {
         }
         if (!b || typeof b !== 'object') b = {};
       }
-      const x = { env, req, url, b, ip: req.headers.get('CF-Connecting-IP') || 'local' };
+      const x = { env, req, url, b, ip: req.headers.get('CF-Connecting-IP') || 'local', wait: f => ctx.waitUntil(f) };
       let h = Object.hasOwn(open_, key) && open_[key];
       if (!h) {
-        h = Object.hasOwn(priv, key) && priv[key];
+        h = Object.hasOwn(priv, key) ? priv[key] : key === 'POST /api/coaching/comment' && req.headers.get('X-Athlete') ? serve : null;
         if (!h) throw new Fail(404, 'Adresse inconnue.');
         x.u = await userOf(env, req);
         if (!x.u) throw new Fail(401, 'Connecte-toi.');
+        // Le coach agit chez un athlète : seules les actions prévues passent, sur les données que l'athlète partage.
+        const as = req.headers.get('X-Athlete');
+        if (as && key !== 'POST /api/oops' && key !== 'POST /api/logout') h = y => serve(y, key, as, priv);
       }
       // Le travail va à son terme même si la page est fermée entre-temps : une synchronisation coupée resterait verrouillée.
       const work = Promise.resolve(h(x));

@@ -1,5 +1,5 @@
 // Point d'entrée : navigation, transitions, démarrage.
-import { S, api, load, recall, forget, setPref } from './lib/state.js';
+import { S, api, load, recall, forget, setPref, as, enter, mayEdit } from './lib/state.js';
 import { h, $, today, toast, act, icon } from './lib/ui.js';
 import { bind } from './lib/nav.js';
 import { swap, reveal, settled, touch } from './lib/motion.js';
@@ -17,6 +17,7 @@ import { vWeek } from './views/week.js';
 import { vChat } from './views/chat.js';
 import { vSet } from './views/settings.js';
 import { importForm, openShared } from './views/addplan.js';
+import { bar, acceptForm, ended } from './views/coaching.js';
 
 const TABS = {
   jour: ['Tableau de bord', 'day', vToday, 'Accueil'],
@@ -26,6 +27,8 @@ const TABS = {
   progres: ['Progrès', 'prog', vProg],
   reglages: ['Réglages', 'set', vSet],
 };
+// Chez un athlète, les réglages et les itinéraires restent les siens.
+if (as) delete TABS.reglages;
 const ORDER = Object.keys(TABS),
   isDate = d => /^\d{4}-\d\d-\d\d$/.test(d || '') && !Number.isNaN(Date.parse(d));
 /* Où l'adresse nous mène : { k: page, d: date éventuelle, at: endroit de la page }. */
@@ -33,7 +36,7 @@ const cur = () => {
   const [k, d] = location.hash.slice(1).split('/');
   if (k === 'seance' && isDate(d)) return { k, d };
   if (k === 'semaine' && isDate(d)) return { k, d: monday(d) };
-  if (k === 'parcours') return { k };
+  if (k === 'parcours' && !as) return { k };
   return { k: TABS[k] ? k : 'jour', at: TABS[k] ? d : null };
 };
 const page = c => ['seance', 'semaine', 'parcours'].includes(c.k);
@@ -46,6 +49,8 @@ const spot = {}; // position de défilement de chaque onglet
 
 /* ---------- Cadre : barre, contenu et onglets, construits une seule fois ---------- */
 function shell() {
+  document.documentElement.classList.toggle('as', !!as);
+  document.documentElement.classList.toggle('ro', !mayEdit());
   const links = cls =>
     h(
       'nav',
@@ -70,7 +75,7 @@ function shell() {
     );
   const main = h('main');
   $('#app').replaceChildren(
-    h('header.bar', h('div', h('a.brand', { href: '#jour' }, logo(), h('b', 'Foulée')), links('nav'), h('span.slot'))),
+    h('header.bar', h('div', h('a.brand', { href: '#jour' }, logo(), h('b', 'Foulée')), links('nav'), h('span.slot')), as ? bar() : null),
     main,
     links('tabs'),
   );
@@ -79,6 +84,13 @@ function shell() {
 }
 const live = () => {
   const c = S.link;
+  if (as)
+    return h(
+      'span.live',
+      S.relay?.synced
+        ? `${S.relay.brand} ${new Date(S.relay.synced * 1000).toLocaleString('fr-FR', { day: 'numeric', month: 'short' })}`
+        : '',
+    );
   if (!c) return h('a.live', { cls: 'bad', href: '#reglages' }, 'Relier ma montre');
   const d = c.synced ? new Date(c.synced * 1000) : null;
   return h(
@@ -175,6 +187,7 @@ function paint() {
 /* Redessine sans bouger la page. fresh : rejoue l'apparition des graphiques. */
 function render(o = {}) {
   if (!S.user) return;
+  document.documentElement.classList.toggle('ro', !mayEdit());
   if (!$('main')) shell();
   const y = scrollY;
   $('main').classList.remove('fresh');
@@ -262,7 +275,7 @@ bind({ render, go, open, week, quiet });
 
 /* ---------- Adresses spéciales : retour de COROS, demande de Claude, plan partagé ---------- */
 async function arrive(hash) {
-  const m = hash.match(/^#(coros|claude|plan|partage)=(.*)/);
+  const m = hash.match(/^#(coros|claude|plan|partage|coaching|athlete)=(.*)/);
   if (!m) return false;
   const v = decodeURIComponent(m[2]);
   if (m[1] === 'claude') {
@@ -270,6 +283,11 @@ async function arrive(hash) {
     return true;
   }
   history.replaceState(null, '', '/');
+  if (m[1] === 'athlete') {
+    enter(v);
+    return true;
+  }
+  if (m[1] === 'coaching') setTimeout(() => acceptForm(v).catch(e => toast(e.message)), 350);
   if (m[1] === 'coros') {
     toast(v === 'ok' ? 'COROS est relié. Je récupère tes sorties…' : v);
     S.fresh = v === 'ok';
@@ -287,7 +305,7 @@ async function arrive(hash) {
 addEventListener('hashchange', async e => {
   if (!S.user) return;
   const h2 = new URL(e.newURL).hash;
-  if (/^#(claude|plan|partage)=/.test(h2)) {
+  if (/^#(claude|plan|partage|coaching|athlete)=/.test(h2)) {
     if (!(await arrive(h2))) render();
     return;
   }
@@ -311,9 +329,9 @@ async function begin() {
   shown = null;
   // Le dernier état connu s'affiche aussitôt ; le vrai arrive juste après.
   const h0 = location.hash,
-    quick = !/^#(claude|invitation|reset)=/.test(h0) && (await recall());
+    quick = !/^#(claude|invitation|reset|athlete)=/.test(h0) && (await recall());
   if (quick) {
-    if (/^#(coros|plan|partage)=/.test(h0)) await arrive(h0);
+    if (/^#(coros|plan|partage|coaching)=/.test(h0)) await arrive(h0);
     shell();
     paint();
     reveal($('main'));
@@ -339,11 +357,12 @@ async function begin() {
     paint();
     reveal($('main'));
   }
+  ended();
   if (cur().k === 'coach') top('coach');
   const at = cur().at;
   if (at) document.getElementById(at)?.scrollIntoView({ block: 'start' });
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (tz && tz !== S.user.profile.tz) setPref({ tz }).catch(() => {});
+  if (tz && !as && tz !== S.user.profile.tz) setPref({ tz }).catch(() => {});
   const first = S.fresh && S.link && !S.link.synced;
   S.fresh = false;
   sync(first)?.catch?.(e => toast(e.message));

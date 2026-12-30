@@ -73,6 +73,13 @@ const STEPS = [
   ],
   // 11 : détails du vélo, de la natation et des triathlons (puissance, dénivelé, tours, parties d'un triathlon).
   [`CREATE TABLE IF NOT EXISTS othermeta(user_id TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(user_id, id))`],
+  // 12 : personal coaching. « log » : ce que le coach a changé. « draft » : plan écrit par son Claude. « cchat » : sa discussion avec Claude sur un athlète.
+  [
+    `CREATE TABLE IF NOT EXISTS coaching(athlete TEXT NOT NULL, coach TEXT NOT NULL, rights TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER, told INTEGER, log TEXT, read INTEGER, draft TEXT, PRIMARY KEY(athlete, coach))`,
+    `CREATE INDEX IF NOT EXISTS co_coach ON coaching(coach)`,
+    `CREATE TABLE IF NOT EXISTS cchat(id INTEGER PRIMARY KEY AUTOINCREMENT, coach TEXT NOT NULL, athlete TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, day TEXT, created INTEGER NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS cc_pair ON cchat(coach, athlete, id)`,
+  ],
 ];
 async function migrate(db) {
   let v = 0;

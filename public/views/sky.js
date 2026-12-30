@@ -1,5 +1,5 @@
 // Ligne météo d'une séance à venir, et choix de la ville.
-import { S, setPref } from '../lib/state.js';
+import { S, setPref, as } from '../lib/state.js';
 import { h, today, nf, act, icon, sheet, toast } from '../lib/ui.js';
 import { forecast, pick, cities } from '../lib/weather.js';
 import { render } from '../lib/nav.js';
@@ -8,7 +8,7 @@ import { diffDays } from '../lib/plan.js';
 export function skyLine(date, full) {
   const n = diffDays(today(), date),
     c = S.user.profile.city;
-  if (n < 0 || n > 13) return null;
+  if (as || n < 0 || n > 13) return null;
   if (!c) return full ? h('p.small', h('button.link.flush', { onclick: cityForm }, 'Afficher la météo de tes séances')) : null;
   const box = h('div.sky', h('span.muted.small', 'Météo…'));
   forecast(c)

@@ -3,7 +3,7 @@ import * as P from '../lib/plan.js';
 import * as A from '../lib/analysis.js';
 import * as I from '../lib/import.js';
 import * as T from '../lib/plantools.js';
-import { S, ctx, api, load, bestRef, basePaces, readCtx } from '../lib/state.js';
+import { S, ctx, api, load, bestRef, basePaces, readCtx, as } from '../lib/state.js';
 import { h, J, today, short, fDate, fTime, pTime, cap, toast, act, icon, sheet, F, opt } from '../lib/ui.js';
 import { go, quiet } from '../lib/nav.js';
 import * as X from '../lib/context.js';
@@ -80,7 +80,11 @@ export function addPlan() {
     'Ajouter un plan',
     h(
       'div.stack',
-      way('talk', 'Créer avec Claude', 'Explique ton objectif et tes contraintes, il écrit le plan séance par séance', () => claudeForm()),
+      as && !S.claude.coach
+        ? null
+        : way('talk', 'Créer avec Claude', 'Explique ton objectif et tes contraintes, il écrit le plan séance par séance', () =>
+            claudeForm(),
+          ),
       way('flag', 'Choisir un plan prêt', 'Semi en 12 semaines, 5 km, 10 km, marathon', models),
       way('up', 'Importer un plan', 'Fichier, texte collé, tableur ou plan écrit par une IA', () => importForm()),
       way('tune', 'En construire un', 'À partir de ton objectif, de ton chrono et de ton volume', () => planForm()),
@@ -211,7 +215,7 @@ export function draftPanel(cls) {
   if (asked('plan')) return panel('Ton coach écrit un plan', null, cls + ' claude', waitLine('plan'));
   if (!x) return null;
   return panel(
-    'Claude t’a écrit un plan',
+    as ? `Claude a écrit un plan pour ${S.as.name}` : 'Claude t’a écrit un plan',
     `${x.name}, ${pl(x.n, 'séance')} du ${short(x.from)} au ${short(x.to)}`,
     cls + ' claude',
     x.note ? h('p', x.note) : null,

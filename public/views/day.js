@@ -2,7 +2,7 @@
 import * as P from '../lib/plan.js';
 import * as A from '../lib/analysis.js';
 
-import { S, ctx, M, api, setPref } from '../lib/state.js';
+import { S, ctx, M, api, setPref, as } from '../lib/state.js';
 import { h, today, short, fDate, fTime, cap, nf, act, icon, toast, save, seg, opt, sheet } from '../lib/ui.js';
 import { lines, legend, ring, lapsChart } from '../lib/charts.js';
 import { open, quiet, render } from '../lib/nav.js';
@@ -27,6 +27,7 @@ import {
 import { gymPick, gymPanels } from './gym.js';
 import { crossDay, otherDay } from './cross.js';
 import { editForm } from './edit.js';
+import { avisForm } from './people.js';
 import { thread, asked, waitLine, activate, activatePanel } from './chat.js';
 import { proposals } from './home.js';
 import { skyLine } from './sky.js';
@@ -34,6 +35,7 @@ import { cueLine, coachHint } from './coach.js';
 import { routePanel } from './routes.js';
 import { tracePanel } from './trace.js';
 import { shoeOf, setShoe } from './shoes.js';
+import { coachNote } from './coaching.js';
 const { fPace, fKm, addDays, diffDays } = P;
 
 const CRIT = { tout: 'Globale', allure: 'Allure', fc: 'FC', distance: 'Distance' };
@@ -241,45 +243,80 @@ function claudePanel(w, date, cls) {
   }
   const key = S.claude.coach,
     pal = c?.src === 'proche' && c.body.de;
-  if (!c && !key) return activatePanel(cls, 'Claude peut commenter cette séance et en discuter avec toi, ici même.');
+  const hand = coachNote(k, cls);
+  // Sans accord de l'athlète pour Claude, son coach écrit lui-même.
+  if (!c && !key) return [hand, as ? null : activatePanel(cls, 'Claude peut commenter cette séance et en discuter avec toi, ici même.')];
+  if (as) return [hand, askedPanel(w, date, cls, c)];
+  return [
+    hand,
+    panel(
+      pal ? `L’avis de ${pal}` : 'Le coach',
+      c ? `${pal ? 'Écrit avec l’aide de Claude' : 'Son avis'}, ${when(c.created)}` : 'Claude lit ta séance et te répond ici',
+      cls + ' claude',
+      key?.error ? h('p.t-or', key.error) : null,
+      c ? claudeText(c) : null,
+      asked('comment', date)
+        ? waitLine('comment', date)
+        : c
+          ? null
+          : h('div.row', h('button.btn.main', { onclick: comment(date) }, icon('talk'), 'Avoir son avis')),
+      key
+        ? thread(date, [
+            ...(w ? ['Pourquoi cette note ?'] : []),
+            'Que puis-je améliorer ?',
+            'Comment bien récupérer ?',
+            'Qu’est-ce que ça change pour la suite ?',
+          ])
+        : pal
+          ? null
+          : h('div.row', h('button.btn', { onclick: activate }, 'Lui répondre ici')),
+      c
+        ? h(
+            'div.row',
+            key && !asked('comment', date) ? h('button.link', { onclick: comment(date) }, 'Demander un nouvel avis') : null,
+            h(
+              'button.link.danger',
+              {
+                onclick: act(async () => {
+                  await api('comments/delete', { k });
+                  delete older[k];
+                  await quiet();
+                  toast('Commentaire supprimé.');
+                }),
+              },
+              'Supprimer son avis',
+            ),
+          )
+        : null,
+    ),
+  ];
+}
+/* Chez un athlète : Claude prépare un avis, que le coach relit avant de l'envoyer, et ils en discutent. */
+function askedPanel(w, date, cls, c) {
+  const dr = S.avis.find(a => a.k === 'j:' + date),
+    n = S.as.name;
   return panel(
-    pal ? `L’avis de ${pal}` : 'Le coach',
-    c ? `${pal ? 'Écrit avec l’aide de Claude' : 'Son avis'}, ${when(c.created)}` : 'Claude lit ta séance et te répond ici',
+    c && !S.claude.coach ? 'L’avis déjà reçu' : 'Ton coach Claude',
+    c ? `${n} a déjà reçu un avis, ${when(c.created)}` : `Il lit la séance de ${n} et te répond ici`,
     cls + ' claude',
-    key?.error ? h('p.t-or', key.error) : null,
+    S.claude.coach?.error ? h('p.t-or', S.claude.coach.error) : null,
     c ? claudeText(c) : null,
-    asked('comment', date)
-      ? waitLine('comment', date)
-      : c
-        ? null
-        : h('div.row', h('button.btn.main', { onclick: comment(date) }, icon('talk'), 'Avoir son avis')),
-    key
-      ? thread(date, [
-          ...(w ? ['Pourquoi cette note ?'] : []),
-          'Que puis-je améliorer ?',
-          'Comment bien récupérer ?',
-          'Qu’est-ce que ça change pour la suite ?',
-        ])
-      : pal
-        ? null
-        : h('div.row', h('button.btn', { onclick: activate }, 'Lui répondre ici')),
-    c
-      ? h(
-          'div.row',
-          key && !asked('comment', date) ? h('button.link', { onclick: comment(date) }, 'Demander un nouvel avis') : null,
-          h(
-            'button.link.danger',
-            {
-              onclick: act(async () => {
-                await api('comments/delete', { k });
-                delete older[k];
-                await quiet();
-                toast('Commentaire supprimé.');
-              }),
-            },
-            'Supprimer son avis',
+    !S.claude.coach
+      ? null
+      : asked('comment', date)
+        ? waitLine('comment', date)
+        : h(
+            'div.row',
+            dr ? h('button.btn.main', { onclick: () => avisForm(dr) }, 'Relire l’avis préparé') : null,
+            h(
+              'button.btn',
+              { cls: dr ? '' : 'main', onclick: comment(date) },
+              icon('talk'),
+              dr ? 'En préparer un autre' : 'Préparer un avis à lui envoyer',
+            ),
           ),
-        )
+    S.claude.coach
+      ? thread(date, [...(w ? ['Pourquoi cette note ?'] : []), `Que doit améliorer ${n} ?`, 'Faut-il adapter la suite ?'])
       : null,
   );
 }
@@ -330,6 +367,10 @@ function likePanel(date, cls) {
   );
 }
 function notePanel(w, cls) {
+  if (as)
+    return w.rpe || w.note
+      ? panel(`Le ressenti de ${S.as.name}`, w.rpe ? `Effort perçu : ${w.rpe} sur 10` : null, cls, w.note ? h('p', w.note) : null)
+      : null;
   const n = h('textarea', { rows: 3, maxlength: 1000, placeholder: 'Sensations, terrain, ce que tu veux retenir…' });
   n.value = w.note || '';
   let rpe = w.rpe;
@@ -501,7 +542,7 @@ function runDay(w, d) {
       h(
         'div.row',
         !w.skipped && !r ? sendBtn(w, 'main') : null,
-        h('button.btn', { onclick: () => editForm(w) }, 'Modifier'),
+        h('button.btn.ed', { onclick: () => editForm(w) }, 'Modifier'),
         n >= 0
           ? h(
               'button.btn',
@@ -611,7 +652,7 @@ export function vDay(d) {
             'Rien ce jour-là',
             S.plan ? 'Jour de repos' : null,
             'c12',
-            h('div.row', h('button.btn', { onclick: () => addSheet(d) }, icon('plus'), 'Ajouter une activité')),
+            h('div.row.ed', h('button.btn', { onclick: () => addSheet(d) }, icon('plus'), 'Ajouter une activité')),
           )
         : x.t === 'w'
           ? runDay(x.w, d)
@@ -629,6 +670,6 @@ export function vDay(d) {
                   ? crossDay(x.w, d, { claude: (at, c) => claudePanel(x.w, at, c), note: notePanel })
                   : otherDay(x.o, { claude: (at, c) => claudePanel(null, at, c) }),
     ),
-    x ? h('div.row.top', h('button.btn', { onclick: () => addSheet(d) }, icon('plus'), 'Ajouter une activité ce jour')) : null,
+    x ? h('div.row.top.ed', h('button.btn', { onclick: () => addSheet(d) }, icon('plus'), 'Ajouter une activité ce jour')) : null,
   ];
 }

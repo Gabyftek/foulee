@@ -149,7 +149,11 @@ function evalPanel(w, r) {
       ),
     ),
     w.sport === 'velo' && !ctx.ftp
-      ? h('div.row', h('p.small.muted', 'Règle ta FTP pour noter aussi la puissance.'), h('button.btn', { onclick: levelsForm }, 'Régler'))
+      ? h(
+          'div.row.me',
+          h('p.small.muted', 'Règle ta FTP pour noter aussi la puissance.'),
+          h('button.btn', { onclick: levelsForm }, 'Régler'),
+        )
       : null,
   );
 }
@@ -230,7 +234,7 @@ export function crossDay(w, d, more) {
       facts(w),
       !r && !w.skipped && !w.ht && w.sport === 'velo' ? skyLine(d, true) : null,
       profile(w),
-      h('div.row', buttons(w, r), h('button.btn', { onclick: () => editForm(w) }, 'Modifier')),
+      h('div.row', buttons(w, r), h('button.btn.ed', { onclick: () => editForm(w) }, 'Modifier')),
       n >= 0 && !r ? [watchNote(w), swimNote(w)] : null,
       n < 0 && !r && !w.skipped ? h('p.note', 'Séance non faite. Inutile de la rattraper : reprends le plan où il en est.') : null,
     ),
@@ -396,7 +400,7 @@ export const levelsCard = cls =>
         ].map(r => h('tr', h('th', { scope: 'row' }, r[0]), h('td', h('b', r[1]), r[2] ? h('span.small.muted', ' ' + r[2]) : null))),
       ),
     ),
-    h('div.row', h('button.btn', { onclick: levelsForm }, 'Modifier')),
+    h('div.row.me', h('button.btn', { onclick: levelsForm }, 'Modifier')),
   );
 
 /* ---------- Tendances ---------- */

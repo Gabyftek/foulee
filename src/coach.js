@@ -1,11 +1,12 @@
 // Le coach : la personne écrit dans Foulée, une tâche de son compte Claude se réveille, lit la demande par le connecteur et y répond.
 // Rien n'est facturé à part : ces réveils comptent dans l'abonnement Claude de la personne.
 import { Fail, seal, open, now, all, limit, DAY } from './util.js';
-import { load, isDay, text } from './claude.js';
+import { load, loadAs, isDay, text } from './claude.js';
 import { check, brief } from './avis.js';
 import * as X from '../public/lib/context.js';
 import { addDays, monday, diffDays, GOALS } from '../public/lib/plan.js';
 import { PROMPT } from '../public/lib/import.js';
+import { link, mine } from './coaching.js';
 const BASE = 'https://api.anthropic.com/v1/claude_code/routines/',
   AGAIN = 300; // une demande prise sans réponse redevient disponible après ce délai
 export const HELLO = 'Bonjour coach ! Où en est ma forme, et quelle est ma prochaine séance importante ?';
@@ -79,7 +80,16 @@ export async function setHook(env, u, b) {
 export const unhook = (env, u) => env.DB.batch(['hook', 'asks'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE user_id=?`).bind(u.id)));
 
 /* ---------- Les demandes ---------- */
+/* « ath » : une demande d'un coach sur un athlète. k : athlète|chat|jour, ou athlète|plan|. */
+const chatOf = (kind, k) => (kind === 'ath' && k.split('|')[1] === 'chat' ? k.split('|') : null);
 async function note(env, uid, kind, k, data = {}) {
+  const c = chatOf(kind, k);
+  if (c) {
+    const m = await env.DB.prepare(`INSERT INTO cchat(coach,athlete,role,text,day,created) VALUES(?,?,'user',?,?,?) RETURNING id`)
+      .bind(uid, c[0], data.text, c[2] || null, now())
+      .first();
+    data = { msg: m.id };
+  }
   if (kind === 'chat') {
     const m = await env.DB.prepare(`INSERT INTO chat(user_id,role,text,day,created) VALUES(?,'user',?,?,?) RETURNING id`)
       .bind(uid, data.text, k || null, now())
@@ -92,14 +102,15 @@ async function note(env, uid, kind, k, data = {}) {
 }
 /* Une demande abandonnée emporte son message : la personne le retrouve dans la zone de saisie. */
 async function drop(env, uid, a) {
-  const msg = a.kind === 'chat' && JSON.parse(a.data || '{}').msg;
+  const own = a.kind === 'chat',
+    msg = (own || chatOf(a.kind, a.k)) && JSON.parse(a.data || '{}').msg;
   await env.DB.batch([
     env.DB.prepare('DELETE FROM asks WHERE id=? AND user_id=?').bind(a.id, uid),
-    env.DB.prepare('DELETE FROM chat WHERE id=? AND user_id=?').bind(msg || 0, uid),
+    env.DB.prepare(`DELETE FROM ${own ? 'chat WHERE id=? AND user_id=?' : 'cchat WHERE id=? AND coach=?'}`).bind(msg || 0, uid),
   ]);
 }
 async function request(env, uid, kind, k, data) {
-  if (kind !== 'chat') {
+  if (kind !== 'chat' && !chatOf(kind, k)) {
     const old = await env.DB.prepare('SELECT id, created FROM asks WHERE user_id=? AND kind=? AND k=? ORDER BY id DESC')
       .bind(uid, kind, k)
       .first();
@@ -115,9 +126,10 @@ async function request(env, uid, kind, k, data) {
   }
   return { ok: true };
 }
-export async function askChat(env, u, b) {
-  const t = text(b.text, 2000, 'Message', true);
-  return request(env, u.id, 'chat', isDay(b.day) ? b.day : '', { text: t });
+export async function askChat(env, u, b, r) {
+  const t = text(b.text, 2000, 'Message', true),
+    d = isDay(b.day) ? b.day : '';
+  return r ? request(env, u.id, 'ath', `${r.athlete}|chat|${d}`, { text: t }) : request(env, u.id, 'chat', d, { text: t });
 }
 export async function askComment(env, u, b) {
   const { S, D } = await load(env, u);
@@ -131,8 +143,8 @@ export async function askComment(env, u, b) {
   if (!d.act && !X.did(S, d.date)) throw new Fail(400, "Il n'y a pas de sortie à commenter ce jour-là.");
   return request(env, u.id, 'comment', d.date);
 }
-export async function askPlan(env, u, b) {
-  const today = (await load(env, u, 1)).today,
+export async function askPlan(env, u, b, r) {
+  const today = (await load(env, r ? r.x : u, 1)).today,
     o = {
       goal: GOALS[b.goal] ? b.goal : 'forme',
       name: text(b.name, 60, 'Nom'),
@@ -145,10 +157,10 @@ export async function askPlan(env, u, b) {
     };
   if (o.date && (diffDays(today, o.date) < 10 || diffDays(today, o.date) > 250))
     throw new Fail(400, 'Choisis une course entre 10 jours et 8 mois.');
-  return request(env, u.id, 'plan', '', o);
+  return r ? request(env, u.id, 'ath', `${r.athlete}|plan|`, o) : request(env, u.id, 'plan', '', o);
 }
 /* Pour un membre qui a donné son accord. */
-export const askMember = async (env, u, b) => request(env, u.id, 'member', await check(env, b));
+export const askMember = async (env, u, b) => request(env, u.id, 'member', await check(env, u, b));
 /* Après une synchronisation : un seul réveil pour tout ce qui vient d'arriver. */
 export async function auto(env, uid, L) {
   const ids = [];
@@ -188,7 +200,7 @@ const said = (S, n) =>
     .slice(0, n)
     .map(
       c =>
-        `- ${c.k.slice(2)}${c.k[0] === 's' ? ' (semaine)' : ''} : ${c.body.resume}${c.body.conseil ? ` Conseil : ${c.body.conseil}` : ''}`,
+        `- ${c.k.slice(2)}${/^s/i.test(c.k) ? ' (semaine)' : ''}${c.src === 'proche' ? ` (écrit par ${c.body.de})` : ''} : ${c.body.resume}${c.body.conseil ? ` Conseil : ${c.body.conseil}` : ''}`,
     );
 /* Rend tout ce qui attend, avec les données utiles, et le réserve : deux réveils proches ne répondent pas deux fois. */
 export async function pending(env, u) {
@@ -204,13 +216,15 @@ export async function pending(env, u) {
   if (!L.length) return 'Aucune demande en attente. Tu peux t’arrêter.';
   L.sort((a, b) => a.id - b.id);
   // Une seule personne par réponse : d'abord ses propres demandes, puis celles des membres, une par une. Le reste redevient libre.
-  const others = L.filter(a => a.kind === 'member'),
-    own = L.filter(a => a.kind !== 'member'),
+  const apart = a => a.kind === 'member' || a.kind === 'ath',
+    others = L.filter(apart),
+    own = L.filter(a => !apart(a)),
     later = own.length ? others : others.slice(1);
   if (later.length) await env.DB.batch(later.map(a => env.DB.prepare('UPDATE asks SET taken=NULL WHERE id=?').bind(a.id)));
   if (!own.length)
     return (
-      (await brief(env, u, others[0], later.length)) || (later.length ? pending(env, u) : 'Aucune demande en attente. Tu peux t’arrêter.')
+      (await (others[0].kind === 'ath' ? about : brief)(env, u, others[0], later.length)) ||
+      (later.length ? pending(env, u) : 'Aucune demande en attente. Tu peux t’arrêter.')
     );
   L.splice(0, L.length, ...own);
   const { S, D, today } = await load(env, u),
@@ -249,6 +263,56 @@ export async function pending(env, u) {
     out.push(`Quand tu as fini, rappelle demandes_du_coach : ${later.length} demande(s) attendent pour une autre personne.`);
   return out.join('\n\n');
 }
+/* Une demande d'un coach sur un de ses athlètes. Seules les données que l'athlète partage y figurent. */
+async function about(env, u, a, left) {
+  const [id, kind, d] = a.k.split('|');
+  let r;
+  try {
+    r = await link(env, u.id, id, 'claude');
+  } catch {
+    await drop(env, u.id, a);
+    return null;
+  }
+  const { S, D, today } = await loadAs(env, u, r),
+    n = r.x.name,
+    who = (await mine(env, u.id)).find(x => x.id === id).label,
+    day = d || X.lastDay(S, today),
+    head = `ATTENTION : cette demande vient de ${u.name}, qui entraîne ${n}. Toutes les données ci-dessous sont celles de ${n}, et de personne d'autre.
+- Pour lire ou proposer autre chose, passe toujours athlete="${who}" aux outils voir_seance, voir_forme, voir_plan, proposer_modification, proposer_renfo et creer_plan. Sans lui, ces outils visent ${u.name}.
+${r.rights.edit ? `- Une modification proposée est soumise à ${u.name}, qui l'applique ou non au plan de ${n}.` : `- ${n} n'a pas donné le droit de modifier son plan : ne propose pas de changement avec les outils, conseille seulement.`}
+${r.rights.ressenti ? '' : `- ${n} ne partage pas son ressenti : dis-le si c'est utile, sans deviner.\n`}${r.rights.forme ? '' : `- ${n} ne partage pas son sommeil, sa VFC ni sa VO2max.\n`}${left ? `- Rappelle ensuite demandes_du_coach : ${left} autre(s) demande(s) attendent.` : '- Puis arrête-toi.'}`,
+    base = `# Données de ${n}
+${X.formText(S, D, today)}
+
+## Cette semaine
+${X.weekText(S, D, monday(today), today)}
+
+## Prochaines séances
+${X.planText(S, D, today, addDays(today, 14))}`;
+  if (kind === 'plan')
+    return `${head}
+
+# Demande ${a.id} : écrire un plan pour ${n}
+Termine par creer_plan avec athlete="${who}". La première séance est demain au plus tôt. L'explication s'adresse à ${n}, en tutoyant.
+
+${X.planAsk(JSON.parse(a.data))}
+
+${X.PLAN_RULES}
+
+Format du champ seances. ${PROMPT}
+
+${base}`;
+  const talk = S.chat.slice(-16).map(m => `${m.role === 'user' ? u.name : 'Toi'}${m.day ? ` (séance du ${m.day})` : ''} : ${m.text}`);
+  return `${head}
+
+# Demande ${a.id} : répondre au dernier message de ${u.name} à propos de ${n}
+Termine par repondre avec demande=${a.id}. Tu parles à ${u.name}, en tutoyant, d'entraîneur à entraîneur ; parle de ${n} à la troisième personne.
+
+## Votre discussion
+${talk.join('\n')}
+
+${base}${day ? `\n\n## ${d ? 'La séance dont on parle' : 'Sa dernière journée de sport'}\n\n${X.dossier(S, D, day, today)}` : ''}`;
+}
 export const done = (env, uid, kind, ...k) =>
   env.DB.prepare(`DELETE FROM asks WHERE user_id=? AND kind=?${k.length ? ` AND k IN (${k.map(() => '?').join()})` : ''}`)
     .bind(uid, kind, ...k)
@@ -256,10 +320,28 @@ export const done = (env, uid, kind, ...k) =>
 /* Enregistre la réponse. Rend vrai si la personne n'est pas devant l'appli : elle sera prévenue. */
 export async function reply(env, u, id, t) {
   const say = text(t, 4000, 'texte', true),
-    a = await env.DB.prepare(`SELECT * FROM asks WHERE id=? AND user_id=? AND kind='chat'`)
+    a = await env.DB.prepare(`SELECT * FROM asks WHERE id=? AND user_id=? AND kind IN ('chat','ath')`)
       .bind(+id || 0, u.id)
-      .first();
-  if (!a) throw new Fail(400, 'Cette demande a déjà sa réponse, ou elle a été annulée. Rien à faire de plus.');
+      .first(),
+    c = a && chatOf(a.kind, a.k);
+  if (!a || (a.kind === 'ath' && !c)) throw new Fail(400, 'Cette demande a déjà sa réponse, ou elle a été annulée. Rien à faire de plus.');
+  if (c) {
+    const r = await link(env, u.id, c[0], 'claude');
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO cchat(coach,athlete,role,text,day,created) VALUES(?,?,'assistant',?,?,?)`).bind(
+        u.id,
+        c[0],
+        say,
+        c[2] || null,
+        now(),
+      ),
+      env.DB.prepare(`DELETE FROM asks WHERE user_id=? AND kind='ath' AND k LIKE ? AND id<=?`).bind(u.id, c[0] + '|chat|%', a.id),
+      env.DB.prepare(
+        'DELETE FROM cchat WHERE coach=?1 AND athlete=?2 AND id<(SELECT id FROM cchat WHERE coach=?1 AND athlete=?2 ORDER BY id DESC LIMIT 1 OFFSET 200)',
+      ).bind(u.id, c[0]),
+    ]);
+    return { day: c[2], away: await away(env, u), say, of: r.x };
+  }
   await env.DB.batch([
     env.DB.prepare(`INSERT INTO chat(user_id,role,text,day,created) VALUES(?,'assistant',?,?,?)`).bind(u.id, say, a.k || null, now()),
     env.DB.prepare(`DELETE FROM asks WHERE user_id=? AND kind='chat' AND id<=?`).bind(u.id, a.id),
@@ -267,6 +349,9 @@ export async function reply(env, u, id, t) {
       'DELETE FROM chat WHERE user_id=?1 AND id<(SELECT id FROM chat WHERE user_id=?1 ORDER BY id DESC LIMIT 1 OFFSET 400)',
     ).bind(u.id),
   ]);
-  const h = await env.DB.prepare('SELECT seen FROM hook WHERE user_id=?').bind(u.id).first();
-  return { day: a.k, away: now() - (h?.seen || 0) > 12, say };
+  return { day: a.k, away: await away(env, u), say };
 }
+const away = async (env, u) => {
+  const h = await env.DB.prepare('SELECT seen FROM hook WHERE user_id=?').bind(u.id).first();
+  return now() - (h?.seen || 0) > 12;
+};

@@ -2,7 +2,7 @@
 import * as P from '../lib/plan.js';
 import * as A from '../lib/analysis.js';
 import * as K from '../lib/cross.js';
-import { S, ctx, M, all, api, ev } from '../lib/state.js';
+import { S, ctx, M, all, api, ev, as } from '../lib/state.js';
 import { h, J, today, short, fDate, nf, act, icon, toast } from '../lib/ui.js';
 import { ring } from '../lib/charts.js';
 import { week, quiet } from '../lib/nav.js';
@@ -10,6 +10,9 @@ import { panel, tile, dayRow, claudeText, when, dayItems, itemRow } from './part
 import { gymWeek } from './gym.js';
 import { activatePanel, asked, waitLine } from './chat.js';
 import { intensity, multi } from './home.js';
+import { coachNote } from './coaching.js';
+import { avisForm } from './people.js';
+import * as X from '../lib/context.js';
 const { fKm, fPace, addDays, monday, diffDays, dow } = P;
 
 export function vWeek(m) {
@@ -130,44 +133,47 @@ export function vWeek(m) {
     ),
     h(
       'div.grid',
-      c
-        ? panel(
-            c.src === 'proche' ? `Le bilan de ${c.body.de}` : 'Le bilan du coach',
-            when(c.created),
-            'c12 claude',
-            claudeText(c),
-            h(
-              'div.row',
-              asked('week', m)
-                ? waitLine('week', m)
-                : S.claude.coach
-                  ? h('button.link', { onclick: ask(m) }, 'Demander un nouveau bilan')
-                  : null,
+      R.length || V.length ? coachNote(k, 'c12') : null,
+      as
+        ? weekAsk(m, c)
+        : c
+          ? panel(
+              c.src === 'proche' ? `Le bilan de ${c.body.de}` : 'Le bilan du coach',
+              when(c.created),
+              'c12 claude',
+              claudeText(c),
               h(
-                'button.link.danger',
-                {
-                  onclick: act(async () => {
-                    await api('comments/delete', { k });
-                    await quiet();
-                  }),
-                },
-                'Supprimer',
-              ),
-            ),
-          )
-        : !R.length && !V.length
-          ? null
-          : S.claude.coach
-            ? panel(
-                'Le bilan du coach',
-                null,
-                'c12 claude',
-                h('p.muted', 'Pas encore de bilan pour cette semaine.'),
+                'div.row',
                 asked('week', m)
                   ? waitLine('week', m)
-                  : h('div.row', h('button.btn.main', { onclick: ask(m) }, icon('talk'), 'Écrire le bilan')),
-              )
-            : activatePanel('c12', 'Claude peut écrire le bilan de ta semaine, ici même.'),
+                  : S.claude.coach
+                    ? h('button.link', { onclick: ask(m) }, 'Demander un nouveau bilan')
+                    : null,
+                h(
+                  'button.link.danger',
+                  {
+                    onclick: act(async () => {
+                      await api('comments/delete', { k });
+                      await quiet();
+                    }),
+                  },
+                  'Supprimer',
+                ),
+              ),
+            )
+          : !R.length && !V.length
+            ? null
+            : S.claude.coach
+              ? panel(
+                  'Le bilan du coach',
+                  null,
+                  'c12 claude',
+                  h('p.muted', 'Pas encore de bilan pour cette semaine.'),
+                  asked('week', m)
+                    ? waitLine('week', m)
+                    : h('div.row', h('button.btn.main', { onclick: ask(m) }, icon('talk'), 'Écrire le bilan')),
+                )
+              : activatePanel('c12', 'Claude peut écrire le bilan de ta semaine, ici même.'),
       panel(
         'Jour après jour',
         mixed ? 'En minutes, tous sports' : null,
@@ -251,11 +257,35 @@ export function vWeek(m) {
     ),
   ];
 }
+/* Chez un athlète : le bilan est préparé par Claude, puis relu avant l'envoi. */
+function weekAsk(m, c) {
+  if (c && !S.claude.coach) return panel('Le bilan déjà reçu', when(c.created), 'c12 claude', claudeText(c));
+  if (!S.claude.coach || !X.active(S, m)) return null;
+  const dr = S.avis.find(a => a.k === 's:' + m);
+  return panel(
+    'Ton coach Claude',
+    c ? `${S.as.name} a déjà reçu un bilan, ${when(c.created)}` : `Il lit la semaine de ${S.as.name}`,
+    'c12 claude',
+    c ? claudeText(c) : null,
+    asked('week', m)
+      ? waitLine('week', m)
+      : h(
+          'div.row',
+          dr ? h('button.btn.main', { onclick: () => avisForm(dr) }, 'Relire le bilan préparé') : null,
+          h(
+            'button.btn',
+            { cls: dr ? '' : 'main', onclick: ask(m) },
+            icon('talk'),
+            dr ? 'En préparer un autre' : 'Préparer un bilan à lui envoyer',
+          ),
+        ),
+  );
+}
 const ask = m =>
   act(async () => {
     await api('claude/comment', { week: m });
     await quiet();
-    toast('Bilan écrit.');
+    toast('Demande envoyée.');
   }, 'Claude relit ta semaine…');
 function dayBars(m, R, W, mixed) {
   const of = x => (mixed ? x.sec / 60 : x.km);

@@ -1,6 +1,6 @@
 // Provenance des sorties : liaison COROS ou Garmin, fichiers, synchronisation et envoi vers la montre.
 import { addDays } from '../lib/plan.js';
-import { S, api, load, toSend } from '../lib/state.js';
+import { S, api, load, toSend, as } from '../lib/state.js';
 import { parseFit, readFiles } from '../lib/fit.js';
 import { build, keep } from '../lib/trace.js';
 import { h, $, today, toast, act, sheet, F } from '../lib/ui.js';
@@ -171,6 +171,7 @@ const pill = on => {
   $('.live')?.classList.toggle('sync', on);
 };
 export async function sync(force) {
+  if (as) return; // la montre de l'athlète se relève depuis son compte
   const link = S.link;
   if (busy || !link) return;
   // full < 2 : le vélo et la natation n'ont pas encore été relus, inutile d'attendre une heure.

@@ -1,5 +1,5 @@
 // Tracé GPS d'une sortie et ses courbes : allure, FC et altitude alignées, à explorer au doigt ou à la souris.
-import { S } from '../lib/state.js';
+import { S, as } from '../lib/state.js';
 import * as P from '../lib/plan.js';
 import * as T from '../lib/trace.js';
 import { h, nf, act, icon, toast, save, seg, full, fTime } from '../lib/ui.js';
@@ -27,6 +27,7 @@ async function read(r) {
   return (ready[r.id] = t);
 }
 export function tracePanel(date, cls, ids) {
+  if (as) return null; // le tracé GPS reste à l'athlète
   const L = [...S.runs.filter(r => !r.of), ...S.others.filter(o => o.kind === 'velo' || (o.kind === 'natation' && o.meta?.sport === 301))]
     .filter(r => r.date === date && (!ids || ids.includes(r.id)))
     .sort((a, b) => b.km - a.km);

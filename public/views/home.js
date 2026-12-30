@@ -2,7 +2,7 @@
 import * as P from '../lib/plan.js';
 import * as A from '../lib/analysis.js';
 import * as K from '../lib/cross.js';
-import { S, D, ctx, M, all, api, ev, lead } from '../lib/state.js';
+import { S, D, ctx, M, all, api, ev, lead, as } from '../lib/state.js';
 import { h, J, today, short, fDate, fTime, cap, nf, act, icon, toast, table } from '../lib/ui.js';
 import { lines, legend, donut, ring } from '../lib/charts.js';
 import { open, quiet, week, render } from '../lib/nav.js';
@@ -19,6 +19,7 @@ import { skyLine } from './sky.js';
 import { shareAsk, coachAsk, avisPanels } from './people.js';
 import { metricCards } from './metrics.js';
 import { coachPanel, coachAsks, cueLine } from './coach.js';
+import { athletesPanel, newsPanels, sidePanel } from './coaching.js';
 const { fPace, fKm, addDays, diffDays, monday } = P;
 
 /* La personne mélange-t-elle les sports en ce moment ? */
@@ -158,7 +159,7 @@ function hero(w, d) {
       sets(g),
       h(
         'div.row',
-        did ? null : h('button.btn.main', { onclick: () => guide(g) }, icon('play'), 'Commencer'),
+        did ? null : h('button.btn.main.me', { onclick: () => guide(g) }, icon('play'), 'Commencer'),
         h('button.btn', { onclick: x => open(d, x.currentTarget.closest('.panel'), g.id) }, 'Voir le détail'),
       ),
       also(d, g.id),
@@ -175,7 +176,7 @@ function hero(w, d) {
       h('p.lb', 'Pour commencer'),
       h('h1', 'Ajoute ton plan'),
       h('p.muted', 'Choisis un plan prêt, importe celui que tu as déjà, ou laisse Foulée en construire un à partir de ton objectif.'),
-      h('div.row', h('button.btn.main', { onclick: () => addPlan() }, icon('plus'), 'Ajouter un plan')),
+      h('div.row.ed', h('button.btn.main', { onclick: () => addPlan() }, icon('plus'), 'Ajouter un plan')),
     );
   return h(
     'section.panel.hero',
@@ -479,26 +480,32 @@ function claudePanel(cls) {
     t = today(),
     recent = c && diffDays(c.k.slice(2), t) <= 9;
   if (recent) {
-    const wk = c.k[0] === 's',
+    const wk = /^s/i.test(c.k),
       d = c.k.slice(2),
       w = all().find(x => M[x.id]?.date === d);
     return panel(
-      c.src === 'proche' ? `L’avis de ${c.body.de}` : wk ? 'Le bilan du coach' : 'L’avis du coach',
+      as && c.body.par === S.as.mid
+        ? 'Ton dernier avis'
+        : c.src === 'proche'
+          ? `L’avis de ${c.body.de}`
+          : wk
+            ? 'Le bilan du coach'
+            : 'L’avis du coach',
       wk ? `Semaine du ${short(d)}` : `${w ? w.title + ', ' : ''}${fDate(d, { weekday: 'long', day: 'numeric', month: 'long' })}`,
       cls + ' claude',
-      { head: c.seen ? null : h('span.pill.vi', 'Nouveau') },
+      c.seen ? null : { head: h('span.pill.vi', 'Nouveau') },
       claudeText(c),
       h(
         'div.row',
         h(
           'button.btn',
           { onclick: x => (wk ? week(d, x.currentTarget.closest('.panel')) : open(w?.date || d, x.currentTarget.closest('.panel'))) },
-          wk ? 'Voir la semaine' : S.claude.coach ? 'Lui répondre' : 'Voir la séance',
+          wk ? 'Voir la semaine' : S.claude.coach && c.src !== 'proche' && !as ? 'Lui répondre' : 'Voir la séance',
         ),
       ),
     );
   }
-  if (!S.runs.some(r => diffDays(r.date, t) <= 10) || localStorage.getItem('sans-claude')) return null;
+  if (as || !S.runs.some(r => diffDays(r.date, t) <= 10) || localStorage.getItem('sans-claude')) return null;
   if (S.claude.coach) {
     const d = S.runs.filter(r => r.date <= t).at(-1).date;
     return diffDays(d, t) > 2
@@ -604,14 +611,14 @@ export function proposals(cls) {
 export function vToday() {
   const t = today(),
     w = lead(t),
-    ask = coachAsks(),
+    ask = !as && coachAsks(),
     M_ = metricCards(),
     err = S.link?.error;
   return [
     h(
       'div.hello',
       h('h1.sr', 'Tableau de bord'),
-      h('p', `Bonjour ${S.user.name}`),
+      h('p', as ? S.user.name : `Bonjour ${S.user.name}`),
       h('p.muted', S.plan?.raceDate >= t ? `Course dans ${diffDays(t, S.plan.raceDate)} j` : cap(fDate(t))),
     ),
     strip(),
@@ -637,6 +644,8 @@ export function vToday() {
       : null,
     h(
       'div.grid.home',
+      newsPanels('c12'),
+      athletesPanel('c12'),
       shareAsk('c12'),
       coachAsk('c12'),
       avisPanels('c12'),
@@ -645,10 +654,10 @@ export function vToday() {
       proposals('c12'),
       hero(w, t),
       M_.length ? panel('Ta forme', 'Touche une carte pour voir son historique', 'c12', h('div.mts', M_)) : null,
-      advicePanel(w),
-      ask ? null : coachPanel('c12'),
+      as ? sidePanel('c5') : advicePanel(w),
+      ask || as ? null : coachPanel('c12'),
       claudePanel('c12'),
-      !S.link && !S.runs.length ? panel('Relie tes sorties', null, 'c12', sourceCard()) : null,
+      !as && !S.link && !S.runs.length ? panel('Relie tes sorties', null, 'c12', sourceCard()) : null,
       S.runs.length || S.others.length ? [multi() ? hoursPanel(10, 'c8') : volume(10, 'c8'), lastPanel('c4')] : null,
     ),
   ];

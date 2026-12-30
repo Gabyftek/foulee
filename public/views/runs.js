@@ -2,7 +2,7 @@
 import * as P from '../lib/plan.js';
 import * as A from '../lib/analysis.js';
 import * as K from '../lib/cross.js';
-import { S, ctx, M, all as every, ev } from '../lib/state.js';
+import { S, ctx, M, all as every, ev, as } from '../lib/state.js';
 import { h, J, today, short, seg, icon } from '../lib/ui.js';
 import { lines, ring } from '../lib/charts.js';
 import { render } from '../lib/nav.js';
@@ -10,13 +10,16 @@ import { panel, dayItems, itemRow } from './parts.js';
 import { sourceCard } from './source.js';
 const { fPace, fKm, addDays, dow } = P;
 
-const routesBtn = () => h('a.btn', { href: '#parcours' }, icon('route'), 'Itinéraires');
+const routesBtn = () => h('a.btn.me', { href: '#parcours' }, icon('route'), 'Itinéraires');
 const TYPE = { w: 'course', x: 'course', r: 'course', g: 'renfo' },
   typeOf = x => TYPE[x.t] || (x.w ? x.w.sport : ['velo', 'natation', 'tri'].includes(x.o.kind) ? x.o.kind : 'autre'),
   NAMES = { course: 'Course', velo: 'Vélo', natation: 'Natation', tri: 'Triathlon', renfo: 'Renfo', autre: 'Autres' };
 export function vRuns() {
   if (!S.runs.length && !S.others.length)
-    return [h('div.head', h('h1', 'Tes séances'), routesBtn()), panel('Relie tes sorties', null, '', sourceCard())];
+    return [
+      h('div.head', h('h1', as ? 'Ses séances' : 'Tes séances'), routesBtn()),
+      as ? h('p.empty', 'Aucune séance enregistrée pour le moment.') : panel('Relie tes sorties', null, '', sourceCard()),
+    ];
   const t = today(),
     from = addDays(t, -S.span),
     by = {};
@@ -46,7 +49,7 @@ export function vRuns() {
       'div.head',
       h(
         'div',
-        h('h1', 'Tes séances'),
+        h('h1', as ? 'Ses séances' : 'Tes séances'),
         h(
           'p.muted',
           `${Object.keys(by).length} jours courus, ${fKm(

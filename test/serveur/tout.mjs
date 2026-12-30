@@ -27,10 +27,11 @@ const t = (n, c) => {
 function user() {
   let ck = '';
   const f = async (path, body, o = {}) => {
+    const at = o.at || f.at;
     const r = await fetch(B + '/api/' + path, {
       redirect: 'manual',
       ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
-      headers: { Cookie: ck, Origin: B, 'Content-Type': 'application/json' },
+      headers: { Cookie: ck, Origin: B, 'Content-Type': 'application/json', ...(at ? { 'X-Athlete': at } : {}) },
     });
     const c = r.headers.get('set-cookie');
     if (c) ck = c.split(';')[0];
@@ -227,8 +228,8 @@ c = new C1({ name: 'test', version: '1' });
 await c.connect(tr);
 const tools = (await c.listTools()).tools;
 t(
-  'ancien protocole : 12 outils annotés',
-  tools.length === 12 &&
+  'ancien protocole : 13 outils annotés',
+  tools.length === 13 &&
     tools.every(x => x.annotations.title && typeof x.annotations.readOnlyHint === 'boolean' && x.inputSchema.type === 'object') &&
     /entraîneur/.test(c.getInstructions()),
 );
@@ -334,7 +335,7 @@ await c2.connect(
   }),
 );
 const l2 = await c2.listTools();
-t('nouveau protocole : outils', l2.tools.length === 12);
+t('nouveau protocole : outils', l2.tools.length === 13);
 r = await c2.callTool({ name: 'voir_seance', arguments: { date: D[3] } });
 t('nouveau protocole : appel', /Commentaire enregistré le/.test(r.content[0].text));
 console.log('    version négociée :', c2.getNegotiatedProtocolVersion?.() ?? c2.getServerVersion?.());
@@ -913,6 +914,199 @@ const mondayOf = d => add(d, -((new Date(d + 'T12:00:00Z').getUTCDay() + 6) % 7)
   await A('chat/clear', {});
   await Z('partage', {});
   t('partage arrêté : accès coupé', await fails(A('people/view?id=' + z.id), /ne partage pas/));
+
+  console.log('Personal coaching');
+  const at = { at: z.id },
+    codeOf = async r => (await Z('coaching/invite', { rights: r })).link.split('=')[1],
+    all = { edit: true, forme: true, ressenti: true, claude: true };
+  t('sans lien : rien', await fails(A('state', undefined, at), /ne partage plus/));
+  const old = await codeOf({}),
+    c1 = await codeOf({});
+  t('un nouveau lien annule l’ancien', await fails(A('coaching/invite?c=' + old), /plus valable/));
+  const pv = await A('coaching/invite?c=' + c1);
+  t('le lien dit qui invite, sans adresse', pv.name === 'Zoe' && !pv.rights.edit && !JSON.stringify(pv).includes('@'));
+  t('pas son propre coach', await fails(Z('coaching/accept', { c: c1 }), /ton propre lien/));
+  const N = user();
+  t(
+    'le lien d’un simple membre n’ouvre pas de compte',
+    await fails(N('signup', { email: 'n@x.fr', name: 'Nina', key, code: c1, consent: true, coaching: true }), /demande une invitation/),
+  );
+  t(
+    'un lien de coach n’est pas une invitation',
+    await fails(N('signup', { email: 'n@x.fr', name: 'Nina', key, code: c1, consent: true }), /plus valable/),
+  );
+  await A('coaching/accept', { c: c1 });
+  t('le lien sert une fois', await fails(A('coaching/accept', { c: c1 }), /plus valable/));
+  t('chacun voit l’autre', (await A('state')).coaching.athletes[0].name === 'Zoe' && (await Z('state')).coaching.coaches[0].name === 'Ana');
+  // Lecture seule
+  await Z('feel', { pain: true, legs: 1, energy: 2, today });
+  await Z('prefs', {
+    places: [{ id: 'm', name: 'Maison', label: '1 rue Secrète', lat: 45, lon: 4 }],
+    city: { n: 'Villesecrète', lat: 45, lon: 4 },
+  });
+  let zw = (await Z('state')).workouts.filter(w => w.date > today)[0];
+  await Z('workouts/save', { workout: { ...zw, note: 'Note intime', rpe: 7 } });
+  let v0 = await A('state', undefined, at);
+  t(
+    'le coach voit le plan et les séances',
+    v0.as.name === 'Zoe' && v0.workouts.length > 5 && v0.runs.some(r => r.km === 7.7) && v0.user.name === 'Zoe',
+  );
+  t(
+    'rien de privé : ressenti, notes, adresses, e-mail, ville, liaison',
+    !/Secr|secr|intime|"pain":true|"rpe":7|z@x\.fr|"places"|"city"/.test(JSON.stringify(v0)) &&
+      !v0.coros &&
+      !v0.garmin &&
+      !v0.chat.length &&
+      !Object.keys(v0.daily).length,
+  );
+  t('lecture seule', await fails(A('workouts/save', { workout: zw }, at), /droit de modifier/));
+  t('Claude refusé sans accord', await fails(A('chat', { text: 'Et Zoe ?' }, at), /Claude/));
+  for (const [k, b] of [
+    ['prefs', { crit: 'fc' }],
+    ['account/delete', { key }],
+    ['export'],
+    ['coaching/rights', { coach: 'x', rights: all }],
+    ['plans/delete', { id: 'x' }],
+    ['trace?id=x'],
+    ['claude/hook', { url: null }],
+    ['invite', {}],
+    ['route?id=x'],
+  ])
+    t(`interdit au coach : ${k.split('?')[0]}`, await fails(A(k, b, at), /Seul Zoe/));
+  t('mes_athletes : personne sans accord', /n’entraîne personne/.test((await call('mes_athletes')).t));
+  t('un autre membre n’y a pas accès', await fails(Z('state', undefined, { at: P[0].id }), /ne partage plus/));
+  // Tous les droits
+  const ana = (await Z('state')).coaching.coaches[0].id;
+  t('seul l’athlète change les droits', await fails(A('coaching/rights', { coach: ana, rights: all }), /plus accès/));
+  await Z('coaching/rights', { coach: ana, rights: all });
+  v0 = await A('state', undefined, at);
+  t('ressenti et note partagés', v0.daily[today].feel.pain === true && v0.workouts.find(w => w.id === zw.id).note === 'Note intime');
+  t('adresses toujours cachées', !/Secr|secr/.test(JSON.stringify(v0)));
+  await A('workouts/save', { workout: { ...zw, title: 'Changée par Ana', note: 'piraté', rpe: 1, route: 'aaaaaaaaaa' } }, at);
+  let zs2 = await Z('state'),
+    w2 = zs2.workouts.find(w => w.id === zw.id);
+  t('séance modifiée, note et ressenti intacts', w2.title === 'Changée par Ana' && w2.note === 'Note intime' && w2.rpe === 7 && !w2.route);
+  t('changement noté chez l’athlète', /devient « Changée par Ana »/.test(zs2.coaching.coaches[0].log.at(-1).t));
+  t('le plan d’Ana n’a pas bougé', !(await A('state')).workouts.some(w => w.title === 'Changée par Ana'));
+  const extra = (await A('workouts', { workout: { ...zw, title: 'En plus', date: add(today, 2) } }, at)).id;
+  await A('workouts/move', { id: extra, date: add(today, 4), add: true }, at);
+  t('ajout et déplacement', (await Z('state')).workouts.find(w => w.id === extra).date === add(today, 4));
+  await A('workouts/delete', { id: extra }, at);
+  const aw = (await A('state')).workouts[0];
+  await A('workouts/delete', { id: aw.id }, at);
+  t(
+    'impossible de viser une séance d’un autre compte',
+    (await A('state')).workouts.some(w => w.id === aw.id),
+  );
+  await A(
+    'plans/update',
+    { id: v0.plans.find(p => p.active).id, meta: { name: 'Plan Z2', coach: { log: [{ t: 'faux' }] } }, workouts: [] },
+    at,
+  );
+  t(
+    'journal du coach automatique protégé',
+    (await Z('state')).plans.some(p => p.name === 'Plan Z2' && !JSON.stringify(p.coach || {}).includes('faux')),
+  );
+  // Avis écrit à la main
+  await A('coaching/comment', { date: zd, texte: 'Belle sortie. Continue comme ça.' }, at);
+  const cj = (await Z('state')).comments.find(c => c.k === 'J:' + zd);
+  t(
+    'avis écrit à la main, à côté de l’autre',
+    cj.body.resume === 'Belle sortie.' &&
+      cj.body.texte === 'Continue comme ça.' &&
+      cj.body.main &&
+      (await Z('state')).comments.some(c => c.k === 'j:' + zd),
+  );
+  // Claude du coach
+  await A('chat', { text: 'Zoe est-elle fatiguée ?' }, at);
+  t(
+    'la discussion sur Zoe reste chez Zoe',
+    (await A('state', undefined, at)).chat.length === 1 &&
+      !(await A('state')).chat.some(m => /Zoe/.test(m.text)) &&
+      !JSON.stringify(await Z('state')).includes('fatiguée ?'),
+  );
+  const qa = (await A('asks', undefined, at)).asks[0];
+  t('demande vue comme une discussion', qa.kind === 'chat');
+  const ma = await call('demandes_du_coach');
+  t(
+    'Claude reçoit Zoe seule',
+    /vient de Ana, qui entraîne Zoe/.test(ma.t) && /Changée par Ana/.test(ma.t) && /fatiguée \?/.test(ma.t) && !/Secr|« Trois »/.test(ma.t),
+  );
+  t('oubli du nom arrêté', /concerne un athlète/.test((await call('voir_plan', {})).t));
+  t('athlète inconnu', /Choisis parmi : Zoe/.test((await call('voir_plan', { athlete: 'Bob' })).t));
+  t('plan de l’athlète lu', /Plan Z2/.test((await call('voir_plan', { athlete: 'zoe' })).t));
+  const pr = await call('proposer_modification', {
+    date: zw.date,
+    action: 'repos',
+    raison: 'Elle est fatiguée.',
+    athlete: 'Zoe',
+    seance: 'Changée par Ana',
+  });
+  t(
+    'proposition déposée chez le coach',
+    !pr.e &&
+      (await A('state', undefined, at)).proposals.length === 1 &&
+      !(await Z('state')).proposals.length &&
+      !(await A('state')).proposals.some(x => /fatiguée/.test(x.raison)),
+  );
+  const pid = (await A('state', undefined, at)).proposals[0].id;
+  t('l’athlète ne peut pas la deviner', await fails(Z('proposals', { id: pid, ok: true }), /actualité/));
+  await A('proposals', { id: pid, ok: true }, at);
+  t('le coach l’applique', (await Z('state')).workouts.find(w => w.id === zw.id).skipped === true);
+  await call('repondre', { demande: qa.id, texte: 'Oui, un peu.' });
+  t(
+    'réponse au coach',
+    (await A('state', undefined, at)).chat.at(-1).text === 'Oui, un peu.' && !(await A('asks', undefined, at)).asks.length,
+  );
+  const pl = await call('creer_plan', {
+    nom: 'Pour Zoe',
+    objectif: '10k',
+    date_course: add(today, 14),
+    explication: 'Simple.',
+    seances: PLAN,
+    athlete: 'Zoe',
+  });
+  t(
+    'plan déposé pour le coach',
+    !pl.e &&
+      (await A('state', undefined, at)).draft.name === 'Pour Zoe' &&
+      !(await Z('state')).draft &&
+      (await A('state')).draft?.name !== 'Pour Zoe' &&
+      (await A('draft', undefined, at)).text.length > 50,
+  );
+  await A('claude/comment', { date: zd }, at);
+  t('avis demandé', (await A('asks', undefined, at)).asks[0].kind === 'comment');
+  const mb = await call('demandes_du_coach'),
+    qb = (await A('asks')).asks.find(x => x.kind === 'member');
+  t('avis : données de Zoe', /concerne Zoe, pas Ana/.test(mb.t));
+  await call('avis_membre', { demande: qb.id, prenom: 'Zoe', resume: 'Bien.', commentaire: 'Facile.' });
+  const av = (await A('state', undefined, at)).avis[0];
+  await A('avis/send', { id: av.id, resume: 'Très bien.', commentaire: 'Facile.' }, at);
+  t('avis relu et envoyé', (await Z('state')).comments.find(c => c.k === 'J:' + zd).body.resume === 'Très bien.');
+  t(
+    'athlète sans droit de modifier',
+    (await Z('coaching/rights', { coach: ana, rights: { claude: true } })) &&
+      /sans rien proposer/.test((await call('proposer_modification', { date: zw.date, action: 'repos', raison: 'x', athlete: 'Zoe' })).t),
+  );
+  // Fin
+  await A('chat', { text: 'Encore' }, at);
+  await Z('coaching/end', { coach: ana });
+  t(
+    'accès retiré aussitôt',
+    (await fails(A('state', undefined, at), /ne partage plus/)) &&
+      !(await A('state')).coaching.athletes.length &&
+      !(await A('asks')).asks.some(x => x.kind === 'ath'),
+  );
+  t('Claude aussi', /Aucun athlète/.test((await call('voir_plan', { athlete: 'Zoe' })).t));
+  // Qui gère Foulée peut faire venir un coach sans compte
+  const cn = (await A('coaching/invite', { rights: { edit: true } })).link.split('=')[1];
+  await N('signup', { email: 'n@x.fr', name: 'Nina', key, code: cn, consent: true, coaching: true });
+  const ns = await N('state');
+  t('compte créé avec le lien, athlète relié', ns.coaching.athletes[0].name === 'Ana' && !ns.user.admin);
+  t('un coach n’est pas administrateur', await fails(N('people'), /Réservé/));
+  await N('coaching/end', { athlete: ns.coaching.athletes[0].id });
+  t('le coach peut arrêter', !(await A('state')).coaching.coaches.length);
+  await N('account/delete', { key });
 }
 console.log('Coach');
 {

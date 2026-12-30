@@ -1,6 +1,6 @@
 // Renforcement : choisir, composer, planifier, suivre pas à pas et noter une séance.
 import * as G from '../lib/gym.js';
-import { S, D, api } from '../lib/state.js';
+import { S, D, api, as } from '../lib/state.js';
 import { h, today, short, fDate, fTime, act, icon, toast, sheet, full, ask, F, opt, toggle, addDays } from '../lib/ui.js';
 import { open, quiet, render } from '../lib/nav.js';
 import { pop, still } from '../lib/motion.js';
@@ -246,7 +246,7 @@ export function gymForm(g, d) {
     const s = { ...(g || {}), title: title.value.trim() || G.zonesOf(items)[0] || 'Renforcement', items },
       n = nw ? +rep.value : 1;
     await api('gym/save', { session: s, dates: Array.from({ length: n }, (_, i) => addDays(date.value, 7 * i)) });
-    if (model) await api('gym/save', { session: bare(s), model: true });
+    if (model && !as) await api('gym/save', { session: bare(s), model: true });
     dirty = false;
     box.close();
     S.pick = null;
@@ -408,11 +408,11 @@ export function gymPanels(g) {
       h(
         'div.row',
         !d && g.date <= addDays(today(), 7)
-          ? h('button.btn.main', { onclick: () => guide(g) }, icon('play'), half ? 'Reprendre' : 'Commencer')
+          ? h('button.btn.main.me', { onclick: () => guide(g) }, icon('play'), half ? 'Reprendre' : 'Commencer')
           : null,
         !d && g.date <= today()
           ? h(
-              'button.btn',
+              'button.btn.me',
               {
                 onclick: act(async () => {
                   await saveDone(g, { at: Math.floor(Date.now() / 1000), sec: 0 }, g.note);
@@ -424,54 +424,58 @@ export function gymPanels(g) {
               'Déjà faite',
             )
           : null,
-        h('button.btn', { onclick: () => (d ? gymForm(bare(g), today()) : gymForm(g)) }, d ? 'La refaire' : 'Modifier'),
-        d ? h('button.link.danger', { onclick: () => drop(g) }, 'Supprimer') : null,
+        h('button.btn.ed', { onclick: () => (d ? gymForm(bare(g), today()) : gymForm(g)) }, d ? 'La refaire' : 'Modifier'),
+        d ? h('button.link.danger.me', { onclick: () => drop(g) }, 'Supprimer') : null,
       ),
     ),
     panel('Les exercices', G.zonesOf(g.items).slice(0, 3).join(', '), 'c5', gymList(g.items)),
-    d
-      ? panel(
-          'Ton ressenti',
-          'De 1, très facile, à 10, maximal',
-          'c7',
-          scale(rpe, async v => {
-            rpe = v;
-            try {
-              await saveDone(g, mark(), n.value.trim());
-              await quiet();
-            } catch (e) {
-              toast(e.message);
-            }
-          }),
-          h('label.f', 'Notes', n),
-          h(
-            'div.row',
+    d && as
+      ? g.note
+        ? panel(`Le ressenti de ${S.as.name}`, null, 'c7', h('p', g.note))
+        : null
+      : d
+        ? panel(
+            'Ton ressenti',
+            'De 1, très facile, à 10, maximal',
+            'c7',
+            scale(rpe, async v => {
+              rpe = v;
+              try {
+                await saveDone(g, mark(), n.value.trim());
+                await quiet();
+              } catch (e) {
+                toast(e.message);
+              }
+            }),
+            h('label.f', 'Notes', n),
             h(
-              'button.btn',
-              {
-                onclick: act(async () => {
-                  await saveDone(g, mark(), n.value.trim());
-                  await quiet();
-                  toast('Enregistré.');
-                }),
-              },
-              'Enregistrer',
+              'div.row',
+              h(
+                'button.btn',
+                {
+                  onclick: act(async () => {
+                    await saveDone(g, mark(), n.value.trim());
+                    await quiet();
+                    toast('Enregistré.');
+                  }),
+                },
+                'Enregistrer',
+              ),
+              g.done && !w
+                ? h(
+                    'button.link',
+                    {
+                      onclick: act(async () => {
+                        await api('gym/save', { session: { ...g, done: null } });
+                        await quiet();
+                      }),
+                    },
+                    'Pas faite, finalement',
+                  )
+                : null,
             ),
-            g.done && !w
-              ? h(
-                  'button.link',
-                  {
-                    onclick: act(async () => {
-                      await api('gym/save', { session: { ...g, done: null } });
-                      await quiet();
-                    }),
-                  },
-                  'Pas faite, finalement',
-                )
-              : null,
-          ),
-        )
-      : null,
+          )
+        : null,
   ];
 }
 /* La séance dessinée : une barre par série, groupées par exercice. */

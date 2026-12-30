@@ -2,6 +2,7 @@
 import { api } from '../lib/state.js';
 import { h, $, F, act, icon } from '../lib/ui.js';
 import { privacy } from './settings.js';
+import { inviteOf } from './coaching.js';
 let begin = () => {};
 export const onEnter = f => (begin = f);
 export const logo = () =>
@@ -19,9 +20,10 @@ export async function derive_(email, pw) {
 export async function gate(mode, info) {
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   info ||= await api('session');
-  const m = location.hash.match(/^#(invitation|reset)=([\w-]+)/),
-    keep = /^#(claude|plan|seance|semaine)[=/]/.test(location.hash) ? location.hash : '';
-  mode ||= m ? (m[1] === 'reset' ? 'reset' : 'new') : info.first ? 'new' : 'in';
+  const m = location.hash.match(/^#(invitation|reset|coaching)=([\w-]+)/),
+    side = m?.[1] === 'coaching' ? await inviteOf(m[2]).catch(e => ({ lost: e.message })) : null,
+    keep = /^#(claude|plan|seance|semaine|coaching)[=/]/.test(location.hash) ? location.hash : '';
+  mode ||= m && !side ? (m[1] === 'reset' ? 'reset' : 'new') : info.first ? 'new' : 'in';
   const N = (n, a) => h('input', { name: n, required: true, ...a }),
     err = h('p.err', { role: 'alert' }),
     first = info.first,
@@ -42,10 +44,11 @@ export async function gate(mode, info) {
             email: v.email,
             name: v.name,
             code: code || v.code,
+            coaching: !!side,
             consent: !!v.ok,
             key: await derive_(v.email, v.pw),
           });
-          history.replaceState(null, '', '/' + keep);
+          history.replaceState(null, '', '/' + (side && mode === 'new' ? '' : keep));
           await begin();
         } catch (x) {
           err.textContent = x.message;
@@ -77,6 +80,9 @@ export async function gate(mode, info) {
       : null,
     err,
     h('button.btn.main.wide', mode === 'new' ? 'Créer mon compte' : mode === 'reset' ? 'Changer le mot de passe' : 'Se connecter'),
+    side?.admin && mode === 'in'
+      ? h('button.btn.wide', { type: 'button', onclick: () => gate('new', info) }, 'Je n’ai pas de compte : en créer un')
+      : null,
     mode === 'in'
       ? h('p.small.muted', "Mot de passe oublié ? Demande un nouveau lien à la personne qui t'a invité.")
       : !first
@@ -85,7 +91,7 @@ export async function gate(mode, info) {
             {
               type: 'button',
               onclick: () => {
-                history.replaceState(null, '', '/');
+                if (!side) history.replaceState(null, '', '/');
                 gate('in', info);
               },
             },
@@ -104,9 +110,12 @@ export async function gate(mode, info) {
           'p',
           first
             ? 'Crée le premier compte. Tu pourras ensuite inviter tes proches.'
-            : keep.startsWith('#claude')
-              ? 'Connecte-toi pour relier Claude à ton compte.'
-              : 'Ton entraînement de course, du plan à la montre.',
+            : side
+              ? side.lost ||
+                `${side.name} t’invite comme coach. ${side.admin || mode === 'new' ? 'Connecte-toi, ou crée ton compte.' : 'Connecte-toi pour accepter. Sans compte, demande d’abord une invitation à la personne qui gère Foulée.'}`
+              : keep.startsWith('#claude')
+                ? 'Connecte-toi pour relier Claude à ton compte.'
+                : 'Ton entraînement de course, du plan à la montre.',
         ),
       ),
       f,
@@ -148,9 +157,11 @@ export function consent(id, name) {
         h('h2', 'Il ne pourra pas'),
         h(
           'ul.dots',
-          ['Changer ton plan sans ton accord', 'Envoyer une séance vers ta montre', 'Voir ton mot de passe ou les autres comptes'].map(x =>
-            h('li', x),
-          ),
+          [
+            'Changer ton plan sans ton accord',
+            'Envoyer une séance vers ta montre',
+            'Voir ton mot de passe, ou le compte de quelqu’un qui ne t’a pas donné son accord',
+          ].map(x => h('li', x)),
         ),
         h(
           'p.small.muted',

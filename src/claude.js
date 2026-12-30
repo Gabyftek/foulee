@@ -1,6 +1,7 @@
 // Ce que Claude écrit dans Foulée : commentaires et plans, vérifiés avant d'être enregistrés.
 import { Fail, now, local } from './util.js';
 import { state } from './state.js';
+import { view } from './coaching.js';
 import * as X from '../public/lib/context.js';
 import { addDays, monday, diffDays, paces, vdot, predict, GOALS } from '../public/lib/plan.js';
 import { parsePlan, weeksOf } from '../public/lib/import.js';
@@ -8,8 +9,12 @@ import { every, rides, hours } from '../public/lib/cross.js';
 
 /* L'état d'une personne, prêt pour les calculs : 200 jours suffisent à la forme et aux comparaisons. */
 export async function load(env, u, days = 200) {
-  const S = await state(env, u, days),
-    today = local(S.user.profile.tz).date;
+  return ready(await state(env, u, days));
+}
+/* L'état d'un athlète, limité à ce que son coach a le droit de voir. */
+export const loadAs = async (env, coach, r, days = 200) => ready(await view(env, coach, r, days));
+function ready(S) {
+  const today = local(S.user.profile.tz).date;
   S.runs.forEach(r => {
     r.laps = r.laps && JSON.parse(r.laps);
   });

@@ -3,10 +3,11 @@
 import { clean as cleanGym, parse as parseGym, line as gymLine } from '../public/lib/gym.js';
 import { Fail, json, limit, local, now } from './util.js';
 import { bearer } from './oauth.js';
-import { load, commentBody, saveComment, checkPlan, saveDraft, planMeta, levelsOf } from './claude.js';
+import { load, loadAs, commentBody, saveComment, checkPlan, saveDraft, planMeta, levelsOf } from './claude.js';
 import { notify } from './push.js';
 import { pending, reply, done } from './coach.js';
 import { keep } from './avis.js';
+import * as co from './coaching.js';
 import { link } from './watch.js';
 import * as X from '../public/lib/context.js';
 import { addDays, monday, diffDays, predict, vdot, GOALS } from '../public/lib/plan.js';
@@ -16,11 +17,12 @@ import { build, sportOf, PROMPT } from '../public/lib/import.js';
 const OLD = ['2025-11-25', '2025-06-18', '2025-03-26'],
   NEW = '2026-07-28',
   META = 'io.modelcontextprotocol/',
-  INFO = { name: 'foulee', title: 'Foulée', version: '3.5.0' };
+  INFO = { name: 'foulee', title: 'Foulée', version: '3.6.0' };
 const ABOUT = `Foulée est le carnet d'entraînement de la personne, en course à pied, vélo et natation : son plan, ses sorties, sa forme. Tu y joues le rôle de son entraîneur.
 Quand une tâche te réveille pour le coach : appelle demandes_du_coach, puis réponds à chaque demande avec l'outil indiqué.
 Pour commenter les séances : appelle seances_a_commenter, puis commenter_seance une fois par séance reçue, puis commenter_semaine si un bilan est demandé. Les commentaires s'affichent dans l'appli.
 Pour changer une séance à venir, utilise proposer_modification : la personne accepte ou refuse dans l'appli.
+Si la personne entraîne quelqu'un dans Foulée, mes_athletes donne ses athlètes. Passe alors athlete aux outils qui le demandent, et ne mélange jamais les données de deux personnes.
 Pour créer un plan entier : appelle voir_forme, pose au plus deux ou trois questions s'il te manque l'essentiel, puis dépose le plan avec creer_plan. La personne le relit et l'accepte dans l'appli.
 ${X.GUIDE}`;
 
@@ -29,6 +31,12 @@ const body = {
   resume: { type: 'string', maxLength: 200, description: 'L’essentiel en une phrase de 20 mots au plus, affichée sur l’accueil' },
   commentaire: { type: 'string', maxLength: 2500, description: 'Le commentaire, 3 à 6 phrases en texte simple, sans titre ni liste' },
   conseil: { type: 'string', maxLength: 500, description: 'Une action concrète pour la suite, en une ou deux phrases' },
+};
+const ATHLETE = {
+  type: 'string',
+  maxLength: 80,
+  description:
+    'Seulement si la personne est coach : nom de l’athlète concerné, tel que donné par mes_athletes ou par la demande. Sans lui, l’outil concerne la personne elle-même.',
 };
 const tool = (name, title, description, properties, required, write) => ({
   name,
@@ -69,6 +77,13 @@ const TOOLS = [
     true,
   ),
   tool(
+    'mes_athletes',
+    'Voir ses athlètes',
+    'Si la personne est coach dans Foulée, renvoie les athlètes qui ont accepté que Claude lise leurs données, et ce qu’elle peut faire pour chacun.',
+    {},
+    [],
+  ),
+  tool(
     'seances_a_commenter',
     'Séances à commenter',
     'Renvoie les séances faites récemment (course, vélo, natation) et pas encore commentées, avec le prévu, le réalisé, les tours, la météo, la forme et le contexte du plan. Récupère d’abord les nouvelles sorties depuis COROS. À appeler quand la personne demande de commenter ses séances. Enregistre ensuite chaque commentaire avec commenter_seance.',
@@ -79,21 +94,21 @@ const TOOLS = [
     'voir_seance',
     'Voir une séance',
     'Renvoie le dossier complet d’une journée : séance prévue, sortie réalisée, tours, répétitions, météo, ressenti, et le commentaire déjà enregistré s’il existe.',
-    { date: DATE },
+    { date: DATE, athlete: ATHLETE },
     ['date'],
   ),
   tool(
     'voir_forme',
     'Voir la forme',
     'Renvoie la forme actuelle : niveau, records, prévisions de course, volumes des 8 dernières semaines, répartition des intensités, sommeil et variabilité cardiaque.',
-    {},
+    { athlete: ATHLETE },
     [],
   ),
   tool(
     'voir_plan',
     'Voir le plan',
     'Renvoie les séances prévues entre deux dates, 14 prochains jours par défaut, 120 jours au plus.',
-    { du: DATE, au: DATE },
+    { du: DATE, au: DATE, athlete: ATHLETE },
     [],
   ),
   tool(
@@ -134,6 +149,7 @@ const TOOLS = [
           'Pour remplacer ou ajouter : étapes séparées par « + ». Exemples : « 10 km facile à 4:35-5:00 » ; « 3 km échauffement + 5 x 1000 m à 3:30 récup 90 s + 2 km retour au calme ». Allures en min:s par km. Pour du vélo ou de la natation, commence le titre par « Vélo : », « Home trainer : » ou « Natation : » et écris « 15 min échauffement + 3 x 10 min à 95-100 % récup 5 min » (% de FTP) ou « 8 x 100 m à 1:45 récup 15 s » (min:s aux 100 m).',
       },
       nouvelle_date: { ...DATE, description: 'Pour déplacer : nouveau jour' },
+      athlete: ATHLETE,
     },
     ['date', 'action', 'raison'],
     'add',
@@ -152,6 +168,7 @@ const TOOLS = [
           'Un exercice par ligne : « Squat 3 x 12 à 20 kg, repos 1 min » ; « Planche 3 x 45 s, repos 30 s » ; « Fente arrière 3 x 10 par côté, repos 60 s »',
       },
       raison: { type: 'string', maxLength: 300, description: 'À quoi sert cette séance, en une phrase adressée à la personne' },
+      athlete: ATHLETE,
     },
     ['date', 'titre', 'exercices', 'raison'],
     'add',
@@ -172,6 +189,7 @@ ${X.PLAN_RULES}`,
       temps_vise: { type: 'string', maxLength: 10, description: 'Temps visé, h:mm:ss ou mm:ss, si la personne en a un' },
       explication: { type: 'string', maxLength: 900, description: 'La logique du plan et ses limites, deux à quatre phrases en tutoyant' },
       seances: { type: 'string', maxLength: 40000, description: PROMPT },
+      athlete: ATHLETE,
     },
     ['nom', 'objectif', 'explication', 'seances'],
     true,
@@ -186,6 +204,31 @@ async function mine(env, u, k) {
     .bind(u.id, now() - 900, '%|' + k, k.slice(2))
     .first();
   if (r) throw new Fail(400, `La demande ${r.id} concerne une autre personne. Utilise avis_membre, pas cet outil.`);
+}
+/* De qui parle-t-on ? Sans « athlete », la personne elle-même. Rend de quoi lire, et le lien de coaching s'il y en a un. */
+async function whose(env, u, a, need) {
+  const n = String(a.athlete || '').trim();
+  if (!n) {
+    // Pendant une demande sur un athlète, un oubli viserait la mauvaise personne : on l'arrête.
+    const q = await env.DB.prepare('SELECT id, kind FROM asks WHERE user_id=? AND taken>? ORDER BY taken DESC, id DESC LIMIT 1')
+      .bind(u.id, now() - 900)
+      .first();
+    if (q?.kind === 'ath') throw new Fail(400, `La demande ${q.id} concerne un athlète : passe son nom dans athlete.`);
+    return { x: u, load: d => load(env, u, d), r: null };
+  }
+  const L = await co.mine(env, u.id),
+    f = L.filter(x => x.label.toLowerCase() === n.toLowerCase());
+  if (f.length !== 1)
+    throw new Fail(
+      400,
+      L.length
+        ? `Athlète inconnu. Choisis parmi : ${L.map(x => x.label).join(', ')}.`
+        : 'Aucun athlète ne partage ses données avec Claude.',
+    );
+  const r = await co.link(env, u.id, f[0].id, 'claude');
+  if (need && !r.rights[need])
+    throw new Fail(403, `${r.x.name} n’a pas donné le droit de modifier son plan : conseille, sans rien proposer.`);
+  return { x: r.x, load: d => loadAs(env, u, r, d), r, label: f[0].label };
 }
 const day = (v, what = 'date') => {
   if (!/^\d{4}-\d\d-\d\d$/.test(v || '') || Number.isNaN(Date.parse(v)))
@@ -207,6 +250,12 @@ async function refresh(env, u, today) {
   }
 }
 const run = {
+  async mes_athletes({ env, u }) {
+    const L = await co.mine(env, u.id);
+    return L.length
+      ? `Athlètes de ${u.name} :\n${L.map(a => `- ${a.label} : ${a.rights.edit ? 'tu peux proposer des changements de plan, que ' + u.name + ' applique ou non' : 'lecture seule'}${a.rights.forme ? '' : ', sommeil et VFC non partagés'}${a.rights.ressenti ? '' : ', ressenti non partagé'}`).join('\n')}\nPasse ce nom dans athlete.`
+      : `${u.name} n’entraîne personne dans Foulée, ou ses athlètes n’ont pas accepté que Claude lise leurs données.`;
+  },
   async demandes_du_coach({ env, u }) {
     const warn = await refresh(env, u, local(JSON.parse(u.profile).tz).date),
       t = await pending(env, u);
@@ -218,8 +267,8 @@ const run = {
       wait(
         notify(env, u.id, 'claude', {
           title: 'Ton coach t’a répondu',
-          body: r.say.slice(0, 160),
-          url: r.day ? '/#seance/' + r.day : '/#coach',
+          body: (r.of ? `${r.of.name} : ` : '') + r.say.slice(0, 160),
+          url: r.of ? '/#athlete=' + r.of.id : r.day ? '/#seance/' + r.day : '/#coach',
           tag: 'coach-chat',
         }),
       );
@@ -248,7 +297,7 @@ const run = {
         .slice(0, 4)
         .map(
           c =>
-            `- ${c.k.slice(2)}${c.k[0] === 's' ? ' (bilan de semaine)' : ''} : ${c.body.resume}${c.body.conseil ? ` Conseil : ${c.body.conseil}` : ''}`,
+            `- ${c.k.slice(2)}${/^s/i.test(c.k) ? ' (bilan de semaine)' : ''}${c.src === 'proche' ? ` (écrit par ${c.body.de})` : ''} : ${c.body.resume}${c.body.conseil ? ` Conseil : ${c.body.conseil}` : ''}`,
         );
     const out = [];
     if (warn) out.push(warn);
@@ -273,16 +322,16 @@ const run = {
   },
   async voir_seance({ env, u, a }) {
     const d = day(a.date),
-      { S, D, today } = await load(env, u, 400),
+      { S, D, today } = await (await whose(env, u, a)).load(400),
       c = S.comments.find(c => c.k === X.commentKey(S, D, d));
     return X.dossier(S, D, d, today) + (c ? '\n\n' + shown(c) : '');
   },
-  async voir_forme({ env, u }) {
-    const { S, D, today } = await load(env, u);
+  async voir_forme({ env, u, a }) {
+    const { S, D, today } = await (await whose(env, u, a)).load(200);
     return [X.formText(S, D, today), coachText(S, D, today)].filter(Boolean).join('\n\n');
   },
   async voir_plan({ env, u, a }) {
-    const { S, D, today } = await load(env, u, 60),
+    const { S, D, today } = await (await whose(env, u, a)).load(60),
       from = a.du ? day(a.du, 'du') : today,
       to = a.au ? day(a.au, 'au') : addDays(from, 13);
     if (diffDays(from, to) < 0 || diffDays(from, to) > 120) throw new Fail(400, 'Choisis une période de 120 jours au plus.');
@@ -325,7 +374,8 @@ const run = {
     return `Bilan enregistré pour la semaine du ${m}.`;
   },
   async creer_plan({ env, u, a, wait }) {
-    const { S, D, today } = await load(env, u, 60),
+    const o = await whose(env, u, a, 'edit'),
+      { S, D, today } = await o.load(60),
       tv = String(a.temps_vise || '')
         .split(':')
         .map(Number),
@@ -349,21 +399,30 @@ const run = {
           .join('\n')}`,
       );
     const meta = planMeta({ name: a.nom, goal: a.objectif, raceDate, target, note: a.explication });
-    await saveDraft(env, u.id, { ...meta, text: seances, n: c.n, from: c.from, to: c.to, warn: c.warn });
-    await done(env, u.id, 'plan');
+    const draft = { ...meta, text: seances, n: c.n, from: c.from, to: c.to, warn: c.warn };
+    if (o.r) {
+      await env.DB.prepare('UPDATE coaching SET draft=? WHERE coach=? AND athlete=?')
+        .bind(JSON.stringify({ ...draft, created: now() }), u.id, o.x.id)
+        .run();
+      await done(env, u.id, 'ath', `${o.x.id}|plan|`);
+    } else {
+      await saveDraft(env, u.id, draft);
+      await done(env, u.id, 'plan');
+    }
     wait(
       notify(env, u.id, 'claude', {
-        title: 'Claude t’a écrit un plan',
+        title: o.r ? `Claude a écrit un plan pour ${o.x.name}` : 'Claude t’a écrit un plan',
         body: `${meta.name} : ${c.n} séances. Relis-le avant de l’utiliser.`,
-        url: '/#plan',
+        url: o.r ? '/#athlete=' + o.x.id : '/#plan',
         tag: 'claude',
       }),
     );
-    return `Plan déposé : ${c.n} séances, du ${c.from} au ${c.to}. Volumes par semaine : ${c.weeks.some(w => w.h) ? c.weeks.map(w => String(w.h).replace('.', ',')).join(' ; ') + ' heures' : c.weeks.map(w => w.km).join(', ') + ' km'}.${c.warn.length ? `\nÀ vérifier, et à corriger en renvoyant le plan si ce n'est pas voulu :\n${c.warn.map(x => '- ' + x).join('\n')}` : ''}\nDis à la personne d'ouvrir Foulée, page Plan, pour le relire et l'utiliser. Son plan actuel n'a pas changé.`;
+    return `Plan déposé : ${c.n} séances, du ${c.from} au ${c.to}. Volumes par semaine : ${c.weeks.some(w => w.h) ? c.weeks.map(w => String(w.h).replace('.', ',')).join(' ; ') + ' heures' : c.weeks.map(w => w.km).join(', ') + ' km'}.${c.warn.length ? `\nÀ vérifier, et à corriger en renvoyant le plan si ce n'est pas voulu :\n${c.warn.map(x => '- ' + x).join('\n')}` : ''}\nDis à la personne d'ouvrir Foulée, ${o.r ? `chez ${o.x.name}` : 'page Plan'}, pour le relire et l'utiliser. Le plan actuel n'a pas changé.`;
   },
   async proposer_renfo({ env, u, a, wait }) {
     const d = day(a.date),
-      { today } = await load(env, u, 1),
+      o = await whose(env, u, a, 'edit'),
+      { today } = await o.load(1),
       raison = String(a.raison || '')
         .trim()
         .slice(0, 400);
@@ -378,21 +437,28 @@ const run = {
       throw new Fail(400, e.message);
     }
     await env.DB.prepare(`INSERT INTO proposals VALUES(?,?,?,?,'new',?)`)
-      .bind(crypto.randomUUID(), u.id, d, JSON.stringify({ action: 'renfo', raison, avant: null, apres: g }), now())
+      .bind(
+        crypto.randomUUID(),
+        o.x.id,
+        d,
+        JSON.stringify({ action: 'renfo', raison, avant: null, apres: g, ...(o.r ? { par: u.id } : {}) }),
+        now(),
+      )
       .run();
     wait(
       notify(env, u.id, 'claude', {
         title: 'Claude propose une séance de renfo',
-        body: `${g.title}, ${g.min} min`,
-        url: '/#jour',
+        body: `${o.r ? o.x.name + ' : ' : ''}${g.title}, ${g.min} min`,
+        url: o.r ? '/#athlete=' + o.x.id : '/#jour',
         tag: 'proposition',
       }),
     );
-    return `Proposition enregistrée : ${g.title}, environ ${g.min} min. ${g.items.map(gymLine).join(' ; ')}. La personne doit l'accepter dans Foulée.`;
+    return `Proposition enregistrée : ${g.title}, environ ${g.min} min. ${g.items.map(gymLine).join(' ; ')}. ${o.r ? u.name : 'La personne'} doit l'accepter dans Foulée.`;
   },
   async proposer_modification({ env, u, a, wait }) {
     const d = day(a.date),
-      { S, D, today } = await load(env, u, 60);
+      o = await whose(env, u, a, 'edit'),
+      { S, D, today } = await o.load(60);
     if (!D.plan) throw new Fail(400, "La personne n'a pas de plan actif.");
     if (d < today) throw new Fail(400, 'Cette séance est passée : seules les séances d’aujourd’hui ou à venir peuvent changer.');
     const raison = String(a.raison || '')
@@ -407,7 +473,7 @@ const run = {
       w = add ? null : nm ? W.find(x => x.title.toLowerCase() === nm) || W.find(x => x.title.toLowerCase().includes(nm)) : W[0];
     if (!add && W.length > 1 && !(nm && w))
       throw new Fail(400, `Plusieurs séances le ${d}. Précise seance : ${W.map(x => `« ${x.title} »`).join(' ou ')}.`);
-    const p = { action: a.action, raison, avant: w ? { id: w.id, title: w.title, km: w.km } : null };
+    const p = { action: a.action, raison, avant: w ? { id: w.id, title: w.title, km: w.km } : null, ...(o.r ? { par: u.id } : {}) };
     // Une séance garde son sport quand le nouveau titre ne le dit pas.
     const prefix =
       w?.sport && !sportOf(a.titre, a.etapes) && !/course|footing/i.test(a.titre || '')
@@ -446,12 +512,19 @@ const run = {
     } else throw new Fail(400, 'action : remplacer, ajouter, repos ou deplacer.');
     await env.DB.batch([
       env.DB.prepare(
-        `UPDATE proposals SET status='old' WHERE user_id=?1 AND date=?2 AND status='new' AND COALESCE(json_extract(data,'$.avant.id'),'')=?3 AND json_extract(data,'$.action')<>'renfo'`,
-      ).bind(u.id, d, w?.id || ''),
-      env.DB.prepare(`INSERT INTO proposals VALUES(?,?,?,?,'new',?)`).bind(crypto.randomUUID(), u.id, d, JSON.stringify(p), now()),
+        `UPDATE proposals SET status='old' WHERE user_id=?1 AND date=?2 AND status='new' AND COALESCE(json_extract(data,'$.avant.id'),'')=?3 AND json_extract(data,'$.action')<>'renfo' AND COALESCE(json_extract(data,'$.par'),'')=?4`,
+      ).bind(o.x.id, d, w?.id || '', o.r ? u.id : ''),
+      env.DB.prepare(`INSERT INTO proposals VALUES(?,?,?,?,'new',?)`).bind(crypto.randomUUID(), o.x.id, d, JSON.stringify(p), now()),
     ]);
-    wait(notify(env, u.id, 'claude', { title: 'Claude propose un changement', body: raison, url: '/#jour', tag: 'proposition' }));
-    return `Proposition enregistrée${p.apres ? ` : ${p.apres.title}, ${size(p.apres)} (${X.linesOf(p.apres, D.ctx).join(' ; ')})` : ''}. La personne doit l'accepter dans Foulée pour qu'elle s'applique.`;
+    wait(
+      notify(env, u.id, 'claude', {
+        title: o.r ? `Claude propose un changement pour ${o.x.name}` : 'Claude propose un changement',
+        body: raison,
+        url: o.r ? '/#athlete=' + o.x.id : '/#jour',
+        tag: 'proposition',
+      }),
+    );
+    return `Proposition enregistrée${p.apres ? ` : ${p.apres.title}, ${size(p.apres)} (${X.linesOf(p.apres, D.ctx).join(' ; ')})` : ''}. ${o.r ? u.name : 'La personne'} doit l'accepter dans Foulée pour qu'elle s'applique.`;
   },
 };
 

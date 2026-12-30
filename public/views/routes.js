@@ -2,7 +2,7 @@
 import * as R from '../lib/route.js';
 import * as G from '../lib/geo.js';
 import { map } from '../lib/map.js';
-import { S, api, setPref } from '../lib/state.js';
+import { S, api, setPref, as } from '../lib/state.js';
 import { h, today, nf, act, icon, toast, sheet, full, ask, F, save, seg, toggle } from '../lib/ui.js';
 import { lines } from '../lib/charts.js';
 import { quiet, render } from '../lib/nav.js';
@@ -875,7 +875,7 @@ function importGpx() {
 }
 /* Bloc « Itinéraire » d'une séance à venir. */
 export function routePanel(w, cls) {
-  if (w.skipped || diffDays(today(), w.date) < 0) return null;
+  if (as || w.skipped || diffDays(today(), w.date) < 0) return null;
   const r = w.route && S.routes.find(x => x.id === w.route),
     link = id =>
       act(async () => {

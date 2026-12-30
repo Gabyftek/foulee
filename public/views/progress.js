@@ -2,7 +2,7 @@
 import * as P from '../lib/plan.js';
 import * as A from '../lib/analysis.js';
 import * as X from '../lib/context.js';
-import { S, D, ctx } from '../lib/state.js';
+import { S, D, ctx, as } from '../lib/state.js';
 import { h, today, short, fDate, fTime, cap, nf, act, toast, icon, table, seg } from '../lib/ui.js';
 import { lines, legend, loadChart } from '../lib/charts.js';
 import { panel, tile } from './parts.js';
@@ -172,7 +172,10 @@ export function vProg() {
   const t = today(),
     c = S.user.profile.coros;
   if (!S.runs.length && !S.others.length)
-    return [h('div.head', h('h1', 'Tes progrès')), panel('Relie tes sorties', null, '', sourceCard())];
+    return [
+      h('div.head', h('h1', as ? 'Ses progrès' : 'Tes progrès')),
+      as ? h('p.empty', 'Aucune séance enregistrée pour le moment.') : panel('Relie tes sorties', null, '', sourceCard()),
+    ];
   const R = K.rides(S.others),
     tabs = Object.fromEntries(
       Object.entries(TAB).filter(([k]) =>
@@ -187,19 +190,26 @@ export function vProg() {
   return [
     h(
       'div.head',
-      h('h1', 'Tes progrès'),
+      h('h1', as ? 'Ses progrès' : 'Tes progrès'),
       h(
         'div.row',
         seg('Période des progrès', SPAN, String(n), k => set({ n: +k })),
         S.claude.coach
           ? h(
               'button.btn',
-              { onclick: () => askCoach('Fais le point sur ma forme et dis-moi si mon plan est toujours adapté à mon objectif.') },
+              {
+                onclick: () =>
+                  askCoach(
+                    as
+                      ? `Fais le point sur la forme de ${S.as.name} et dis-moi si son plan est toujours adapté à son objectif.`
+                      : 'Fais le point sur ma forme et dis-moi si mon plan est toujours adapté à mon objectif.',
+                  ),
+              },
               icon('talk'),
               'Faire le point avec le coach',
             )
           : h(
-              'button.btn',
+              'button.btn.me',
               {
                 onclick: act(async () => {
                   await navigator.clipboard.writeText(brief());

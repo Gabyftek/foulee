@@ -3,7 +3,7 @@ import * as P from '../lib/plan.js';
 import * as I from '../lib/import.js';
 import * as T from '../lib/plantools.js';
 import * as K from '../lib/cross.js';
-import { S, ctx, M, all, api, load, ev, toSend, setPref, bestRef } from '../lib/state.js';
+import { S, ctx, M, all, api, load, ev, toSend, setPref, bestRef, as, mayEdit } from '../lib/state.js';
 import { h, J, today, short, fDate, fTime, pTime, cap, act, icon, toast, sheet, ask, F, opt, save, seg } from '../lib/ui.js';
 import { open, quiet, render, week } from '../lib/nav.js';
 import { RACES, linesOf } from '../lib/context.js';
@@ -197,7 +197,7 @@ function cell(d) {
       'div.cl-s',
       L.length
         ? L.map(x => {
-            const own = x.t === 'w' || x.t === 'g',
+            const own = (x.t === 'w' || x.t === 'g') && mayEdit(),
               b = h(
                 'button.ses',
                 {
@@ -213,16 +213,21 @@ function cell(d) {
                 },
                 h('b', x.off ? h('s', x.title) : x.title),
                 h('span.n.small', x.t === 'g' ? `${x.g.min} min` : x.sub),
-                h('span.st', x.w && S.cm['j:' + (M[x.w.id]?.date || d)] ? icon('talk') : null, itemEnd(x)),
+                h('span.st', x.w && ['j:', 'J:'].some(k => S.cm[k + (M[x.w.id]?.date || d)]) ? icon('talk') : null, itemEnd(x)),
               );
             if (own) grab(b, x.key);
             return b;
           })
         : h(
             'button.rst',
-            { type: 'button', onclick: () => addSheet(d), 'aria-label': `Ajouter une activité le ${say(d)}` },
+            {
+              type: 'button',
+              disabled: !mayEdit(),
+              onclick: () => addSheet(d),
+              'aria-label': mayEdit() ? `Ajouter une activité le ${say(d)}` : 'Repos',
+            },
             'Repos',
-            icon('plus'),
+            mayEdit() ? icon('plus') : null,
           ),
     ),
   );
@@ -524,8 +529,12 @@ function manage() {
             );
           })
         : null,
-      pick('share', 'Exporter ou partager', 'Fichier, agenda, tableur, lien pour un proche', exportForm),
-      pick('trash', 'Supprimer ce plan', 'Tu pourras le rétablir pendant 30 jours', () => removePlan(p), true),
+      as
+        ? null
+        : [
+            pick('share', 'Exporter ou partager', 'Fichier, agenda, tableur, lien pour un proche', exportForm),
+            pick('trash', 'Supprimer ce plan', 'Tu pourras le rétablir pendant 30 jours', () => removePlan(p), true),
+          ],
     ),
   );
 }
@@ -617,8 +626,8 @@ const allPlans = cls =>
                 ),
                 h(
                   'span',
-                  p.active ? null : h('button.link', { onclick: act(() => bring(p)) }, 'Reprendre'),
-                  h('button.link.danger', { onclick: () => removePlan(p) }, 'Supprimer'),
+                  p.active ? null : h('button.link.ed', { onclick: act(() => bring(p)) }, 'Reprendre'),
+                  h('button.link.danger.me', { onclick: () => removePlan(p) }, 'Supprimer'),
                 ),
               ),
             ),
@@ -675,7 +684,7 @@ export function vPlan() {
               )
             : h('p.muted', 'Aucun plan en cours.'),
         ),
-        h('div.row', b),
+        h('div.row.ed', b),
       ),
     strays = S.strays.length
       ? h(
@@ -773,7 +782,7 @@ export function vPlan() {
           ),
     ),
     h(
-      'p.small.muted.hint',
+      'p.small.muted.hint.ed',
       h('span.only-w', 'Fais glisser une séance sur un autre jour pour la déplacer.'),
       h('span.only-m', 'Appuie longuement sur une séance, puis fais-la glisser pour la déplacer.'),
       ' Si le jour est pris, tu choisis entre échanger et faire les deux.',
@@ -831,7 +840,7 @@ export function vPlan() {
                 h(
                   'button.link',
                   { type: 'button', onclick: x => week(m, x.currentTarget.closest('.wk')) },
-                  S.cm['s:' + m] ? 'Bilan et avis de Claude' : 'Bilan de la semaine',
+                  S.cm['s:' + m] || S.cm['S:' + m] ? 'Bilan et avis' : 'Bilan de la semaine',
                 ),
               )
             : null,
@@ -840,7 +849,7 @@ export function vPlan() {
     ),
     h(
       'div.row.top',
-      h('button.btn', { onclick: () => addSheet(t) }, icon('plus'), 'Ajouter une activité'),
+      h('button.btn.ed', { onclick: () => addSheet(t) }, icon('plus'), 'Ajouter une activité'),
       h(
         'button.btn',
         {

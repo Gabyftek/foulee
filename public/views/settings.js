@@ -10,6 +10,7 @@ import { fitOf, TASK } from '../lib/context.js';
 import { levelsCard } from './cross.js';
 import { cityForm } from './sky.js';
 import { personInfo, sharePanel } from './people.js';
+import { coachingPanel } from './coaching.js';
 import { shoePanel } from './shoes.js';
 import { gate, derive_ } from './gate.js';
 
@@ -362,6 +363,7 @@ export function vSet() {
           h('button.btn', { onclick: cityForm }, city ? 'Changer' : 'Choisir ma ville'),
         ),
       ),
+      coachingPanel('c6'),
       sharePanel('c6'),
       u.admin
         ? panel(
@@ -417,7 +419,7 @@ export const privacy = () =>
         'Foulée enregistre ton prénom, ton adresse e-mail, tes sorties, ton plan, ton ressenti et, si tu relies COROS ou Garmin, tes données de forme, de sommeil et de fréquence cardiaque.',
         "Ces données servent uniquement à afficher et adapter ton entraînement. Elles ne sont ni vendues, ni utilisées pour de la publicité. Il n'y a aucun outil de mesure d'audience.",
         'Elles ne sortent de Foulée que si tu le demandes. Si tu relies Claude ou actives le coach, tes séances, ta fréquence cardiaque, ton sommeil, ton plan et tes messages au coach sont envoyés à Anthropic pour te répondre. Si tu choisis une ville, ton navigateur demande la météo à Open-Meteo. Si tu actives les notifications, leur texte chiffré passe par le service de ton navigateur.',
-        'Les autres membres du groupe ne voient pas tes données. La personne qui gère Foulée voit ton prénom, ton adresse e-mail, ta date d’inscription et si une montre est reliée. Elle voit ton plan ou ta forme dans l’appli seulement si tu l’acceptes, et tu peux arrêter à tout moment. Elle gère aussi le serveur, chez Cloudflare, et peut techniquement accéder à la base. Les accès à COROS et à Claude, et la clé Garmin, y sont enregistrés chiffrés.',
+        'Les autres membres du groupe ne voient pas tes données. La personne qui gère Foulée voit ton prénom, ton adresse e-mail, ta date d’inscription et si une montre est reliée. Elle voit ton plan ou ta forme dans l’appli seulement si tu l’acceptes, et tu peux arrêter à tout moment. Si tu invites un coach, il voit et fait seulement ce que tu as choisi dans Personal coaching ; si tu l’autorises à utiliser Claude, ces données sont envoyées à Anthropic avec son compte. Elle gère aussi le serveur, chez Cloudflare, et peut techniquement accéder à la base. Les accès à COROS et à Claude, et la clé Garmin, y sont enregistrés chiffrés.',
         "Les positions GPS de tes sorties ne sont pas enregistrées sur le serveur : le tracé est chargé depuis ta montre quand tu ouvres une sortie, et reste sur ton appareil jusqu’à ta déconnexion. Tes adresses favorites et tes itinéraires le sont, dans ton compte. Le journal technique du serveur garde quelques jours les adresses des pages demandées et les messages d'erreur.",
         'Ton téléphone garde une copie du dernier affichage pour ouvrir Foulée sans réseau. Elle est effacée quand tu te déconnectes.',
         "Tes données restent tant que ton compte existe. Tu peux les télécharger, retirer ton accord en déconnectant ta montre ou Claude, ou tout supprimer dans les réglages. Pour toute question, écris à la personne qui t'a invité. Tu peux aussi saisir la CNIL.",

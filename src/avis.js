@@ -1,21 +1,26 @@
 // Avis sur la séance d'un membre. Qui gère le groupe le demande à son propre Claude, le relit, puis l'envoie.
 // Rien ne part sans l'accord du membre, ni sans relecture. Les données d'un membre ne sont jamais mêlées à celles d'un autre.
 import { Fail, now, all } from './util.js';
-import { load, commentBody, isDay } from './claude.js';
+import { load, loadAs, commentBody, isDay } from './claude.js';
+import { link } from './coaching.js';
 import * as X from '../public/lib/context.js';
 import { addDays, monday } from '../public/lib/plan.js';
 export const agreed = x => {
   const p = JSON.parse(x.profile).partage;
   return !!(p?.plan && p.coach);
 };
-const member = async (env, id) => {
+/* Deux accords possibles : le personal coaching (r), ou le partage avec qui gère le groupe. */
+const member = async (env, id, u) => {
   const x = await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(String(id)).first();
   if (!x) throw new Fail(404, 'Compte introuvable.');
-  if (!agreed(x)) throw new Fail(403, `${x.name} n’a pas donné son accord pour que tu demandes des avis à Claude.`);
+  const r = await link(env, u.id, x.id, 'claude').catch(() => null);
+  if (r) return Object.assign(x, { r });
+  if (!u.admin || !agreed(x)) throw new Fail(403, `${x.name} n’a pas donné son accord pour que tu demandes des avis à Claude.`);
   return x;
 };
 /* Ce que Claude peut lire d'un membre : ni ressenti, ni notes, ni discussion, ni motif d'une adaptation. Sommeil et VFC seulement si la forme est partagée. */
-async function file(env, x) {
+async function file(env, x, u) {
+  if (x.r) return loadAs(env, u, x.r);
   const L = await load(env, x),
     { S } = L;
   [...S.workouts, ...S.cross].forEach(w => {
@@ -37,12 +42,12 @@ async function file(env, x) {
   return L;
 }
 /* k : « j:date » ou « s:lundi ». Rend la clé de la demande. */
-export async function check(env, b) {
-  const x = await member(env, b.id),
-    { S, D } = await file(env, x),
+export async function check(env, u, b) {
+  const x = await member(env, b.id, u),
+    { S, D } = await file(env, x, u),
     wk = b.week,
     d = isDay(b.date) ? X.dayOf(S, D, b.date) : null;
-  if (wk ? !isDay(wk) || monday(wk) !== wk || !S.runs.some(r => r.date >= wk && r.date <= addDays(wk, 6)) : !d?.act)
+  if (wk ? !isDay(wk) || monday(wk) !== wk || !X.active(S, wk) : !d?.act && !(d && X.did(S, d.date)))
     throw new Fail(400, `Aucune sortie de ${x.name} à commenter à cette date.`);
   const k = wk ? 's:' + wk : 'j:' + d.date;
   await free(env, x, k);
@@ -50,6 +55,7 @@ export async function check(env, b) {
 }
 /* Un commentaire que le membre tient de son propre coach n'est jamais remplacé. */
 async function free(env, x, k) {
+  if (x.r) return; // un coach choisi par l'athlète écrit à part, sans rien remplacer
   const c = await env.DB.prepare('SELECT src FROM comments WHERE user_id=? AND k=?').bind(x.id, k).first();
   if (c && c.src !== 'proche') throw new Fail(409, `${x.name} a déjà un avis de son propre coach pour cette date.`);
 }
@@ -57,13 +63,13 @@ export async function brief(env, u, a, left) {
   const [id, k] = a.k.split('|');
   let x;
   try {
-    x = await member(env, id);
+    x = await member(env, id, u);
   } catch {
     // Accord retiré ou compte supprimé entre-temps.
     await env.DB.prepare('DELETE FROM asks WHERE id=?').bind(a.id).run();
     return null;
   }
-  const { S, D, today } = await file(env, x),
+  const { S, D, today } = await file(env, x, u),
     d = k.slice(2),
     wk = k[0] === 's';
   return `ATTENTION : cette demande concerne ${x.name}, pas ${u.name}. Toutes les données ci-dessous sont celles de ${x.name}, et de personne d'autre.
@@ -94,7 +100,7 @@ export async function keep(env, u, a) {
     .first();
   if (!q) throw new Fail(400, 'Cette demande n’attend plus d’avis. Rien à faire de plus.');
   const [id, k] = q.k.split('|'),
-    x = await member(env, id);
+    x = await member(env, id, u);
   if (!same(a.prenom, x.name))
     throw new Fail(
       400,
@@ -113,14 +119,30 @@ export async function send(env, u, b) {
     .bind(+b.id || 0, u.id)
     .first();
   if (!a) throw new Fail(404, 'Cet avis n’existe plus.');
-  const x = await member(env, a.user_id),
+  const x = await member(env, a.user_id, u),
     body = { ...commentBody(b), de: u.name };
   await free(env, x, a.k);
+  if (x.r) {
+    const k = await write(env, u, x, a.k, body);
+    await env.DB.prepare('DELETE FROM avis WHERE id=?').bind(a.id).run();
+    return { x, k, body };
+  }
   await env.DB.batch([
     env.DB.prepare(`INSERT OR REPLACE INTO comments VALUES(?,?,?,'proche',?,0)`).bind(x.id, a.k, JSON.stringify(body), now()),
     env.DB.prepare('DELETE FROM avis WHERE id=?').bind(a.id),
   ]);
   return { x, k: a.k, body };
+}
+/* L'avis d'un personal coach a sa propre place (J: ou S:), à côté de celui de Claude. */
+export async function write(env, u, x, k, body) {
+  const at = k[0].toUpperCase() + k.slice(1),
+    old = await env.DB.prepare('SELECT body FROM comments WHERE user_id=? AND k=?').bind(x.id, at).first(),
+    o = old && JSON.parse(old.body);
+  if (o && o.par !== u.id) throw new Fail(409, `${o.de} a déjà laissé un avis à cette date.`);
+  await env.DB.prepare(`INSERT OR REPLACE INTO comments VALUES(?,?,?,'proche',?,0)`)
+    .bind(x.id, at, JSON.stringify({ ...body, de: u.name, par: u.id }), now())
+    .run();
+  return at;
 }
 export const drop = (env, u, id) =>
   env.DB.prepare('DELETE FROM avis WHERE id=? AND author=?')
@@ -129,8 +151,10 @@ export const drop = (env, u, id) =>
 /* Accord retiré : les brouillons et les demandes en cours disparaissent. */
 export const forget = (env, uid) =>
   env.DB.batch([
-    env.DB.prepare('DELETE FROM avis WHERE user_id=?').bind(uid),
-    env.DB.prepare(`DELETE FROM asks WHERE kind='member' AND k LIKE ?`).bind(uid + '|%'),
+    env.DB.prepare('DELETE FROM avis WHERE user_id=?1 AND author NOT IN (SELECT coach FROM coaching WHERE athlete=?1)').bind(uid),
+    env.DB.prepare(
+      `DELETE FROM asks WHERE kind='member' AND k LIKE ?1||'|%' AND user_id NOT IN (SELECT coach FROM coaching WHERE athlete=?1)`,
+    ).bind(uid),
   ]);
 /* Les sorties récentes du membre, et où en est leur avis. */
 export async function recent(env, u, x, S, D, today) {

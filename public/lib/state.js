@@ -11,17 +11,44 @@ export let D = { ctx: {}, M: {}, G: {} },
   M = {};
 const BOX = 'foulee-etat';
 let last = '';
+/* Le coach chez un athlète : toutes les demandes portent alors son nom. L'onglet s'en souvient jusqu'à ce qu'il en sorte. */
+const AT = 'athlete';
+export const as = (() => {
+  try {
+    return JSON.parse(sessionStorage.getItem(AT));
+  } catch {
+    return null;
+  }
+})();
+const jump = hash => {
+  history.replaceState(null, '', '/' + hash);
+  location.reload();
+};
+export const enter = (id, hash = '#jour') => {
+  sessionStorage.setItem(AT, JSON.stringify({ id }));
+  jump(hash);
+};
+export const leave = (hash = '#jour') => {
+  sessionStorage.removeItem(AT);
+  jump(hash);
+};
+/* Peut-on toucher au plan affiché ? Toujours chez soi ; chez un athlète, seulement s'il l'accepte. */
+export const mayEdit = () => !as || !!S.as?.rights.edit;
 export async function api(path, body) {
   let r;
   try {
-    r = await fetch(
-      '/api/' + path,
-      body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
-    );
+    r = await fetch('/api/' + path, {
+      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(as ? { 'X-Athlete': as.id } : {}) },
+      ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
+    });
   } catch {
     throw new Error('Pas de connexion au serveur. Vérifie ton réseau.');
   }
   const j = await r.json().catch(() => ({ error: 'Réponse illisible du serveur. Réessaie dans un instant.' }));
+  if (r.status === 410 && as) {
+    sessionStorage.setItem('athlete-fin', j.error);
+    leave();
+  }
   if (r.status === 401 && S.user) dispatchEvent(new Event('deconnexion'));
   if (!r.ok) throw Object.assign(new Error(j.error), { status: r.status });
   return j;
@@ -58,7 +85,8 @@ export async function load() {
   if (!changed) return false;
   last = txt;
   put(txt);
-  if (self.caches)
+  // Les données d'un athlète ne sont pas gardées sur l'appareil du coach.
+  if (self.caches && !as)
     caches
       .open(BOX)
       .then(c => c.put('/etat', new Response(txt)))
@@ -67,6 +95,7 @@ export async function load() {
 }
 /* Dernier état connu sur cet appareil : l'appli s'ouvre tout de suite, même sans réseau. */
 export async function recall() {
+  if (as) return false;
   try {
     const r = await (await caches.open(BOX)).match('/etat');
     if (!r) return false;
@@ -81,6 +110,7 @@ export async function recall() {
   }
 }
 export const forget = () => {
+  sessionStorage.removeItem(AT);
   last = '';
   S.user = null;
   // Les tracés GPS gardés sur l'appareil partent avec la déconnexion.
@@ -134,5 +164,5 @@ export const wOn = d => X.mainOn(S, d),
 export const setPref = async o => {
   Object.assign(S.user.profile, o);
   derive();
-  await api('prefs', o);
+  if (!as) await api('prefs', o); // chez un athlète, le réglage reste dans l'onglet
 };

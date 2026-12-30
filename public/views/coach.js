@@ -2,7 +2,7 @@
 import * as P from '../lib/plan.js';
 import * as C from '../lib/coach.js';
 import { size } from '../lib/cross.js';
-import { S, D, ctx, all } from '../lib/state.js';
+import { S, D, ctx, all, as } from '../lib/state.js';
 import { h, J, today, short, fDate, act, icon } from '../lib/ui.js';
 import { open } from '../lib/nav.js';
 import { burst } from '../lib/motion.js';
@@ -121,7 +121,7 @@ export function coachPanel(cls) {
 export const coachAsks = () => !!review()?.prop;
 /* Rappel court, sur les autres pages. */
 export const coachHint = () => {
-  const r = review()?.prop;
+  const r = !as && review()?.prop;
   return r
     ? h(
         'div.cue.gap',
@@ -133,7 +133,7 @@ export const coachHint = () => {
 };
 /* Consigne personnelle pour la séance, tirée de la dernière du même genre. */
 export function cueLine(w) {
-  const x = C.cue(S, D, w, today());
+  const x = !as && C.cue(S, D, w, today());
   return x ? h('div.cue', icon('flag'), h('p', h('b', 'Consigne du coach. '), x)) : null;
 }
 export function coachLog(cls) {

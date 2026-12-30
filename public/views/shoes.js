@@ -1,5 +1,5 @@
 // Chaussures : kilométrage par paire. Une sortie va à la paire choisie à la main, sinon à la plus récente prévue pour ce type de séance.
-import { S, M, api, setPref } from '../lib/state.js';
+import { S, M, api, setPref, as } from '../lib/state.js';
 import { h, today, act, sheet, F, toast, ask } from '../lib/ui.js';
 import { render } from '../lib/nav.js';
 import { fKm } from '../lib/plan.js';
@@ -24,6 +24,7 @@ const kmOf = s => s.km0 + S.runs.filter(r => shoeOf(r) === s.id).reduce((t, r) =
 const put = L => setPref({ shoes: L }).then(() => render());
 
 export function shoePanel(cls) {
+  if (as) return null;
   const L = pairs(),
     on = L.filter(s => !s.off),
     off = L.filter(s => s.off);

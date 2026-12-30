@@ -1,6 +1,6 @@
 // Discussion avec le coach : l'onglet Coach, et la même conversation sous chaque séance courue.
 import { every, size } from '../lib/cross.js';
-import { S, M, api, load } from '../lib/state.js';
+import { S, M, api, load, as, leave } from '../lib/state.js';
 import { h, today, short, cap, fDate, act, icon, toast, sheet, F } from '../lib/ui.js';
 import { go, quiet, open, week, render } from '../lib/nav.js';
 import { addDays } from '../lib/plan.js';
@@ -16,7 +16,9 @@ let sending = null, // message en route, pas encore noté par le serveur
   timer = null;
 /* ---------- Ce qui s'affiche : la conversation du moment, pas tout l'historique ---------- */
 const RECENT = 1800, // une conversation reprend dans la demi-heure
-  mem = (k, v) => {
+  // Chaque athlète a sa propre conversation.
+  mem = (key, v) => {
+    const k = key + (as?.id || '');
     try {
       if (v === undefined) return +localStorage.getItem(k) || 0;
       localStorage.setItem(k, String(v));
@@ -397,7 +399,7 @@ function side(t) {
           '',
           C.map(c => {
             const d = c.k.slice(2),
-              wk = c.k[0] === 's';
+              wk = /^s/i.test(c.k);
             return row(c.body.resume, wk ? `Semaine du ${short(d)}` : `Séance du ${short(d)}`, () => (wk ? week(d) : open(d)));
           }),
         )
@@ -405,8 +407,30 @@ function side(t) {
   );
 }
 
+/* Chez un athlète, sans Claude : dire pourquoi, et comment faire. */
+const chatOff = () => [
+  h('div.head', h('h1', 'Ton coach Claude')),
+  S.as.rights.claude
+    ? panel(
+        'Active d’abord ton coach Claude',
+        'Avec ton propre abonnement Claude',
+        'claude',
+        h('p', `${S.as.name} accepte que tu utilises Claude avec ses données. Active ton coach dans ton compte, puis reviens ici.`),
+        h('div.row', h('button.btn.main', { onclick: () => leave('#coach') }, 'L’activer dans mon compte')),
+      )
+    : panel(
+        `${S.as.name} n’a pas donné cet accord`,
+        null,
+        'claude',
+        h(
+          'p',
+          `Pour utiliser Claude avec ses données, demande-lui d’activer « Utiliser Claude avec mes données » dans ses réglages, sous Personal coaching.`,
+        ),
+      ),
+];
 /* ---------- L'onglet ---------- */
 export function vChat() {
+  if (as && !S.claude.coach) return chatOff();
   if (!S.claude.coach)
     return [
       h('div.head', h('h1', 'Ton coach')),
@@ -426,7 +450,7 @@ export function vChat() {
   return [
     h(
       'div.head',
-      h('h1', 'Ton coach'),
+      h('h1', as ? 'Ton coach Claude' : 'Ton coach'),
       S.chat.some(m => m.id >= start()) && !busy()
         ? h(
             'button.btn',
@@ -481,15 +505,30 @@ export function vChat() {
         'section.panel.claude.talk',
         h(
           'div.hi',
-          h('p.cl-r', `Bonjour ${S.user.name}. De quoi veux-tu parler ?`),
-          h('p.muted', 'Je connais ton plan, tes sorties et ta forme. Je peux aussi te proposer un changement, que tu acceptes ou non.'),
+          h('p.cl-r', as ? `De quoi veux-tu parler à propos de ${S.as.name} ?` : `Bonjour ${S.user.name}. De quoi veux-tu parler ?`),
+          h(
+            'p.muted',
+            as
+              ? `Je connais son plan et ses séances. ${S.as.rights.edit ? 'Je peux te proposer des changements, que tu appliques ou non à son plan.' : 'Je te conseille, sans toucher à son plan.'} ${S.as.name} ne voit pas cette discussion.`
+              : 'Je connais ton plan, tes sorties et ta forme. Je peux aussi te proposer un changement, que tu acceptes ou non.',
+          ),
         ),
-        thread(null, [
-          ran ? 'Comment était ma dernière séance ?' : 'Comment va ma forme ?',
-          'Que penses-tu de ma semaine ?',
-          'Je suis fatigué, on allège ?',
-          ...(S.plan?.raceDate >= t ? ['Mon objectif est-il réaliste ?'] : []),
-        ]),
+        thread(
+          null,
+          as
+            ? [
+                'Comment se passe sa semaine ?',
+                'Sa charge est-elle bien dosée ?',
+                ...(S.as.rights.edit ? ['Que changer dans ses prochaines séances ?'] : []),
+                ...(S.plan?.raceDate >= t ? ['Son objectif est-il réaliste ?'] : []),
+              ]
+            : [
+                ran ? 'Comment était ma dernière séance ?' : 'Comment va ma forme ?',
+                'Que penses-tu de ma semaine ?',
+                'Je suis fatigué, on allège ?',
+                ...(S.plan?.raceDate >= t ? ['Mon objectif est-il réaliste ?'] : []),
+              ],
+        ),
       ),
       side(t),
     ),

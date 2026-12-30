@@ -32,6 +32,8 @@ export async function state(env, u, days = 400) {
       avis,
       gym,
       others,
+      coaches,
+      athletes,
     ] = (
       await env.DB.batch([
         q('SELECT id, data, active, created FROM plans WHERE user_id=? ORDER BY created DESC', u.id),
@@ -47,7 +49,10 @@ export async function state(env, u, days = 400) {
         q('SELECT date, health, feel FROM daily WHERE user_id=? AND date>=? ORDER BY date', u.id, since),
         q('SELECT synced, full, error FROM coros WHERE user_id=?', u.id),
         q('SELECT k, body, src, created, seen FROM comments WHERE user_id=? ORDER BY created DESC LIMIT 80', u.id),
-        q(`SELECT id, date, data, created FROM proposals WHERE user_id=? AND status='new' ORDER BY date`, u.id),
+        q(
+          `SELECT id, date, data, created FROM proposals WHERE user_id=? AND status='new' AND json_extract(data,'$.par') IS NULL ORDER BY date`,
+          u.id,
+        ),
         q('SELECT id, created, used FROM grants WHERE user_id=? AND expires>? ORDER BY created DESC', u.id, now()),
         q('SELECT error FROM hook WHERE user_id=?', u.id),
         q(
@@ -73,6 +78,14 @@ export async function state(env, u, days = 400) {
           u.id,
           since,
           day(-150),
+        ),
+        q(
+          'SELECT c.coach id, x.name, c.rights, c.created, c.seen, c.log, c.read FROM coaching c JOIN users x ON x.id=c.coach WHERE c.athlete=? ORDER BY c.created',
+          u.id,
+        ),
+        q(
+          `SELECT c.athlete id, x.name, c.rights, (SELECT MAX(date) FROM activities WHERE user_id=c.athlete) run, (SELECT MAX(date) FROM others WHERE user_id=c.athlete) other FROM coaching c JOIN users x ON x.id=c.athlete WHERE c.coach=? ORDER BY x.name`,
+          u.id,
         ),
       ])
     ).map(r => r.results);
@@ -140,6 +153,14 @@ export async function state(env, u, days = 400) {
     chat: chat.reverse(),
     asks,
     avis: avis.map(a => ({ ...a, body: JSON.parse(a.body) })),
+    coaching: {
+      coaches: coaches.map(c => ({ ...c, rights: JSON.parse(c.rights), log: JSON.parse(c.log || '[]') })),
+      athletes: athletes.map(({ run, other, ...a }) => ({
+        ...a,
+        rights: JSON.parse(a.rights),
+        last: [run, other].filter(Boolean).sort().at(-1) || null,
+      })),
+    },
     routes: routes.map(r => ({ ...JSON.parse(r.data), id: r.id, created: r.created })),
   };
 }
