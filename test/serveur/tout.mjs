@@ -923,6 +923,8 @@ const mondayOf = d => add(d, -((new Date(d + 'T12:00:00Z').getUTCDay() + 6) % 7)
   const old = await codeOf({}),
     c1 = await codeOf({});
   t('un nouveau lien annule l’ancien', await fails(A('coaching/invite?c=' + old), /plus valable/));
+  const left = +(await sql("SELECT MAX(expires)-unixepoch() n FROM codes WHERE kind LIKE 'coaching:%'")).match(/"n": (\d+)/)[1] / 86400;
+  t('lien valable trois mois', left > 89 && left <= 90);
   const pv = await A('coaching/invite?c=' + c1);
   t('le lien dit qui invite, sans adresse', pv.name === 'Zoe' && !pv.rights.edit && !JSON.stringify(pv).includes('@'));
   t('pas son propre coach', await fails(Z('coaching/accept', { c: c1 }), /ton propre lien/));

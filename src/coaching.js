@@ -132,7 +132,7 @@ export async function invite(env, u, b) {
   await env.DB.batch([
     // Un seul lien valable à la fois : en créer un nouveau annule l'ancien.
     env.DB.prepare(`DELETE FROM codes WHERE user_id=? AND kind LIKE 'coaching:%'`).bind(u.id),
-    env.DB.prepare('INSERT INTO codes VALUES(?,?,?,?)').bind(await sha(c), 'coaching:' + JSON.stringify(r), u.id, now() + 7 * DAY),
+    env.DB.prepare('INSERT INTO codes VALUES(?,?,?,?)').bind(await sha(c), 'coaching:' + JSON.stringify(r), u.id, now() + 90 * DAY),
   ]);
   return c;
 }

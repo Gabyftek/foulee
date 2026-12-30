@@ -61,7 +61,7 @@ function give(link) {
     'Lien pour ton coach',
     h(
       'div.stack',
-      h('p', 'Envoie ce lien seulement à ton coach : il marche une fois, pendant 7 jours. Tu seras prévenu quand il l’aura ouvert.'),
+      h('p', 'Envoie ce lien seulement à ton coach : il marche une fois, pendant 3 mois. Tu seras prévenu quand il l’aura ouvert.'),
       h('label.f', 'Lien', h('input', { value: link, readonly: true, onfocus: e => e.target.select() })),
       S.user.admin
         ? h('p.small.muted', 'S’il n’a pas de compte Foulée, il pourra en créer un avec ce lien.')
