@@ -5,7 +5,12 @@ import * as coros from './coros.js';
 import * as garmin from './garmin.js';
 const HEAD = { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
 export async function trace(env, u, id) {
-  const a = await env.DB.prepare('SELECT id, sport, source FROM activities WHERE user_id=? AND id=?')
+  let a = await env.DB.prepare('SELECT id, sport, source FROM activities WHERE user_id=? AND id=?')
+    .bind(u.id, String(id || ''))
+    .first();
+  a ||= await env.DB.prepare(
+    `SELECT o.id, json_extract(m.data,'$.sport') sport, o.source FROM others o LEFT JOIN othermeta m ON m.user_id=o.user_id AND m.id=o.id WHERE o.user_id=? AND o.id=? AND o.kind IN ('velo','natation')`,
+  )
     .bind(u.id, String(id || ''))
     .first();
   if (!a) throw new Fail(404, 'Sortie introuvable.');

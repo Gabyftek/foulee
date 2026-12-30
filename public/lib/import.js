@@ -1,5 +1,6 @@
 // Import de plans : texte libre, tableau, CSV, JSON Foulée, ancien format { weeks: [...] } ou page HTML qui le contient.
 import { addDays, monday, dow, diffDays, totals, predict, paces, vdot, fKm, fPace, fDur } from './plan.js';
+import * as K from './cross.js';
 const DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'],
   MON = ['janv', 'f[ée]vr?', 'mars', 'avr', 'mai', 'juin', 'juil', 'ao[uû]t', 'sept?', 'oct', 'nov', 'd[ée]c'];
 const D_WORD = /^(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|lun|mar|mer|jeu|ven|sam|dim)\b\.?/i;
@@ -30,6 +31,52 @@ function qty(s) {
     return { q: { s: +r[1] * 60 + (+r[2] || 0) }, t: r[0], i: r.index };
   if ((r = s.match(/(\d+)\s*(?:s(?:ec(?:ondes?)?)?\b|")/i))) return { q: { s: +r[1] }, t: r[0], i: r.index };
   return null;
+}
+/* Cible d'une étape de natation (min:s aux 100 m) ou de vélo (% de FTP, watts, nom de zone). */
+function crossAim(s, c) {
+  let r;
+  if (c.sport === 'natation') {
+    if ((r = s.match(/(?<![\d:])([0-4]):([0-5]\d)\s*(?:-|à|et)\s*([0-4]):([0-5]\d)(?![\d:])/)))
+      return { p: [(+r[1] * 60 + +r[2]) * 10, (+r[3] * 60 + +r[4]) * 10].sort((a, b) => a - b) };
+    if ((r = s.match(/(?<![\d:])([0-4]):([0-5]\d)(?![\d:])/)))
+      return { p: [(+r[1] * 60 + +r[2]) * 10 - 20, (+r[1] * 60 + +r[2]) * 10 + 20] };
+    const k = /seuil|css/i.test(s) ? 'seuil' : /vite|sprint|vma/i.test(s) ? 'vite' : null;
+    return { p: k && c.css ? K.swimPace(c.css, K.ZN[k][1]) : null };
+  }
+  const two = x => (x[0] < x[1] ? x : [Math.max(20, x[0] - 3), x[0] + 3]);
+  if ((r = s.match(/(\d{2,3})\s*(?:-|à|et)\s*(\d{2,3})\s*%/))) return { f: two([+r[1], +r[2]]) };
+  if ((r = s.match(/(\d{2,3})\s*%/))) return { f: two([+r[1], +r[1]]) };
+  if (c.ftp && (r = s.match(/(\d{2,4})\s*(?:-|à|et)\s*(\d{2,4})\s*w(?:atts?)?\b/i)))
+    return { f: two([+r[1], +r[2]].map(x => Math.round((x / c.ftp) * 100))) };
+  if (c.ftp && (r = s.match(/(\d{2,4})\s*w(?:atts?)?\b/i))) return { f: two([1, 1].map(() => Math.round((+r[1] / c.ftp) * 100))) };
+  const z = /sweet/i.test(s)
+    ? 'sweet'
+    : /sprint|\bz6\b/i.test(s)
+      ? 'sprint'
+      : /pma|\bvo2|\bz5\b/i.test(s)
+        ? 'pma'
+        : /seuil|\bz4\b/i.test(s)
+          ? 'seuil'
+          : /tempo|\bz3\b/i.test(s)
+            ? 'tempo'
+            : /endurance|facile|\bz2\b|a[ée]robie/i.test(s)
+              ? 'endurance'
+              : /souple|\bz1\b|moulin/i.test(s)
+                ? 'recup'
+                : null;
+  return { f: z ? [...K.ZV[z][1]] : null };
+}
+/* Le sport d'une séance, lu dans son titre ou au début de ses étapes. */
+export function sportOf(title, text = '') {
+  const t = title || '',
+    b = (text || '').trim(),
+    bike = /v[ée]lo|home[\s-]?trainer|\bht\b|cyclisme|\bbike\b/i,
+    swim = /natation|piscine|\bnage|eau libre|\bswim/i,
+    first = /^(?:v[ée]lo|home[\s-]?trainer|ht\b|cyclisme|natation|piscine|nage)/i;
+  // « Footing après le vélo » reste une course.
+  if (/^(footing|course|\bcap\b|run)/i.test(t)) return null;
+  const x = swim.test(t) || (first.test(b) && swim.test(b.slice(0, 12))) ? 'natation' : bike.test(t) || first.test(b) ? 'velo' : null;
+  return x && { sport: x, ...(x === 'velo' && /home[\s-]?trainer|\bht\b/i.test(t + ' ' + b.slice(0, 20)) ? { ht: true } : {}) };
 }
 function paceOf(s, c) {
   let r = s.match(new RegExp(`(?<![\\d:])${PC}\\s*(?:-|à|et)\\s*${PC}(?![\\d:])`));
@@ -117,7 +164,7 @@ export function parseSession(text, c = {}) {
       q = qty(s) || (lap ? { q: warmish ? { m: 3000 } : inRep ? { s: 90 } : { m: 2000 }, i: 0, t: '' } : null);
     if (!q) return null;
     const rest = s.slice(0, q.i) + ' ' + s.slice(q.i + q.t.length),
-      p = paceOf(rest, c),
+      p = c.sport ? null : paceOf(rest, c),
       hr = hrOf(rest);
     const t = /[ée]chauff|warm/i.test(s)
       ? 'warm'
@@ -132,6 +179,12 @@ export function parseSession(text, c = {}) {
             : (p && p[1] < slow) || /\befforts?\b/i.test(s)
               ? 'work'
               : 'easy';
+    if (c.sport) {
+      const a = crossAim(rest, c),
+        hot = a.f ? a.f[0] >= 76 : a.p && c.css ? a.p[0] < c.css * 10 * 1.06 : !!a.p,
+        k = t === 'easy' && (hot || /\befforts?\b/i.test(s)) ? 'work' : t === 'work' && !inRep && !hot && !/effort/i.test(s) ? 'easy' : t;
+      return { t: k, ...q.q, p: a.p || null, ...(a.f ? { f: a.f } : {}), hr, ...(lap ? { lap: true } : {}) };
+    }
     return { t, ...q.q, p: t === 'rec' ? null : p, hr, ...(lap ? { lap: true } : {}) };
   };
   const rep = (n, inner) => {
@@ -161,12 +214,12 @@ export function parseSession(text, c = {}) {
     }
     if ((r = inner.match(/^(\d+)\s*\/\s*(\d+)(?!\s*(?:km|m)\b)/))) {
       const u = x => (x < 10 ? x * 60 : x),
-        p = paceOf(inner.slice(r[0].length), c);
+        a = c.sport ? crossAim(inner.slice(r[0].length), c) : { p: paceOf(inner.slice(r[0].length), c) };
       steps.push(
         (lastRep = {
           rep: Math.min(20, n),
           sets: [
-            { t: 'work', s: u(+r[1]), p, hr: hrOf(inner) },
+            { t: 'work', s: u(+r[1]), p: a.p || null, ...(a.f ? { f: a.f } : {}), hr: hrOf(inner) },
             { t: 'rec', s: u(+r[2]), p: null, hr: null },
           ],
         }),
@@ -246,7 +299,7 @@ export function parseSession(text, c = {}) {
       continue;
     }
     const l = steps.at(-1),
-      p = paceOf(s, c);
+      p = c.sport ? null : paceOf(s, c);
     if (p && l && !l.rep && !l.p) {
       l.p = p;
       if (p[1] < slow && l.t === 'easy') l.t = 'work';
@@ -269,9 +322,16 @@ export function parseSession(text, c = {}) {
   return { steps, bad, notes: [...new Set(notes)] };
 }
 /* La séance écrite dans la langue que parseSession sait relire. */
-export function toText(steps) {
+export function toText(steps, sport) {
   const q = s => (s.lap ? '' : s.m ? (s.m % 1000 ? s.m + ' m' : s.m / 1000 + ' km') : s.s % 60 ? s.s + ' s' : s.s / 60 + ' min'),
-    aim = s => (s.p ? ` à ${fPace(s.p[0])}-${fPace(s.p[1])}` : '') + (s.hr && (!s.p || s.t !== 'work') ? ` ${s.hr[0]}-${s.hr[1]} bpm` : ''),
+    aim = s =>
+      s.f
+        ? ` à ${s.f[0]}-${s.f[1]} %`
+        : sport === 'natation'
+          ? s.p
+            ? ` à ${K.f100(s.p[0])}-${K.f100(s.p[1])}`
+            : ''
+          : (s.p ? ` à ${fPace(s.p[0])}-${fPace(s.p[1])}` : '') + (s.hr && (!s.p || s.t !== 'work') ? ` ${s.hr[0]}-${s.hr[1]} bpm` : ''),
     one = (s, inRep) => {
       const w = { warm: 'échauffement', cool: 'retour au calme', easy: 'facile', rec: 'récup', work: inRep ? '' : 'effort' }[s.t];
       return `${q(s)} ${w}${s.lap ? ' lap' : ''}${aim(s)}`.trim().replace(/ +/g, ' ');
@@ -299,7 +359,26 @@ export const autoTitle = (st, km) => {
         ? 'Sortie longue'
         : 'Footing facile';
 };
+/* Séance de vélo ou de natation écrite en texte. */
+function buildCross(date, title, text, c, kind, sp) {
+  const k = { ...c, sport: sp.sport },
+    r = parseSession(text.replace(/^\s*(v[ée]lo|home[\s-]?trainer|ht|natation|piscine)\s*:?\s*/i, ''), k);
+  if (!r.steps.length) return { bad: [text || title], notes: [] };
+  const suite = /encha[iî]n/i.test(title + ' ' + text),
+    T = K.totals({ ...sp, steps: r.steps }, c),
+    hard = r.steps.some(s => s.t === 'work' || s.sets?.some(x => x.t === 'work'));
+  kind ||= date === c.raceDate ? 'C' : /sortie longue|\bsl\b/i.test(title + ' ' + text) || T.sec >= 9000 ? 'L' : hard ? 'Q' : 'E';
+  const name = (title || '').replace(/^\s*(v[ée]lo|home[\s-]?trainer|ht|natation|piscine)\s*[:,-]\s*/i, '').trim(),
+    w = K.make(sp.sport, kind, (name || K.autoTitle(r.steps, sp, c)).slice(0, 120), '', r.steps, c, {
+      ...(sp.ht ? { ht: true } : {}),
+      ...(suite ? { suite: true } : {}),
+    });
+  w.title = w.title[0].toUpperCase() + w.title.slice(1);
+  return { w: { date, ...w }, bad: r.bad, notes: r.notes };
+}
 export function build(date, title, text, c, kind) {
+  const sp = sportOf(title, text);
+  if (sp) return buildCross(date, title, text, c, kind, sp);
   const r = parseSession(text, c);
   if (!r.steps.length) return { bad: [text || title], notes: [] };
   const T = totals(r.steps, c.ePace || 330),
@@ -321,6 +400,7 @@ export function build(date, title, text, c, kind) {
       steps: r.steps,
       km: +T.km.toFixed(1),
       sec: Math.round(T.sec),
+      ...(/encha[iî]n/i.test(title || '') ? { suite: true } : {}),
     },
     bad: r.bad,
     notes: r.notes,
@@ -806,8 +886,11 @@ export function parsePlan(raw, c) {
       j = hit.o;
     r = {
       workouts: W.map(w => {
-        const T = totals(w.steps, c.ePace || 330);
+        const T = w.sport ? K.totals(w, c) : totals(w.steps, c.ePace || 330);
         return {
+          ...(K.SPORT[w.sport] ? { sport: w.sport, ...(w.ht ? { ht: true } : {}) } : {}),
+          ...(w.suite ? { suite: true } : {}),
+          ...(w.at ? { at: w.at } : {}),
           date: w.date,
           kind: ['E', 'Q', 'L', 'C'].includes(w.kind) ? w.kind : 'E',
           title: w.title || 'Séance',
@@ -845,6 +928,7 @@ export function parsePlan(raw, c) {
 /* Allures du plan importé : celles du niveau actuel, avec les footings réellement prescrits. */
 export function planPaces(ws, base) {
   const E = ws
+    .filter(w => !w.sport)
     .flatMap(w => w.steps)
     .filter(s => s.t === 'easy' && s.p)
     .map(s => s.p);
@@ -853,14 +937,22 @@ export function planPaces(ws, base) {
   return { ...base, E: [mid(0), mid(1)] };
 }
 export const weeksOf = (ws, phases) => {
-  const m = {};
+  const m = {},
+    h = {};
   ws.forEach(w => {
     const k = monday(w.date);
-    m[k] = (m[k] || 0) + w.km;
+    m[k] = (m[k] || 0) + (w.sport ? 0 : w.km);
+    h[k] = (h[k] || 0) + w.sec / 3600;
   });
+  const cross = ws.some(w => w.sport);
   return Object.keys(m)
     .sort()
-    .map(k => ({ monday: k, km: Math.round(m[k]), phase: phases?.find(p => p.monday === k)?.phase || '' }));
+    .map(k => ({
+      monday: k,
+      km: Math.round(m[k]),
+      ...(cross ? { h: Math.round(h[k] * 10) / 10 } : {}),
+      phase: phases?.find(p => p.monday === k)?.phase || '',
+    }));
 };
 export const exportPlan = (p, ws) =>
   JSON.stringify(
@@ -873,7 +965,19 @@ export const exportPlan = (p, ws) =>
       paces: p.paces,
       refText: p.refText,
       weeks_info: p.weeks,
-      workouts: ws.map(({ date, kind, title, why, steps, km, sec }) => ({ date, kind, title, why, steps, km, sec })),
+      workouts: ws.map(({ date, sport, ht, suite, at, kind, title, why, steps, km, sec }) => ({
+        date,
+        sport,
+        ht,
+        suite,
+        at,
+        kind,
+        title,
+        why,
+        steps,
+        km,
+        sec,
+      })),
     },
     null,
     1,
@@ -888,6 +992,10 @@ Règles pour les étapes :
 - Bloc continu : 8 km à 3:55
 - Lignes droites : 6 lignes droites de 100 m
 - Allures en min:s par km, distances en m ou km, durées en min ou s.
+- Vélo, home trainer, natation : commence le titre par le sport. « Vélo : … », « Home trainer : … », « Natation : … ». Sans sport, c'est de la course.
+- À vélo, écris des durées et des % de FTP : 15 min échauffement + 4 x 8 min à 95-100 % récup 4 min + 10 min retour au calme ; ou 3 h à 60-75 %
+- En natation, écris des mètres et des allures en min:s aux 100 m : 400 m échauffement + 8 x 100 m à 1:45 récup 15 s + 200 m retour au calme
+- Séance à faire juste après la précédente le même jour : ajoute « enchaîné » dans son titre, par exemple « Course enchaînée ».
 N'écris pas les jours de repos. Deux séances le même jour : deux lignes avec la même date, et « matin » ou « soir » dans le titre.
 
 Exemple :

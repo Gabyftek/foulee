@@ -7,6 +7,8 @@ import { S, ctx, api, load, bestRef, basePaces, readCtx } from '../lib/state.js'
 import { h, J, today, short, fDate, fTime, pTime, cap, toast, act, icon, sheet, F, opt } from '../lib/ui.js';
 import { go, quiet } from '../lib/nav.js';
 import * as X from '../lib/context.js';
+import { hours, rides } from '../lib/cross.js';
+import { multiForm } from './crossplan.js';
 import { asked, waitLine } from './chat.js';
 import { linked, openClaude, panel } from './parts.js';
 const { fPace, addDays, monday, diffDays } = P;
@@ -22,20 +24,22 @@ const level = () => {
 };
 const others = () => (S.plan ? h('p.small.muted', `« ${S.plan.name} » restera disponible dans tes plans.`) : null);
 export const bars = (wk, old) => {
-  const mx = Math.max(...wk.map(w => w.km), ...(old || []).map(w => w.km), 1);
+  // Un plan multisport se lit en heures.
+  const by = wk.some(w => w.h) ? 'h' : 'km',
+    mx = Math.max(...wk.map(w => w[by]), ...(old || []).map(w => w[by] || 0), 1);
   return h(
     'div.hbs',
     wk.map((w, i) => {
-      const o = old?.[i]?.km;
+      const o = old?.[i]?.[by];
       return h(
         'div.hb.n.small',
         h('span', short(w.monday)),
         h(
           'span.tr',
-          o > w.km ? h('i.was', { w: (o / mx) * 100 + '%' }) : null,
-          h('i', { w: (w.km / mx) * 100 + '%', title: w.phase || null }),
+          o > w[by] ? h('i.was', { w: (o / mx) * 100 + '%' }) : null,
+          h('i', { w: (w[by] / mx) * 100 + '%', title: w.phase || null }),
         ),
-        h('span', w.km + ' km'),
+        h('span', by === 'h' ? hours(w.h * 3600) : w.km + ' km'),
       );
     }),
   );
@@ -49,7 +53,7 @@ const loadNote = km => {
       )
     : null;
 };
-async function done(d, body, msg) {
+export async function done(d, body, msg) {
   await api('plans', body);
   d.close();
   await load();
@@ -80,6 +84,7 @@ export function addPlan() {
       way('flag', 'Choisir un plan prêt', 'Semi en 12 semaines, 5 km, 10 km, marathon', models),
       way('up', 'Importer un plan', 'Fichier, texte collé, tableur ou plan écrit par une IA', () => importForm()),
       way('tune', 'En construire un', 'À partir de ton objectif, de ton chrono et de ton volume', () => planForm()),
+      way('bike', 'Vélo ou triathlon', 'Cyclosportive, triathlon S à XL, home trainer, en heures par semaine', () => multiForm()),
       others(),
     ),
   );
@@ -102,12 +107,32 @@ export function claudeForm() {
     }),
     race = h('div.two', F('Date de la course', date), F('Nom', name, 'Facultatif')),
     aim = F('Temps visé', tgt, 'Facultatif'),
+    hrs = h('input', {
+      type: 'number',
+      min: 2,
+      max: 25,
+      step: 0.5,
+      value:
+        Math.round(([...S.runs, ...rides(S.others)].filter(r => r.date > addDays(t, -28)).reduce((x, r) => x + r.sec, 0) / 14400) * 2) /
+          2 || '',
+    }),
+    time = F('Heures par semaine', hrs, 'Tous sports confondus'),
     key = !!S.claude.coach;
+  let wide = false;
   goal.value = '10k';
   days.value = '4';
   const vis = () => {
-    race.hidden = goal.value === 'forme';
-    aim.hidden = goal.value === 'forme' || goal.value === 'trail';
+    race.hidden = goal.value === 'forme' || goal.value === 'velo';
+    aim.hidden = race.hidden || goal.value === 'trail';
+    const c = !!P.GOALS[goal.value].cross;
+    if (c !== wide) {
+      wide = c;
+      days.replaceChildren(
+        ...(c ? [3, 4, 5, 6, 7, 8, 9, 10] : [2, 3, 4, 5, 6, 7]).map(n => h('option', { value: n }, c ? `${n} séances` : `${n} jours`)),
+      );
+      days.value = c ? '6' : '4';
+    }
+    time.hidden = !c;
   };
   const read = () => {
     const o = {
@@ -117,6 +142,7 @@ export function claudeForm() {
       target: !aim.hidden && tgt.value ? pTime(tgt.value) : null,
       days: +days.value,
       km: +km.value || 0,
+      hours: time.hidden ? 0 : +hrs.value || 0,
       more: more.value.trim(),
     };
     if (!race.hidden && !o.date) throw new Error('Indique la date de ta course, ou choisis « Forme générale ».');
@@ -459,9 +485,7 @@ export function importForm(given, draft) {
           h('summary', 'Voir les séances'),
           h(
             'div.pv',
-            r.workouts.map(w =>
-              h('div', h('b.n', short(w.date)), ' ', h('b', w.title), h('p.small.muted', P.stepLines(w.steps).join(' ; '))),
-            ),
+            r.workouts.map(w => h('div', h('b.n', short(w.date)), ' ', h('b', w.title), h('p.small.muted', X.linesOf(w, ctx).join(' ; ')))),
           ),
         ),
         F('Nom du plan', name),
@@ -662,7 +686,9 @@ export function planForm(o = {}) {
       'select',
       { name: 'goal' },
       o.goal ? null : h('option', { value: '', disabled: true }, 'Choisis ton objectif'),
-      Object.entries(P.GOALS).map(([k, v]) => h('option', { value: k }, v.label)),
+      Object.entries(P.GOALS)
+        .filter(([, v]) => !v.cross)
+        .map(([k, v]) => h('option', { value: k }, v.label)),
     ),
     N = (name, a = {}) => h('input', { name, autocomplete: 'off', ...a });
   goal.value = o.goal || '';

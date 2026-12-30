@@ -7,6 +7,7 @@ import { panel, when } from './parts.js';
 import { activate, setup } from './chat.js';
 import { sourceCard, garminForm, sync } from './source.js';
 import { fitOf, TASK } from '../lib/context.js';
+import { levelsCard } from './cross.js';
 import { cityForm } from './sky.js';
 import { personInfo, sharePanel } from './people.js';
 import { shoePanel } from './shoes.js';
@@ -284,6 +285,7 @@ export function vSet() {
       'div.grid',
       h('div.c6', { id: 'claude' }, claudeCard('')),
       notifCard('c6'),
+      levelsCard('c6'),
       panel(
         'Tes sorties',
         null,

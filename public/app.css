@@ -4384,3 +4384,22 @@ main > .its .it {
 .chg .new :is(.muted, .lb) {
   color: var(--ink);
 }
+
+/* Vélo et natation : petite icône du sport devant le détail d'une séance. */
+.it small .i,
+.day small .i {
+  width: 16px;
+  height: 16px;
+  margin: 0 5px 0 0;
+  vertical-align: -3px;
+  display: inline-block;
+}
+/* Un choix trop long pour le téléphone défile sur le côté. */
+.segx {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.segx::-webkit-scrollbar {
+  display: none;
+}

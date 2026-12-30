@@ -1,16 +1,18 @@
 // Accueil : séance du jour, conseil, mot de Claude, volume et tendances.
 import * as P from '../lib/plan.js';
 import * as A from '../lib/analysis.js';
-import { S, D, ctx, M, api, ev, wOn } from '../lib/state.js';
+import * as K from '../lib/cross.js';
+import { S, D, ctx, M, all, api, ev, lead } from '../lib/state.js';
 import { h, J, today, short, fDate, fTime, cap, nf, act, icon, toast, table } from '../lib/ui.js';
 import { lines, legend, donut, ring } from '../lib/charts.js';
 import { open, quiet, week, render } from '../lib/nav.js';
-import { RACES, KIND } from '../lib/context.js';
+import { RACES, KIND, linesOf } from '../lib/context.js';
 import { guide, sets, gymWeek } from './gym.js';
 import { line as gymLine } from '../lib/gym.js';
 import { pop } from '../lib/motion.js';
 import { panel, KC, profile, facts, sendBtn, watchNote, runFacts, claudeText, dayItems, itemRow } from './parts.js';
 import { activate, asked, waitLine } from './chat.js';
+import { crossHero, hoursPanel } from './cross.js';
 import { addPlan, draftPanel } from './addplan.js';
 import { sourceCard, connectForm, garminForm, sync } from './source.js';
 import { skyLine } from './sky.js';
@@ -19,31 +21,39 @@ import { metricCards } from './metrics.js';
 import { coachPanel, coachAsks, cueLine } from './coach.js';
 const { fPace, fKm, addDays, diffDays, monday } = P;
 
+/* La personne mélange-t-elle les sports en ce moment ? */
+const multi = () => S.cross.length > 0 || K.rides(S.others).filter(r => r.date > addDays(today(), -28)).length >= 2;
 /* La semaine en sept couloirs : hauteur selon les kilomètres, couleur selon le type, plein quand c'est couru. */
 function strip() {
   const t = today(),
     m = monday(t),
+    // Avec du vélo ou de la natation, la semaine se compte en minutes plutôt qu'en kilomètres.
+    mixed = multi(),
+    of = x => (mixed ? x.sec / 60 : x.km),
     D7 = Array.from({ length: 7 }, (_, i) => {
       const d = addDays(m, i),
-        W = S.workouts.filter(w => w.date === d && !w.skipped);
+        W = all().filter(w => w.date === d && !w.skipped),
+        R = [...S.runs, ...(mixed ? K.rides(S.others) : [])].filter(r => r.date === d);
       return {
         d,
-        w: wOn(d),
-        goal: W.reduce((x, w) => x + w.km, 0),
-        km: S.runs.filter(r => r.date === d).reduce((x, r) => x + r.km, 0),
+        w: lead(d),
+        goal: W.reduce((x, w) => x + of(w), 0),
+        km: R.reduce((x, r) => x + of(r), 0),
         L: dayItems(d).filter(x => !x.off),
       };
     }),
     goal = D7.reduce((x, y) => x + y.goal, 0),
     done = D7.reduce((x, y) => x + y.km, 0),
-    mx = Math.max(12, ...D7.map(x => Math.max(x.goal, x.km))),
+    mx = Math.max(mixed ? 60 : 12, ...D7.map(x => Math.max(x.goal, x.km))),
     gym = gymWeek(m);
   return h(
     'section.strip',
     { 'aria-label': 'Ta semaine' },
     h(
       'div.sk',
-      h('p', h('b.n', nf(done, 1)), h('span.muted', goal ? ` sur ${Math.round(goal)} km cette semaine` : ' km cette semaine')),
+      mixed
+        ? h('p', h('b.n', K.hours(done * 60)), h('span.muted', goal ? ` sur ${K.hours(goal * 60)} cette semaine` : ' cette semaine'))
+        : h('p', h('b.n', nf(done, 1)), h('span.muted', goal ? ` sur ${Math.round(goal)} km cette semaine` : ' km cette semaine')),
       gym.n ? h('p.sk-g', h('i.b-ye'), `Renfo ${gym.did} sur ${gym.n}`) : null,
       h('button.link.flush', { type: 'button', onclick: () => week(m) }, 'Bilan'),
     ),
@@ -65,7 +75,17 @@ function strip() {
             'aria-label': `${fDate(x.d)} : ${x.L.length ? x.L.map(y => `${y.title}${y.ok ? ', fait' : ''}`).join(' ; ') : 'repos'}`,
             onclick: e => open(x.d, e.currentTarget),
           },
-          h('span.n.ln-k', x.km ? nf(x.km) : x.goal ? nf(x.goal) : ''),
+          h(
+            'span.n.ln-k',
+            (v =>
+              !v
+                ? ''
+                : !mixed
+                  ? nf(v)
+                  : v < 60
+                    ? Math.round(v) + '′'
+                    : `${Math.floor(Math.round(v) / 60)}h${String(Math.round(v) % 60).padStart(2, '0')}`)(x.km || x.goal),
+          ),
           lane,
           h(
             'span.ln-s',
@@ -92,6 +112,7 @@ const also = (d, key) => {
     : null;
 };
 function hero(w, d) {
+  if (w?.sport && !w.skipped) return crossHero(w, d, also(d, w.id));
   if (w && !w.skipped) {
     const r = ev(w);
     return h(
@@ -144,7 +165,9 @@ function hero(w, d) {
     );
   }
   const runs = S.runs.filter(r => r.date === d),
-    nx = S.workouts.find(x => x.date > d && !x.skipped);
+    nx = all()
+      .filter(x => x.date > d && !x.skipped)
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))[0];
   if (!S.plan)
     return h(
       'section.panel.hero',
@@ -169,8 +192,8 @@ function hero(w, d) {
     nx
       ? [
           h('p.lb', { cls: 'top' }, `Prochaine séance, ${fDate(nx.date, { weekday: 'long', day: 'numeric', month: 'long' })}`),
-          h('p', h('b', nx.title), `, ${fKm(nx.km)}`),
-          skyLine(nx.date),
+          h('p', h('b', nx.title), `, ${nx.sport ? `${K.sportName(nx).toLowerCase()}, ${K.size(nx)}` : fKm(nx.km)}`),
+          nx.ht || nx.sport === 'natation' ? null : skyLine(nx.date),
           profile(nx),
           h(
             'div.row',
@@ -185,12 +208,12 @@ function hero(w, d) {
 function advicePanel(w) {
   const t = today(),
     dl = S.daily[t],
-    y = wOn(addDays(t, -1)),
+    y = lead(addDays(t, -1)),
     ran = w && M[w.id],
     a = A.advice({
       feel: dl?.feel,
       daily: dl,
-      ratio: dl?.load ?? A.loadRatio(S.runs, t, ctx.lthr),
+      ratio: dl?.load ?? A.loadRatio(K.loads(S, ctx), t, ctx.lthr),
       workout: w && !w.skipped ? w : null,
       yesterdayHard: !!(y && M[y.id] && y.kind !== 'E'),
     }),
@@ -252,7 +275,7 @@ function advicePanel(w) {
                 'button.btn',
                 {
                   onclick: act(async () => {
-                    await api('workouts/save', { workout: P.lighten(w, ctx.ePace) });
+                    await api('workouts/save', { workout: w.sport ? K.lighten(w, ctx) : P.lighten(w, ctx.ePace) });
                     await quiet();
                     toast('Séance allégée.', {
                       label: 'Annuler',
@@ -375,6 +398,7 @@ export function intensity(runs, sub, cls) {
     ),
   );
 }
+export { multi };
 export const last28 = () => S.runs.filter(r => r.date >= addDays(today(), -27));
 export function goalPanel(cls) {
   const c = S.user.profile.coros,
@@ -420,7 +444,10 @@ export function goalPanel(cls) {
   );
 }
 function lastPanel(cls) {
-  const w = S.workouts.filter(x => M[x.id]).at(-1);
+  const w = all()
+    .filter(x => M[x.id])
+    .sort((a, b) => (M[a.id].date < M[b.id].date ? -1 : 1))
+    .at(-1);
   if (!w) {
     const r = S.runs.at(-1);
     return r
@@ -442,7 +469,7 @@ function lastPanel(cls) {
       'div.trio',
       e.C.map(c => h('div', ring(c.v, c.tone, 'sm', c.name), h('b', c.name), h('span.small.muted.n', c.real))),
     ),
-    h('button.btn.wide', { onclick: x => open(w.date, x.currentTarget.closest('.panel')) }, "Voir l'évaluation"),
+    h('button.btn.wide', { onclick: x => open(w.date, x.currentTarget.closest('.panel'), w.id) }, "Voir l'évaluation"),
   );
 }
 /* Dernier commentaire de Claude, ou l'invitation à le relier. */
@@ -453,7 +480,7 @@ function claudePanel(cls) {
   if (recent) {
     const wk = c.k[0] === 's',
       d = c.k.slice(2),
-      w = S.workouts.find(x => M[x.id]?.date === d);
+      w = all().find(x => M[x.id]?.date === d);
     return panel(
       c.src === 'proche' ? `L’avis de ${c.body.de}` : wk ? 'Le bilan du coach' : 'L’avis du coach',
       wk ? `Semaine du ${short(d)}` : `${w ? w.title + ', ' : ''}${fDate(d, { weekday: 'long', day: 'numeric', month: 'long' })}`,
@@ -520,17 +547,17 @@ function claudePanel(cls) {
 }
 export function proposals(cls) {
   return S.proposals.map(p => {
-    const w = p.avant && S.workouts.find(x => x.id === p.avant.id),
+    const w = p.avant && all().find(x => x.id === p.avant.id),
       say = {
         remplacer: 'Changer la séance',
-        ajouter: 'Ajouter une course',
+        ajouter: 'Ajouter une séance',
         repos: 'Prendre un repos',
         deplacer: 'Déplacer la séance',
         renfo: 'Ajouter du renforcement',
       }[p.action],
       add = p.action === 'ajouter' || p.action === 'renfo',
       had = dayItems(p.date).filter(x => !x.off),
-      there = p.vers && S.workouts.filter(x => x.date === p.vers),
+      there = p.vers && all().filter(x => x.date === p.vers),
       reply = ok =>
         act(async () => {
           await api('proposals', { id: p.id, ok });
@@ -545,7 +572,7 @@ export function proposals(cls) {
       h(
         'div.chg',
         w
-          ? h('div', h('span.lb', 'Actuellement'), h('b', w.title), h('span.small.muted.n', fKm(w.km)))
+          ? h('div', h('span.lb', 'Actuellement'), h('b', w.title), h('span.small.muted.n', K.size(w)))
           : h('div', h('span.lb', add && had.length ? 'Déjà prévu' : 'Actuellement'), h('b', had.map(x => x.title).join(', ') || 'Repos')),
         h(
           'div.new',
@@ -553,7 +580,7 @@ export function proposals(cls) {
           p.action === 'renfo'
             ? [h('b', p.apres.title), h('span.small.muted', `${p.apres.min} min. ${p.apres.items.map(gymLine).join(' ; ')}`)]
             : p.action === 'remplacer' || p.action === 'ajouter'
-              ? [h('b', p.apres.title), h('span.small.muted', `${fKm(p.apres.km)}. ${P.stepLines(p.apres.steps).join(' ; ')}`)]
+              ? [h('b', p.apres.title), h('span.small.muted', `${K.size(p.apres)}. ${linesOf(p.apres, ctx).join(' ; ')}`)]
               : p.action === 'repos'
                 ? h('b', 'Repos')
                 : [
@@ -575,7 +602,7 @@ export function proposals(cls) {
 }
 export function vToday() {
   const t = today(),
-    w = wOn(t),
+    w = lead(t),
     ask = coachAsks(),
     M_ = metricCards(),
     err = S.link?.error;
@@ -621,7 +648,7 @@ export function vToday() {
       ask ? null : coachPanel('c12'),
       claudePanel('c12'),
       !S.link && !S.runs.length ? panel('Relie tes sorties', null, 'c12', sourceCard()) : null,
-      S.runs.length ? [volume(10, 'c8'), lastPanel('c4')] : null,
+      S.runs.length || S.others.length ? [multi() ? hoursPanel(10, 'c8') : volume(10, 'c8'), lastPanel('c4')] : null,
     ),
   ];
 }

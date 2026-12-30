@@ -3,8 +3,9 @@ import { load } from './claude.js';
 import { Fail } from './util.js';
 import { agreed, recent } from './avis.js';
 import { evaluate } from '../public/lib/analysis.js';
-import { stepLines, addDays, monday } from '../public/lib/plan.js';
-import { fitOf } from '../public/lib/context.js';
+import { every, size, actSize } from '../public/lib/cross.js';
+import { addDays, monday } from '../public/lib/plan.js';
+import { fitOf, linesOf } from '../public/lib/context.js';
 
 const round = x => Math.round(x * 10) / 10;
 export async function view(env, u, me) {
@@ -34,16 +35,26 @@ export async function view(env, u, me) {
         .slice(-5)
         .map(l => ({ d: l.d, t: l.t })),
     };
-    out.workouts = S.workouts.map(w => {
+    out.workouts = every(S).map(w => {
       const m = D.M[w.id];
       return {
         date: w.date,
         title: w.title,
         kind: w.kind,
-        km: w.km,
+        km: w.sport ? 0 : w.km,
+        ...(w.sport ? { sport: w.sport, size: size(w) } : {}),
         skipped: !!w.skipped,
-        ...(w.date >= addDays(today, -7) && w.date <= addDays(today, 14) ? { steps: stepLines(w.steps) } : {}),
-        ...(m ? { did: { date: m.date, km: round(m.act.km), score: evaluate(w, m.act, D.ctx).all } } : {}),
+        ...(w.date >= addDays(today, -7) && w.date <= addDays(today, 14) ? { steps: linesOf(w, D.ctx) } : {}),
+        ...(m
+          ? {
+              did: {
+                date: m.date,
+                km: w.sport ? 0 : round(m.act.km),
+                ...(w.sport ? { size: actSize(m.act) } : {}),
+                score: evaluate(w, m.act, D.ctx).all,
+              },
+            }
+          : {}),
       };
     });
     const W = {};

@@ -1,5 +1,6 @@
 // Rapprochement prévu / réalisé, notes, conseil du jour et tendances. Module pur.
 import { addDays, diffDays, monday, totals, flat, stepText, hrEasy, fPace, fKm, fNum } from './plan.js';
+import { evaluate as evalCross } from './cross.js';
 const sum = (a, f) => a.reduce((t, x) => t + (f(x) || 0), 0);
 const paced = w => w.steps.some(s => (s.t === 'work' && s.p) || s.sets?.some(x => x.t === 'work' && x.p));
 const wavg = (a, f, w) => {
@@ -146,6 +147,7 @@ function hrWork(w, T, ctx) {
   return r && r.map(x => Math.round(x * ctx.lthr));
 }
 export function evaluate(w, a, ctx) {
+  if (w.sport) return evalCross(w, a, ctx);
   const T = totals(w.steps, ctx.ePace),
     C = [],
     P = paced(w) && w.kind !== 'E',
@@ -279,6 +281,7 @@ function efforts(w, a, T) {
 }
 /* Chaque répétition prévue face aux tours courus. Les tours automatiques qui se suivent sont regroupés. */
 export function reps(w, a, ctx) {
+  if (w.sport) return null;
   const T = totals(w.steps, ctx.ePace);
   if (!paced(w) || w.kind === 'E') return null;
   const ef = efforts(w, a, T);

@@ -173,6 +173,23 @@ export function activity(x) {
     meta,
   };
 }
+/* Détails d'une sortie à vélo ou d'une nage, déjà présents dans la liste de Garmin. */
+function crossMeta(x) {
+  const k = garminKind(x.activityType?.typeKey || '');
+  if (k !== 'velo' && k !== 'natation') return {};
+  const m = {
+    hrmax: round(x.maxHR),
+    up: round(x.elevationGain),
+    pw: round(x.avgPower),
+    np: round(x.normPower),
+    ftp: x.normPower > 0 && x.intensityFactor > 0.4 ? Math.round(x.normPower / x.intensityFactor) : 0,
+    cad: round(x.averageBikingCadenceInRevPerMinute),
+    swolf: round(x.averageSwolf),
+    load: round(x.activityTrainingLoad),
+    ...(/indoor|virtual/.test(x.activityType?.typeKey || '') && k === 'velo' ? { ht: true } : {}),
+  };
+  return { ...Object.fromEntries(Object.entries(m).filter(e => e[1])), at: 1 };
+}
 const valid = r => /^gar-\d+$/.test(r.id) && isDate(r.date) && r.start > 0 && r.km > 0 && r.km < 500 && r.sec > 0 && r.sec < 4e5;
 
 /* Lit les sorties entre deux dates, les enregistre, et renvoie les jours où une sortie vient d'apparaître. */
@@ -220,10 +237,16 @@ async function pull(env, user, cl, a, b) {
     );
   }
   if (db.length) await env.DB.batch(db);
-  // Les autres sports ne doivent jamais empêcher les courses d'arriver. La première fois, on remonte six mois.
+  // Les autres sports ne doivent jamais empêcher les courses d'arriver. La première fois, on remonte un an.
   try {
-    if (!(await env.DB.prepare('SELECT 1 FROM others WHERE user_id=? AND source=? LIMIT 1').bind(user.id, 'garmin').first()))
-      a = [a, addDays(b, -180)].sort()[0];
+    if (
+      !(await env.DB.prepare(
+        `SELECT 1 FROM others o LEFT JOIN othermeta m ON m.user_id=o.user_id AND m.id=o.id WHERE o.user_id=? AND o.source='garmin' GROUP BY o.user_id HAVING SUM(o.kind IN ('velo','natation'))=0 OR COUNT(m.id)>0`,
+      )
+        .bind(user.id)
+        .first())
+    )
+      a = [a, addDays(b, -365)].sort()[0];
     const L = [];
     let end = false;
     for (let start = 0; start < 400 && !end; start += 100) {
@@ -242,6 +265,7 @@ async function pull(env, user, cl, a, b) {
       L.map(x => ({
         ...activity(x),
         kind: garminKind(x.activityType?.typeKey || ''),
+        meta: crossMeta(x),
         run: /run/.test(x.activityType?.typeKey || ''),
       })).filter(x => !x.run && !mine.has(x.id)),
       end,

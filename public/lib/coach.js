@@ -2,8 +2,9 @@
 // Il ne change jamais rien seul : la personne accepte ou refuse.
 import * as P from './plan.js';
 import * as A from './analysis.js';
+import * as K from './cross.js';
 import { scaled, words, redo, capWeeks } from './plantools.js';
-const { addDays, diffDays, monday, fPace, fKm, fDay } = P;
+const { addDays, diffDays, monday, fPace, fDay } = P;
 const HARD = w => w.kind !== 'E',
   mean = a => a.reduce((x, y) => x + y, 0) / a.length,
   sum = (a, f) => a.reduce((t, x) => t + f(x), 0),
@@ -36,7 +37,7 @@ const changed = (S, ws) =>
     w =>
       !same(
         w,
-        S.workouts.find(x => x.id === w.id),
+        K.every(S).find(x => x.id === w.id),
       ),
   );
 
@@ -97,7 +98,8 @@ function pain(S, X, today) {
 }
 /* Une coupure d'une semaine ou plus : reprise en douceur. */
 function comeback(S, X, today, F) {
-  const D = [...new Set(S.runs.map(r => r.date))].sort();
+  // Du vélo ou de la natation entre-temps : ce n'est pas une coupure.
+  const D = [...new Set([...S.runs, ...K.rides(S.others)].map(r => r.date))].sort();
   if (!D.length) return null;
   let from = D.at(-1),
     gap = diffDays(from, F.known < today ? addDays(F.known, 1) : today);
@@ -129,7 +131,7 @@ function tired(S, X, today, F) {
   const why = [];
   let pts = 0;
   const hit = (n, t) => ((pts += n), why.push(t)),
-    ratio = S.daily[today]?.load ?? A.loadRatio(S.runs, today, X.ctx.lthr),
+    ratio = S.daily[today]?.load ?? A.loadRatio(K.loads(S, X.ctx), today, X.ctx.lthr),
     last = Array.from({ length: 5 }, (_, i) => S.daily[addDays(today, -i)]).filter(Boolean),
     low = last.filter(d => d.hrvState === 'low').length,
     heavy = last.filter(d => d.feel && ((d.feel.legs && d.feel.legs <= 2) || (d.feel.energy && d.feel.energy <= 2))).length,
@@ -145,7 +147,10 @@ function tired(S, X, today, F) {
   if (pts < 3) return null;
   const to = addDays(today, 6),
     L = ahead(S, X, today, to),
-    ws = L.map(w => (HARD(w) ? lighter(w, X) : shorter(w, 0.8, X)));
+    side = (S.cross || []).filter(
+      w => w.date >= today && w.date <= to && !w.skipped && w.kind !== 'C' && !X.M[w.id] && !/allégé/.test(w.title),
+    ),
+    ws = [...L.map(w => (HARD(w) ? lighter(w, X) : shorter(w, 0.8, X))), ...side.map(w => K.lighten(w, X.ctx))];
   return {
     k: 'fatigue:' + monday(today),
     kind: 'fatigue',
@@ -449,8 +454,8 @@ export function coachText(S, X, today) {
   if (!r) return '';
   if (!r.prop) return `Avis du coach automatique de Foulée : ${r.title}. ${r.text}`;
   const L = r.prop.ws.slice(0, 8).map(w => {
-    const o = S.workouts.find(x => x.id === w.id);
-    return `- ${o.date} « ${o.title} » ${fKm(o.km)} → ${w.skipped ? 'repos' : `${w.date} « ${w.title} » ${fKm(w.km)}`}`;
+    const o = K.every(S).find(x => x.id === w.id);
+    return `- ${o.date} « ${o.title} » ${K.size(o)} → ${w.skipped ? 'repos' : `${w.date} « ${w.title} » ${K.size(w)}`}`;
   });
   return `Le coach automatique de Foulée propose, sans réponse pour l'instant : ${r.prop.title}. ${r.prop.why.join(' ')}\n${L.join('\n')}`;
 }

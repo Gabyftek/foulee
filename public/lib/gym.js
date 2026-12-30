@@ -288,6 +288,7 @@ export const SPORTS = {
   renfo: 'Renforcement',
   velo: 'Vélo',
   natation: 'Natation',
+  tri: 'Triathlon',
   marche: 'Marche',
   rando: 'Randonnée',
   ski: 'Ski',
@@ -299,33 +300,37 @@ export const corosKind = c =>
     ? 'velo'
     : c === 300 || c === 301
       ? 'natation'
-      : c === 400 || c === 402 || c === 800 || c === 801
-        ? 'renfo'
-        : c === 900
-          ? 'marche'
-          : c === 104 || c === 105
-            ? 'rando'
-            : c >= 500 && c < 600
-              ? 'ski'
-              : c === 904 || c === 905
-                ? 'yoga'
-                : 'autre';
+      : c === 10000 || c === 10001
+        ? 'tri'
+        : c === 400 || c === 402 || c === 800 || c === 801
+          ? 'renfo'
+          : c === 900
+            ? 'marche'
+            : c === 104 || c === 105
+              ? 'rando'
+              : c >= 500 && c < 600
+                ? 'ski'
+                : c === 904 || c === 905
+                  ? 'yoga'
+                  : 'autre';
 export const garminKind = k =>
   /cycling|biking|bmx|bike/.test(k)
     ? 'velo'
     : /swim/.test(k)
       ? 'natation'
-      : /strength|hiit|bouldering|climbing|indoor_cardio/.test(k)
-        ? 'renfo'
-        : /hiking|mountaineering/.test(k)
-          ? 'rando'
-          : /walking/.test(k)
-            ? 'marche'
-            : /ski|snow/.test(k)
-              ? 'ski'
-              : /yoga|pilates/.test(k)
-                ? 'yoga'
-                : 'autre';
+      : /multi_sport|triathlon/.test(k)
+        ? 'tri'
+        : /strength|hiit|bouldering|climbing|indoor_cardio/.test(k)
+          ? 'renfo'
+          : /hiking|mountaineering/.test(k)
+            ? 'rando'
+            : /walking/.test(k)
+              ? 'marche'
+              : /ski|snow/.test(k)
+                ? 'ski'
+                : /yoga|pilates/.test(k)
+                  ? 'yoga'
+                  : 'autre';
 /* Une séance de renfo est faite si elle est validée, ou si la montre en a enregistré une ce jour-là (une par séance). */
 export function gymDone(gym, others) {
   const out = {},

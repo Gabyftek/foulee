@@ -8,7 +8,7 @@ import { parseFit, readFiles } from '../lib/fit.js';
 import { slug } from '../lib/route.js';
 import { map } from '../lib/map.js';
 import { panel } from './parts.js';
-const { fPace, fKm } = P;
+const { fKm } = P;
 const ready = {}, // sorties déjà lues pendant cette visite
   look = { view: 'temps', win: '15', flat: 'reel' }; // réglages gardés d'une sortie à l'autre
 let pick = null; // sortie choisie quand il y en a plusieurs le même jour
@@ -27,7 +27,9 @@ async function read(r) {
   return (ready[r.id] = t);
 }
 export function tracePanel(date, cls, ids) {
-  const L = S.runs.filter(r => r.date === date && (!ids || ids.includes(r.id))).sort((a, b) => b.km - a.km);
+  const L = [...S.runs.filter(r => !r.of), ...S.others.filter(o => o.kind === 'velo' || (o.kind === 'natation' && o.meta?.sport === 301))]
+    .filter(r => r.date === date && (!ids || ids.includes(r.id)))
+    .sort((a, b) => b.km - a.km);
   if (!L.length) return null;
   const r = L.find(x => x.id === pick) || L[0],
     body = h('div.trc'),
@@ -63,6 +65,13 @@ export function tracePanel(date, cls, ids) {
   );
 }
 function explorer(t, r) {
+  // À vélo on lit une vitesse, en course une allure.
+  const bike = r.kind === 'velo',
+    swim = r.kind === 'natation',
+    fPace = bike ? x => nf(3600 / x, 1) : swim ? x => P.fPace(x / 10) : P.fPace,
+    word = bike ? 'Vitesse' : 'Allure',
+    unit = bike ? 'km/h' : swim ? '/100 m' : '/km';
+  if (bike || swim) look.flat = 'reel';
   const n = t.m.length - 1,
     end = t.m[n],
     box = t.at ? h('div.map.trc-m') : null,
@@ -113,7 +122,7 @@ function explorer(t, r) {
         h('b', `À ${nf(t.m[cur] / 1000, 2)} km, après ${fTime(t.s[cur])}`),
         h(
           'dl',
-          cell(look.flat === 'plat' ? 'Allure à plat' : 'Allure', pace[cur] ? fPace(pace[cur]) : 'arrêt', 'cy'),
+          cell(look.flat === 'plat' ? 'Allure à plat' : word, pace[cur] ? fPace(pace[cur]) : 'arrêt', 'cy'),
           hr ? cell('FC', hr[cur] ? Math.round(hr[cur]) + ' bpm' : '–', 'or') : null,
           t.alt ? cell('Altitude', t.alt[cur] == null ? '–' : Math.round(t.alt[cur]) + ' m') : null,
           g != null ? cell('Pente', `${g > 0 ? '+' : ''}${nf(g, 1)} %`) : null,
@@ -127,8 +136,8 @@ function explorer(t, r) {
           'dl',
           cell('Distance', x.m >= 1000 ? nf(x.m / 1000, 2) + ' km' : Math.round(x.m) + ' m'),
           cell('Durée', fTime(x.s)),
-          cell('Allure', x.pace ? fPace(x.pace) : '–', 'cy'),
-          t.alt && x.gap ? cell('À plat', fPace(x.gap)) : null,
+          cell(word, x.pace ? fPace(x.pace) : '–', 'cy'),
+          t.alt && x.gap && !bike && !swim ? cell('À plat', fPace(x.gap)) : null,
           x.hr ? cell('FC', `${x.hr} bpm, max ${x.max}`, 'or') : null,
           t.alt ? cell('Dénivelé', `+${x.up} m, −${x.down} m`) : null,
         ),
@@ -184,7 +193,7 @@ function explorer(t, r) {
           v: () => pace,
           c: 'cy',
           H: 150,
-          l: look.flat === 'plat' ? 'Allure à plat (/km)' : 'Allure (/km)',
+          l: look.flat === 'plat' ? 'Allure à plat (/km)' : `${word} (${unit})`,
           f: fPace,
           inv: true,
           pad: 6,
@@ -413,7 +422,7 @@ function explorer(t, r) {
           h(
             'text.ttl',
             { x: W - R, y: H - 4, 'text-anchor': 'end' },
-            look.flat === 'plat' ? 'Allure à plat, plus vite à droite' : 'Allure, plus vite à droite',
+            look.flat === 'plat' ? 'Allure à plat, plus vite à droite' : `${word}, plus vite à droite`,
           ),
         ],
         sx = [5, 10, 15, 20, 30, 60, 120].find(s => (px[1] - px[0]) / s <= W / 70) || 120;

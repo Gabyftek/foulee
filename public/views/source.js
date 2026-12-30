@@ -17,7 +17,7 @@ export function connectForm() {
         'ul.dots',
         [
           'Tes sorties de course : date, distance, durée, fréquence cardiaque, tours et météo',
-          'Tes autres sports (vélo, natation, renforcement…) : date, durée, distance et fréquence cardiaque moyenne',
+          'Tes autres sports (vélo, natation, renforcement…) : date, durée, distance, fréquence cardiaque, puissance, dénivelé et tours',
           'Ta forme : VO2max, seuil, charge, récupération et records',
           'Tes nuits : VFC, durée de sommeil et fréquence cardiaque de repos',
         ].map(x => h('li', x)),
@@ -194,11 +194,14 @@ export async function sync(force) {
 async function laps() {
   if (busy || !S.link) return;
   const src = S.link.src,
-    need = S.runs.some(
-      r =>
-        r.source === src &&
-        ((!r.laps && r.date >= addDays(today(), -90)) || (src === 'coros' && !r.meta?.at && r.date >= addDays(today(), -21))),
-    );
+    need =
+      (src === 'coros' && S.others.some(o => ['velo', 'natation', 'tri'].includes(o.kind) && o.meta?.sport && !o.meta.at)) ||
+      S.runs.some(
+        r =>
+          !r.of &&
+          r.source === src &&
+          ((!r.laps && r.date >= addDays(today(), -90)) || (src === 'coros' && !r.meta?.at && r.date >= addDays(today(), -21))),
+      );
   if (!need) return;
   busy = true;
   pill(true);

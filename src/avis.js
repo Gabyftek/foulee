@@ -18,7 +18,7 @@ const member = async (env, id) => {
 async function file(env, x) {
   const L = await load(env, x),
     { S } = L;
-  S.workouts.forEach(w => {
+  [...S.workouts, ...S.cross].forEach(w => {
     w.rpe = w.note = null;
     w.why = '';
   });

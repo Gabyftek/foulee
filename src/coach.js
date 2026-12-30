@@ -122,13 +122,13 @@ export async function askChat(env, u, b) {
 export async function askComment(env, u, b) {
   const { S, D } = await load(env, u);
   if (b.week) {
-    if (!isDay(b.week) || monday(b.week) !== b.week || !S.runs.some(r => r.date >= b.week && r.date <= addDays(b.week, 6)))
+    if (!isDay(b.week) || monday(b.week) !== b.week || !X.active(S, b.week))
       throw new Fail(400, "Il n'y a pas de sortie cette semaine-là.");
     return request(env, u.id, 'week', b.week);
   }
   if (!isDay(b.date)) throw new Fail(400, 'Date incorrecte.');
   const d = X.dayOf(S, D, b.date);
-  if (!d.act) throw new Fail(400, "Il n'y a pas de sortie à commenter ce jour-là.");
+  if (!d.act && !X.did(S, d.date)) throw new Fail(400, "Il n'y a pas de sortie à commenter ce jour-là.");
   return request(env, u.id, 'comment', d.date);
 }
 export async function askPlan(env, u, b) {
@@ -137,8 +137,9 @@ export async function askPlan(env, u, b) {
       goal: GOALS[b.goal] ? b.goal : 'forme',
       name: text(b.name, 60, 'Nom'),
       date: isDay(b.date) ? b.date : null,
-      target: b.target > 600 && b.target < 40000 ? Math.round(b.target) : null,
-      days: Math.max(2, Math.min(7, b.days | 0 || 4)),
+      target: b.target > 600 && b.target < 70000 ? Math.round(b.target) : null,
+      days: Math.max(2, Math.min(GOALS[b.goal]?.cross ? 12 : 7, b.days | 0 || 4)),
+      hours: Math.max(0, Math.min(30, Math.round(+b.hours || 0))),
       km: Math.max(0, Math.min(250, Math.round(+b.km || 0))),
       more: text(b.more, 1200, 'Précisions'),
     };
@@ -227,9 +228,9 @@ export async function pending(env, u) {
   if (chat.length) {
     const a = chat.at(-1),
       talk = S.chat.slice(-16).map(m => `${m.role === 'user' ? 'La personne' : 'Toi'}${m.day ? ` (séance du ${m.day})` : ''} : ${m.text}`),
-      day = a.k || S.runs.filter(r => r.date <= today).at(-1)?.date;
+      day = a.k || X.lastDay(S, today);
     out.push(
-      `# Demande ${a.id} : répondre à son dernier message\nTermine par repondre avec demande=${a.id}. Une seule réponse, même si plusieurs messages attendent.\n\n## Votre discussion\n${talk.join('\n')}${day ? `\n\n## ${a.k ? 'La séance dont on parle' : 'Sa dernière journée courue'}${file(day)}` : ''}`,
+      `# Demande ${a.id} : répondre à son dernier message\nTermine par repondre avec demande=${a.id}. Une seule réponse, même si plusieurs messages attendent.\n\n## Votre discussion\n${talk.join('\n')}${day ? `\n\n## ${a.k ? 'La séance dont on parle' : 'Sa dernière journée de sport'}${file(day)}` : ''}`,
     );
   }
   for (const a of L) {

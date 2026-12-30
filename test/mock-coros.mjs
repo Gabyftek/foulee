@@ -50,6 +50,7 @@ const T = {
         [day(2), 'Strength', 'Salle', 402, 'Sets: 14', 2400],
         [day(3), 'Cycling', 'Lyon Vélo de route', 200, 'Distance: 32.18 km', 4887],
         [day(40), 'Pool Swim', 'Piscine', 300, 'Distance: 750 m', 1455],
+        [day(60), 'Triathlon', 'Lac', 10000, 'Distance: 51.5 km', 8600],
       ].filter(x => x[0] >= iso(a.startDate) && x[0] <= iso(a.endDate));
       return (
         `Sport Records (${X.length} records)\n====\n\n` +
@@ -69,6 +70,52 @@ const T = {
     );
   },
   queryActivityLapData: a => {
+    const end = (d, t, x = {}) => ({ type: -1, laps: [{ lapIndex: 1, distance: d, time: t, totalLength: t, ...x }] }),
+      child = (sportType, d, t, x) => ({
+        sportType,
+        lapGroups: [{ type: 2, laps: [{ lapIndex: 1, distance: d, time: t, totalLength: t, ...x }] }, end(d, t, x)],
+      });
+    if (a.sportType === 200) {
+      const L = [900, 480, 240, 480, 240, 480, 240, 600].map((t, i) => ({
+        lapIndex: i + 1,
+        distance: t * 800,
+        time: t,
+        totalLength: t,
+        avgPower: i % 2 ? 285 : 150,
+        avgHr: i % 2 ? 160 : 130,
+        maxHr: 170,
+        elevGain: 40,
+      }));
+      return JSON.stringify({
+        sportType: 200,
+        lapGroups: [{ type: 2, laps: L }, end(3218000, 4887, { avgCadence: 84, maxHr: 170, elevGain: 320 })],
+      });
+    }
+    if (a.sportType === 300)
+      return JSON.stringify({
+        sportType: 300,
+        lapGroups: [
+          {
+            type: 1,
+            laps: Array.from({ length: 33 }, (_, i) =>
+              (i + 1) % 11
+                ? { distance: 2500, time: 27, totalLength: (i + 1) * 27, avgHr: 130, maxHr: 140 }
+                : { distance: 0, time: 27, totalLength: (i + 1) * 27 },
+            ),
+          },
+          end(75000, 1455),
+        ],
+      });
+    if (a.sportType === 10000)
+      return JSON.stringify({
+        sportType: 10000,
+        lapGroups: [],
+        sportDataDetails: [
+          child(301, 150000, 1650, { avgHr: 150 }),
+          child(200, 4000000, 4100, { avgHr: 155, avgPower: 230, np: 240 }),
+          child(100, 1000000, 2500, { avgHr: 168, maxHr: 178 }),
+        ],
+      });
     const r = all.find(x => x.id === a.labelId),
       laps = [];
     const N = Math.floor(r.km);
@@ -131,7 +178,15 @@ const T = {
     `Running personal records\n1 km: 3:20 (2026-03-19, activity 1)\n5 km: 19:40 (${day(120)}, activity 2)\n10 km: 40:55 (${day(90)}, activity 3)\nHalf marathon: 1:31:10 (${day(200)}, activity 4)\nLongest run: 42 km (2025-11-30, activity 5)`,
   queryActivityDetail: a =>
     `Activity detail ${a.labelId} (Outdoor Run)\nDevices: COROS PACE 3 ABC123, type 33\nAccessories: ${+a.labelId.slice(-1) % 2 ? 'COROS HEART RATE DEF456, type 120' : 'not recorded'}\nGear: not available\nWeather: 8.2 °C, feels 8.5 °C, humidity 95.0 %, wind 6.6 km/h, from NW\nRecovery heart rate: stopped 2026-12-28 10:23:29 +01:00, 164 → 121 bpm; 1 min 134 bpm, 2 min 121 bpm (120 samples)\n  Seconds 1–120 (bpm): 164 164`,
-  queryActivitySummary: () =>
+  queryActivitySummary: a =>
+    a.sportType === 200
+      ? 'Average Speed: 23.7 km/h\nElevation Gain / Loss: 320 m / 318 m\nTraining Load: 110\nAverage Power: 205 W\nNormalized Power: 240 W\nCycling IF: 0.80\nAerobic TE: 2.6'
+      : a.sportType === 300
+        ? 'Average SWOLF: 39\nTraining Load: 30'
+        : a.sportType === 10000
+          ? 'Training Load: 200'
+          : T.__old(),
+  __old: () =>
     '🏃 Outdoor Run Activity Details\n====\n\nWorkout Time: 55:04\nDistance: 11.63 km\nAdjusted Pace: 4:39 /km\nBest Kilometer: 4:16 /km\nAverage Heart Rate: 155 bpm\nAverage Cadence: 169 spm\nAverage Stride Length: 1.25 m\nAverage Power: 264 W\nElevation Gain / Loss: 117 m / 116 m\nTraining Load: 103\nAerobic TE: 2.7\nAnaerobic TE: 0.3',
   queryActivityFitFileDownloadUrls: a =>
     `Activity FIT file download URL(s):\n1. ${a.labelId}_abc.fit\n   ${a.labelId.endsWith('9') ? 'https://pirate.example/x' : O}/fit/${a.labelId}_abc.fit`,

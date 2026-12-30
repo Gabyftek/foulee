@@ -12,7 +12,7 @@ test('niveau et allures', () => {
 });
 test('plans valides pour tous les profils', () => {
   let n = 0;
-  for (const goal of Object.keys(P.GOALS))
+  for (const goal of Object.keys(P.GOALS).filter(g => !P.GOALS[g].cross))
     for (const days of [3, 4, 5, 6, 7])
       for (const km of [15, 30, 55, 90])
         for (const longDay of [5, 6, 2])

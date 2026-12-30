@@ -151,7 +151,7 @@ test('texte et blocs : aller-retour sans perte', () => {
 test('le texte des séances générées se relit à l’identique', () => {
   let bad = [];
   const seen = new Set();
-  for (const goal of Object.keys(P.GOALS)) {
+  for (const goal of Object.keys(P.GOALS).filter(g => !P.GOALS[g].cross)) {
     const r = P.generate({
       goal,
       days: 6,

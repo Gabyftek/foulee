@@ -1,8 +1,9 @@
 // Construire une séance bloc par bloc : étapes, répétitions, durée ou distance ou bouton Lap, allure ou fréquence cardiaque.
 import * as P from '../lib/plan.js';
 import * as I from '../lib/import.js';
-import { S, D, ctx, api, readCtx } from '../lib/state.js';
-import { h, today, toast, act, full, F, ask, icon, seg, cap } from '../lib/ui.js';
+import * as K from '../lib/cross.js';
+import { S, D, ctx, all, api, readCtx } from '../lib/state.js';
+import { h, today, toast, act, full, F, ask, icon, seg, cap, toggle } from '../lib/ui.js';
 import { quiet, open } from '../lib/nav.js';
 import { KIND } from '../lib/context.js';
 import { still } from '../lib/motion.js';
@@ -13,7 +14,7 @@ const TYPES = { warm: 'Échauffement', easy: 'Facile', work: 'Effort', rec: 'Ré
   INNER = { work: 'Effort', rec: 'Récupération', easy: 'Facile' },
   TONE = { warm: 'dim', easy: 'dim', work: 'cy', rec: 'mu', cool: 'dim' };
 const mid = p => (p[0] + p[1]) / 2;
-const metric = s => (s.hr && (!s.p || s.t !== 'work') ? 'fc' : s.p ? 'allure' : 'libre');
+const metric = s => (s.f ? 'watts' : s.hr && (!s.p || s.t !== 'work') ? 'fc' : s.p ? 'allure' : 'libre');
 
 /* ---------- Lecture et écriture des valeurs ---------- */
 const dText = m => (m >= 1000 ? fNum(m / 1000, 2) + ' km' : m + ' m');
@@ -53,6 +54,16 @@ const UNIT = {
     step: (v, d) => ((d > 0 ? v < 60 : v <= 60) ? 5 : (d > 0 ? v < 300 : v <= 300) ? 15 : 60),
   },
   pace: { text: fPace, read: tRead, min: 120, max: 899, step: () => 1, mode: 'text' },
+  // Natation : s/km dans les données, min:s aux 100 m à l'écran.
+  pace100: { text: K.f100, read: t => (v => v && v * 10)(tRead(t)), min: 450, max: 3000, step: () => 10, mode: 'text' },
+  pct: {
+    text: String,
+    read: t => (/^\s*\d+\s*%?\s*$/.test(t) ? parseInt(t) : null),
+    min: 30,
+    max: 250,
+    step: () => 1,
+    mode: 'numeric',
+  },
   bpm: { text: String, read: t => (/^\s*\d+\s*$/.test(t) ? +t : null), min: 60, max: 230, step: () => 1, mode: 'numeric' },
   reps: { text: String, read: t => (/^\s*\d+\s*$/.test(t) ? +t : null), min: 1, max: 500, step: () => 1, mode: 'numeric' },
   rest: { text: tText, read: tRead, min: 0, max: 900, step: () => 15 },
@@ -144,8 +155,11 @@ function paceChips() {
       ].filter(Boolean)
     : [];
 }
-const hrChips = () => {
-  const l = ctx.lthr,
+/* Repères de vélo et de natation. */
+const powerChips = () => Object.values(K.ZV).map(([l, f]) => [l, f]);
+const swimChips = () => (ctx.css ? Object.values(K.ZN).map(([l, k]) => [l, K.swimPace(ctx.css, k)]) : []);
+const hrChips = sport => {
+  const l = sport === 'velo' ? ctx.lthrV : ctx.lthr,
     r = (a, b) => [Math.round(l * a), Math.round(l * b)];
   return l
     ? [
@@ -156,7 +170,25 @@ const hrChips = () => {
       ]
     : [];
 };
-const fresh = t => {
+const fresh = (t, sport) => {
+  if (sport === 'velo')
+    return {
+      warm: { t: 'warm', s: 900, p: null, f: [50, 65], hr: null },
+      easy: { t: 'easy', s: 3600, p: null, f: [...K.ZV.endurance[1]], hr: null },
+      cool: { t: 'cool', s: 600, p: null, f: [...K.ZV.recup[1]], hr: null },
+      work: { t: 'work', s: 480, p: null, f: [...K.ZV.seuil[1]], hr: null },
+      rec: { t: 'rec', s: 240, p: null, f: [...K.ZV.recup[1]], hr: null },
+    }[t];
+  if (sport === 'natation') {
+    const p = k => (ctx.css ? K.swimPace(ctx.css, K.ZN[k][1]) : null);
+    return {
+      warm: { t: 'warm', m: 300, p: p('souple'), hr: null },
+      easy: { t: 'easy', m: 1000, p: p('endurance'), hr: null },
+      cool: { t: 'cool', m: 200, p: p('souple'), hr: null },
+      work: { t: 'work', m: 100, p: p('seuil'), hr: null },
+      rec: { t: 'rec', s: 20, p: null, hr: null },
+    }[t];
+  }
   const e = P.hrEasy(ctx.lthr),
     soft = { p: e ? null : [Math.round(ctx.ePace) - 12, Math.round(ctx.ePace) + 12], hr: e },
     I_ = D.paces ? [D.paces.I - 2, D.paces.I + 2] : null;
@@ -170,26 +202,35 @@ const fresh = t => {
 };
 
 /* ---------- L'éditeur ---------- */
-export function editForm(w, day) {
+/* sp : { sport, ht } pour une nouvelle séance de vélo ou de natation. */
+export function editForm(w, day, sp = {}) {
+  const sport = w ? w.sport : sp.sport,
+    say = s => (sport ? K.stepText(s, sport, ctx) : P.stepText(s)),
+    tot = L => (sport ? K.totals({ sport, ht, steps: L }, ctx) : P.totals(L, ctx.ePace)),
+    named = (L, km) => (sport ? K.autoTitle(L, { sport, ht }, ctx) : I.autoTitle(L, km)),
+    fresh_ = t => fresh(t, sport);
+  let ht = !!(w ? w.ht : sp.ht),
+    suite = !!w?.suite;
   const nw = !w,
     past = !nw && w.date < today(),
-    steps = nw ? [fresh('easy')] : structuredClone(w.steps),
+    steps = nw ? [fresh_('easy')] : structuredClone(w.steps),
     date = h('input', { type: 'date', value: w?.date || day || today() }),
     title = h('input', { value: w?.title || '', maxlength: 100, 'aria-label': 'Titre de la séance', placeholder: 'Titre de la séance' });
   let kind = w?.kind || 'E',
     at = w?.at || '',
     // Le titre et le type suivent les blocs tant que la personne ne les a pas choisis elle-même.
-    autoT = nw || /^\d+ × /.test(w.title) || w.title === 'Footing facile',
+    autoT = nw || /^\d+ × /.test(w.title) || w.title === 'Footing facile' || (sport && w.title === K.autoTitle(w.steps, w, ctx)),
     autoK = nw,
     openStep = nw ? steps[0] : null,
     dirty = false,
-    was = nw ? '' : I.autoTitle(w.steps, w.km);
+    was = nw ? '' : named(w.steps, w.km);
   const sums = new Map(),
     prev = h('div.ed-p'),
     nums = h('p.n', { 'aria-live': 'polite' }),
     list = h('div.blks'),
     kinds = h('div');
   const guess = () => {
+    if (sport) return P.flat(steps).some(s => s.t === 'work') ? 'Q' : tot(steps).sec >= 9000 ? 'L' : 'E';
     const q = P.flat(steps).some(s => s.t === 'work' && (s.p || s.hr || (s.m ?? 999) > 150) && !(s.s && s.s <= 25)),
       T = P.totals(steps, ctx.ePace);
     return T.km >= 18 ? 'L' : q ? 'Q' : 'E';
@@ -205,29 +246,38 @@ export function editForm(w, day) {
   /* Après chaque changement : aperçu, totaux, titre et résumés. */
   const touch = (first = false) => {
     if (!first) dirty = true;
-    const T = P.totals(steps, ctx.ePace),
+    const T = tot(steps),
       lap = P.flat(steps).some(s => s.lap);
     if (autoK && guess() !== kind) {
       kind = guess();
       drawKind();
     }
     if (autoT) {
-      const t = I.autoTitle(steps, T.km);
+      const t = named(steps, T.km);
       if (t !== was || nw) title.value = t;
       was = t;
     }
-    prev.replaceChildren(steps.length ? profile({ steps, kind }) : h('div.prof'));
-    nums.replaceChildren(
-      h('b', `${lap ? '≈ ' : ''}${fKm(T.km)}`),
-      h('span', fDur(Math.round(T.sec / 60) * 60)),
-      T.workKm && P.flat(steps).some(s => s.t === 'work' && s.p) ? h('span', `${fKm(T.workKm)} d’effort à ${fPace(T.workPace)}`) : '',
-    );
+    prev.replaceChildren(steps.length ? profile({ steps, kind, sport, ht }) : h('div.prof'));
+    if (sport)
+      nums.replaceChildren(
+        h('b', `${lap ? '≈ ' : ''}${K.size({ sport, km: T.km, sec: T.sec })}`),
+        h('span', sport === 'velo' ? (ht ? '' : `≈ ${Math.round(T.km)} km`) : fDur(Math.round(T.sec / 60) * 60)),
+        T.workSec
+          ? h('span', sport === 'velo' ? `${fDur(Math.round(T.workSec / 60) * 60)} d’effort, ${T.tss} TSS` : `${fNum(T.workM)} m d’effort`)
+          : '',
+      );
+    else
+      nums.replaceChildren(
+        h('b', `${lap ? '≈ ' : ''}${fKm(T.km)}`),
+        h('span', fDur(Math.round(T.sec / 60) * 60)),
+        T.workKm && P.flat(steps).some(s => s.t === 'work' && s.p) ? h('span', `${fKm(T.workKm)} d’effort à ${fPace(T.workPace)}`) : '',
+      );
     sums.forEach((e, s) => e.replaceChildren(...line(s)));
     if (!first) fill();
   };
   const line = s => {
-    if (s.rep) return [h('b', `${s.rep} ×`), h('small', s.sets.map(x => P.stepText(x).qty).join(' + '))];
-    const t = P.stepText(s);
+    if (s.rep) return [h('b', `${s.rep} ×`), h('small', s.sets.map(x => say(x).qty).join(' + '))];
+    const t = say(s);
     return [h('b', TYPES[s.t]), h('small.n', `${s.lap ? 'Jusqu’au bouton Lap' : s.m ? dText(s.m) : fDur(s.s)}, ${t.target}`)];
   };
   const body = (s, group) => {
@@ -248,6 +298,7 @@ export function editForm(w, day) {
                 onclick: () => {
                   s.t = k;
                   if (k === 'rec') s.p = s.hr = null;
+                  if (sport === 'velo') s.f = [...(fresh_(k)?.f || K.ZV.endurance[1])];
                   draw();
                   touch();
                 },
@@ -260,7 +311,7 @@ export function editForm(w, day) {
           'div.fld',
           h('span.lb', 'Fin de l’étape'),
           seg('Fin de l’étape', { m: 'Distance', s: 'Durée', lap: 'Bouton Lap' }, end, k => {
-            const pace = s.p ? mid(s.p) : ctx.ePace;
+            const pace = s.p ? mid(s.p) : sport === 'velo' ? 3600 / ctx.kmh : sport ? (ctx.css || 125) * 11 : ctx.ePace;
             if (k === 'lap') s.lap = true;
             else {
               delete s.lap;
@@ -291,14 +342,22 @@ export function editForm(w, day) {
           ? ''
           : chips(
               s.m
-                ? (s.t === 'work' ? [200, 400, 600, 800, 1000, 1200, 2000, 3000] : [1000, 2000, 3000, 5000, 8000, 10000]).map(v => [
-                    dText(v),
-                    v,
-                  ])
-                : (s.t === 'work' ? [30, 60, 120, 180, 300, 600] : [30, 60, 75, 90, 120, 180, 600, 900]).map(v => [
-                    v < 60 ? v + ' s' : v % 60 ? tText(v) : v / 60 + ' min',
-                    v,
-                  ]),
+                ? (sport === 'natation'
+                    ? [50, 100, 200, 300, 400, 800]
+                    : s.t === 'work'
+                      ? [200, 400, 600, 800, 1000, 1200, 2000, 3000]
+                      : [1000, 2000, 3000, 5000, 8000, 10000]
+                  ).map(v => [dText(v), v])
+                : (sport === 'velo' && s.t !== 'rec'
+                    ? s.t === 'work'
+                      ? [30, 180, 300, 480, 600, 900, 1200]
+                      : [600, 900, 1800, 3600, 5400, 7200, 10800]
+                    : sport === 'natation'
+                      ? [10, 15, 20, 30, 45, 60]
+                      : s.t === 'work'
+                        ? [30, 60, 120, 180, 300, 600]
+                        : [30, 60, 75, 90, 120, 180, 600, 900]
+                  ).map(v => [v < 60 ? v + ' s' : v % 60 ? tText(v) : v / 60 + ' min', v]),
               v => {
                 s.m ? (s.m = v) : (s.s = v);
                 draw();
@@ -308,24 +367,59 @@ export function editForm(w, day) {
         h(
           'div.fld',
           h('span.lb', 'Cible'),
-          seg('Cible', { libre: 'Aucune', allure: 'Allure', fc: 'FC' }, m, k => {
-            if (k === 'libre') s.p = s.hr = null;
-            if (k === 'allure') {
-              s.hr = null;
-              const c = paceChips();
-              s.p ||= c.length ? [...c[s.t === 'work' ? c.length - 2 : 0][1]] : [Math.round(ctx.ePace) - 12, Math.round(ctx.ePace) + 12];
-            }
-            if (k === 'fc') {
-              s.p = null;
-              s.hr ||= hrChips()[s.t === 'work' ? 2 : 0]?.[1] || [130, 150];
-            }
-            draw();
-            touch();
-          }),
+          seg(
+            'Cible',
+            sport === 'velo'
+              ? { libre: 'Aucune', watts: 'Puissance', fc: 'FC' }
+              : sport
+                ? { libre: 'Aucune', allure: 'Allure' }
+                : { libre: 'Aucune', allure: 'Allure', fc: 'FC' },
+            m,
+            k => {
+              if (sport) delete s.f;
+              if (k === 'watts') {
+                s.hr = null;
+                s.f = [...fresh_(s.t).f];
+              }
+              if (k === 'libre') s.p = s.hr = null;
+              if (k === 'allure') {
+                s.hr = null;
+                const c = sport ? swimChips() : paceChips();
+                s.p ||= sport
+                  ? [...(c.length ? c[s.t === 'work' ? 2 : 1][1] : [1235, 1265])]
+                  : c.length
+                    ? [...c[s.t === 'work' ? c.length - 2 : 0][1]]
+                    : [Math.round(ctx.ePace) - 12, Math.round(ctx.ePace) + 12];
+              }
+              if (k === 'fc') {
+                s.p = null;
+                s.hr ||= hrChips(sport)[s.t === 'work' ? 2 : 0]?.[1] || [130, 150];
+              }
+              draw();
+              touch();
+            },
+          ),
         ),
-        m === 'allure' ? range('pace', s.p, ['Au plus vite', 'Au plus lent'], paceChips(), '/km') : '',
-        m === 'fc' ? range('bpm', s.hr, ['Au plus bas', 'Au plus haut'], hrChips(), 'bpm') : '',
-        s.t === 'work' && s.p
+        m === 'watts' ? range('pct', s.f, ['Au moins (% FTP)', 'Au plus (% FTP)'], powerChips(), '% de la FTP') : '',
+        m === 'watts'
+          ? h(
+              'p.small.muted.n',
+              ctx.ftp
+                ? `Soit ${K.watts(s.f, ctx.ftp).join(' à ')} W pour une FTP de ${ctx.ftp} W.`
+                : 'Règle ta FTP dans les réglages pour voir les watts.',
+            )
+          : '',
+        m === 'allure'
+          ? range(
+              sport ? 'pace100' : 'pace',
+              s.p,
+              ['Au plus vite', 'Au plus lent'],
+              sport ? swimChips() : paceChips(),
+              sport ? 'min:s aux 100 m' : '/km',
+            )
+          : '',
+        m === 'fc' ? range('bpm', s.hr, ['Au plus bas', 'Au plus haut'], hrChips(sport), 'bpm') : '',
+        !sport && s.t === 'work' && s.p
           ? h(
               'p.small.muted.n',
               s.m
@@ -352,7 +446,7 @@ export function editForm(w, day) {
         h('div.two', e),
         list_.length
           ? chips(
-              list_.map(([l, x]) => [`${l} ${unit === 'pace' ? fPace(mid(x)) : x.join('–')}`, x]),
+              list_.map(([l, x]) => [`${l} ${unit === 'pace' ? fPace(mid(x)) : unit === 'pace100' ? K.f100(mid(x)) : x.join('–')}`, x]),
               x => {
                 [v[0], v[1]] = x;
                 draw();
@@ -436,7 +530,7 @@ export function editForm(w, day) {
                 disabled: s.sets.length >= 6,
                 onclick: () =>
                   swapTo(() => {
-                    const x = fresh(s.sets.at(-1)?.t === 'work' ? 'rec' : 'work');
+                    const x = fresh_(s.sets.at(-1)?.t === 'work' ? 'rec' : 'work');
                     s.sets.push(x);
                     openStep = x;
                     touch();
@@ -541,7 +635,7 @@ export function editForm(w, day) {
   const add = t => {
     if (steps.length >= 20) return toast('Vingt blocs au plus. Regroupe les efforts dans une répétition.');
     swapTo(() => {
-      const s = t === 'rep' ? { rep: 6, sets: [fresh('work'), fresh('rec')] } : fresh(t),
+      const s = t === 'rep' ? { rep: sport === 'velo' ? 4 : 6, sets: [fresh_('work'), fresh_('rec')] } : fresh_(t),
         cool = steps.length && steps.at(-1).t === 'cool' ? steps.length - 1 : steps.length;
       steps.splice(t === 'warm' ? 0 : t === 'cool' ? steps.length : cool, 0, s);
       openStep = s.rep ? s.sets[0] : s;
@@ -550,7 +644,7 @@ export function editForm(w, day) {
     list.querySelector('.blk.on')?.scrollIntoView({ block: 'center', behavior: still() ? 'auto' : 'smooth' });
   };
   const store = async (x, msg) => {
-    const same = (nw || x.date !== w.date) && S.workouts.find(y => y.date === x.date && y.id !== w?.id && !y.skipped);
+    const same = (nw || x.date !== w.date) && all().find(y => y.date === x.date && y.id !== w?.id && !y.skipped);
     await api(nw ? 'workouts' : 'workouts/save', { workout: x });
     dirty = false;
     d.close();
@@ -561,25 +655,28 @@ export function editForm(w, day) {
   const saveAll = act(async () => {
     document.activeElement?.blur?.();
     // Un texte tout juste tapé est pris en compte avant d'enregistrer.
-    if (understood.isConnected && txt.closest('details').open && txt.value.trim() && txt.value !== I.toText(steps)) {
+    if (understood.isConnected && txt.closest('details').open && txt.value.trim() && txt.value !== I.toText(steps, sport)) {
       clearTimeout(tw);
       read();
       if (understood.classList.contains('t-or')) throw new Error(understood.textContent);
     }
     if (!steps.length) throw new Error('Ajoute au moins un bloc.');
     if (!date.value) throw new Error('Choisis une date.');
-    const T = P.totals(steps, ctx.ePace);
+    const T = tot(steps);
     await store(
       {
         ...(w || { why: 'Séance ajoutée par toi.' }),
         kind,
-        title: title.value.trim() || I.autoTitle(steps, T.km),
+        title: title.value.trim() || named(steps, T.km),
         date: date.value,
         at: at || undefined,
         steps,
-        km: Math.max(0.1, +T.km.toFixed(1)),
+        km: Math.max(0.1, +T.km.toFixed(sport === 'natation' ? 2 : 1)),
         sec: Math.round(T.sec),
         skipped: false,
+        sport,
+        ht,
+        suite,
       },
       nw ? 'Séance ajoutée.' : w.watch === 'ok' ? 'Séance modifiée. Renvoie-la vers la montre.' : 'Séance modifiée.',
     );
@@ -589,13 +686,18 @@ export function editForm(w, day) {
     txt = h('textarea', {
       rows: 5,
       'aria-label': 'Séance en texte',
-      placeholder: 'échauffement lap\n6 x 800 m à 3:15 récup 75 s\n2 km retour au calme',
+      placeholder:
+        sport === 'velo'
+          ? '15 min échauffement\n4 x 8 min à 95-100 % récup 4 min\n10 min retour au calme'
+          : sport
+            ? '400 m échauffement\n8 x 100 m à 1:45 récup 15 s\n200 m retour au calme'
+            : 'échauffement lap\n6 x 800 m à 3:15 récup 75 s\n2 km retour au calme',
     });
   let tw;
   const read = () => {
     const t = txt.value.trim();
     if (!t) return understood.replaceChildren('');
-    const r = I.parseSession(t, readCtx(null, true)),
+    const r = I.parseSession(t, { ...readCtx(null, true), sport }),
       n = r.steps.length;
     understood.className = 'small ' + (r.bad.length || !n ? 't-or' : 't-gr');
     if (r.bad.length || !n)
@@ -612,7 +714,7 @@ export function editForm(w, day) {
   };
   const fill = () => {
     if (document.activeElement === txt) return;
-    txt.value = I.toText(steps);
+    txt.value = I.toText(steps, sport);
     understood.replaceChildren('');
   };
   txt.addEventListener('input', () => {
@@ -624,7 +726,7 @@ export function editForm(w, day) {
     dirty = true;
   });
   date.addEventListener('change', () => (dirty = true));
-  const d = full(nw ? 'Nouvelle séance' : 'Modifier la séance', {
+  const d = full(nw ? (sport ? (ht ? 'Home trainer' : sport === 'velo' ? 'Vélo' : 'Natation') : 'Nouvelle séance') : 'Modifier la séance', {
     dirty: () => dirty,
     action: h('button.btn.main', { type: 'button', onclick: saveAll }, nw ? 'Ajouter' : 'Enregistrer'),
     top: [prev, nums],
@@ -642,6 +744,21 @@ export function editForm(w, day) {
             dirty = true;
           }),
         ),
+        sport === 'velo'
+          ? toggle('Sur home trainer', ht, v => {
+              ht = v;
+              touch();
+            })
+          : null,
+        toggle(
+          'Enchaînée',
+          suite,
+          v => {
+            suite = v;
+            dirty = true;
+          },
+          'Juste après la séance précédente du jour, comme en triathlon',
+        ),
       ),
       h(
         'details.more.txt',
@@ -651,7 +768,15 @@ export function editForm(w, day) {
           'div.stack.top',
           txt,
           understood,
-          h('p.small.muted', 'Une étape par ligne. « lap » termine l’étape au bouton Lap. Allures en min:s par km.'),
+          h(
+            'p.small.muted',
+            'Une étape par ligne. « lap » termine l’étape au bouton Lap. ' +
+              (sport === 'velo'
+                ? 'Cibles en % de la FTP ou en watts.'
+                : sport
+                  ? 'Allures en min:s aux 100 m.'
+                  : 'Allures en min:s par km.'),
+          ),
         ),
       ),
       h('h3', 'Déroulé'),
@@ -672,7 +797,11 @@ export function editForm(w, day) {
         : h(
             'div.row.top',
             w.kind !== 'C' && !/allégé/.test(w.title) && !past
-              ? h('button.btn', { type: 'button', onclick: act(() => store(P.lighten(w, ctx.ePace), 'Séance allégée.')) }, 'Alléger')
+              ? h(
+                  'button.btn',
+                  { type: 'button', onclick: act(() => store(sport ? K.lighten(w, ctx) : P.lighten(w, ctx.ePace), 'Séance allégée.')) },
+                  'Alléger',
+                )
               : null,
             h(
               'button.btn',

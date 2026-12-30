@@ -1,4 +1,5 @@
-import { keepOthers } from './others.js';
+import { keepOthers, levels } from './others.js';
+import { toCoros as toBike } from '../public/lib/cross.js';
 import { corosKind } from '../public/lib/gym.js';
 import { Fail, seal, open, rand, sha, now, all } from './util.js';
 import * as R from './parse.js';
@@ -256,11 +257,13 @@ async function session(env, user, fn, mark = true) {
 /* Vélo, natation, renfo, marche, ski, yoga… */
 const OTHERS = [
   104, 105, 200, 201, 202, 203, 204, 205, 299, 300, 301, 400, 401, 402, 500, 501, 502, 503, 700, 701, 800, 801, 802, 900, 901, 902, 903,
-  904, 905, 906, 1000, 1002, 1003, 1005, 1006, 1200, 9901,
+  904, 905, 906, 1000, 1002, 1003, 1005, 1006, 1200, 9901, 10000, 10001,
 ];
+/* Ces sports ont des détails utiles : tours, puissance, dénivelé. */
+const DETAIL = ['velo', 'natation', 'tri'];
 const ymd = d => d.replaceAll('-', '');
 /* Lit les sorties entre deux dates, les enregistre, et renvoie les jours où une sortie vient d'apparaître. */
-async function pull(env, user, cl, a, b) {
+async function pull(env, user, cl, a, b, deep) {
   const { list, total } = R.records(
       await cl.call('querySportRecords', { startDate: ymd(a), endDate: ymd(b), sportTypeCodes: R.RUNS, limit: 200 }),
     ),
@@ -289,10 +292,9 @@ async function pull(env, user, cl, a, b) {
     );
   }
   if (db.length) await env.DB.batch(db);
-  // Les autres sports ne doivent jamais empêcher les courses d'arriver. La première fois, on remonte six mois.
+  // Les autres sports ne doivent jamais empêcher les courses d'arriver. La première fois, on remonte un an.
   try {
-    if (!(await env.DB.prepare('SELECT 1 FROM others WHERE user_id=? AND source=? LIMIT 1').bind(user.id, 'coros').first()))
-      a = [a, addDays(b, -180)].sort()[0];
+    if (deep) a = [a, addDays(b, -365)].sort()[0];
     const o = R.records(await cl.call('querySportRecords', { startDate: ymd(a), endDate: ymd(b), sportTypeCodes: OTHERS, limit: 200 }));
     await keepOthers(
       env,
@@ -300,7 +302,13 @@ async function pull(env, user, cl, a, b) {
       'coros',
       a,
       b,
-      o.list.filter(x => !R.RUNS.includes(x.sport)).map(x => ({ ...x, kind: corosKind(x.sport) })),
+      o.list
+        .filter(x => !R.RUNS.includes(x.sport))
+        .map(x => ({
+          ...x,
+          kind: corosKind(x.sport),
+          ...(DETAIL.includes(corosKind(x.sport)) ? { meta: { sport: x.sport, ...(x.sport === 201 ? { ht: true } : {}) } } : {}),
+        })),
       o.total < 200 && o.list.length === o.total,
     );
   } catch (e) {
@@ -373,14 +381,15 @@ export const sync = (env, user, today) =>
       ? [[addDays(today, -Math.min(90, Math.ceil((now() - c.synced) / 86400) + 4)), today]]
       : [0, 1, 2, 3].map(i => [addDays(today, -91 * (i + 1) + 1), addDays(today, -91 * i)]);
     const added = [];
-    for (const [a, b] of windows) added.push(...(await pull(env, user, cl, a, b)));
+    // full : 1 si les courses ont été relues en entier, 2 si les autres sports l'ont été aussi.
+    for (const [a, b] of windows) added.push(...(await pull(env, user, cl, a, b, c.full < 2 && b === today)));
     await health(env, user, cl, today);
     try {
       await verify(env, user, cl, today);
     } catch (e) {
       if (e.dead || e.status === 429) throw e;
     }
-    await env.DB.prepare('UPDATE coros SET synced=?, full=1 WHERE user_id=?').bind(now(), user.id).run();
+    await env.DB.prepare('UPDATE coros SET synced=?, full=2 WHERE user_id=?').bind(now(), user.id).run();
     return { ok: true, added: c.full ? added : [] };
   });
 /* Passage léger, pour l'arrière-plan : une seule demande quand il n'y a rien de neuf. */
@@ -439,10 +448,37 @@ export const lapsStep = (env, user, today) =>
           .bind(user.id, a.id, JSON.stringify({ ...m, at: now() }))
           .run();
       }
-      return { more: L.length > 8 || D.length > room };
+      if (L.length > 8 || D.length > room) return { more: true };
+      // Les courses d'abord, puis le vélo et la natation.
+      return { more: await crossStep(env, user, cl, today) };
     },
     false,
   );
+/* Détails du vélo, de la natation et des triathlons, les plus récents d'abord. Vrai s'il en reste. */
+async function crossStep(env, user, cl, today) {
+  const L = await all(
+    env,
+    `SELECT o.id, json_extract(m.data,'$.sport') sport FROM others o JOIN othermeta m ON m.user_id=o.user_id AND m.id=o.id WHERE o.user_id=? AND o.source='coros' AND o.kind IN ('velo','natation','tri') AND o.date>=? AND json_extract(m.data,'$.at') IS NULL AND json_extract(m.data,'$.sport') IS NOT NULL ORDER BY o.date DESC LIMIT 4`,
+    user.id,
+    addDays(today, -365),
+  );
+  for (const a of L.slice(0, 3)) {
+    let m = {};
+    try {
+      const [t, s] = [
+        await cl.call('queryActivityLapData', { labelId: a.id, sportType: a.sport }),
+        await cl.call('queryActivitySummary', { labelId: a.id, sportType: a.sport }),
+      ];
+      m = R.cross(t, s);
+    } catch (e) {
+      if (e.dead || e.status === 429) throw e;
+    }
+    await env.DB.prepare('UPDATE othermeta SET data=json_patch(data,?) WHERE user_id=? AND id=?')
+      .bind(JSON.stringify({ ...m, at: now() }), user.id, a.id)
+      .run();
+  }
+  return L.length > 3;
+}
 /* Dépose une séance dans COROS. Déjà envoyée, elle est mise à jour. Un envoi dont la séance a changé de jour est réutilisé : jamais de doublon. */
 /* Fichier .FIT d'une sortie : COROS donne une adresse temporaire, lue seulement si elle est chez COROS. */
 export async function original(env, user, a) {
@@ -471,8 +507,10 @@ export const push = (env, user, w, today) =>
           409,
           "Le dernier envoi est resté sans réponse. Vérifie dans l'app COROS si la séance y est, puis choisis « Oublier l'envoi » pour recommencer.",
         );
-      const data = JSON.parse(w.data),
-        course = toCoros(data),
+      const data = JSON.parse(w.data);
+      if (data.sport === 'natation') throw new Fail(400, 'COROS n’accepte pas les séances de natation venues d’une autre appli.');
+      const lv = data.sport === 'velo' ? await levels(env, user, today) : null,
+        course = lv ? toBike(data, lv) : toCoros(data),
         date = ymd(w.date),
         put = async (tool, args) => {
           try {
@@ -509,7 +547,7 @@ export const push = (env, user, w, today) =>
       if (slot && slot.id !== id)
         await env.DB.prepare('DELETE FROM sent WHERE user_id=? AND date=? AND id=?').bind(user.id, w.date, slot.id).run();
       await env.DB.prepare('INSERT OR REPLACE INTO sent VALUES(?,?,?,?,?,?,?)')
-        .bind(user.id, w.date, id, w.id, data.title, sigOf(data), now())
+        .bind(user.id, w.date, id, w.id, data.title, sigOf(data, lv), now())
         .run();
       return { ok: true, replaced: !!slot };
     },

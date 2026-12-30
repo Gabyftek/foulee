@@ -2,10 +2,11 @@
 import * as P from '../lib/plan.js';
 import * as I from '../lib/import.js';
 import * as T from '../lib/plantools.js';
-import { S, ctx, M, api, load, ev, toSend, setPref, bestRef } from '../lib/state.js';
+import * as K from '../lib/cross.js';
+import { S, ctx, M, all, api, load, ev, toSend, setPref, bestRef } from '../lib/state.js';
 import { h, J, today, short, fDate, fTime, pTime, cap, act, icon, toast, sheet, ask, F, opt, save, seg } from '../lib/ui.js';
 import { open, quiet, render, week } from '../lib/nav.js';
-import { RACES } from '../lib/context.js';
+import { RACES, linesOf } from '../lib/context.js';
 import { still, swap } from '../lib/motion.js';
 import { line as gymLine } from '../lib/gym.js';
 import { panel, tile, when, dayItems, itemEnd } from './parts.js';
@@ -28,7 +29,7 @@ async function moveGym(g, date) {
     fn: () => api('gym/save', { session: g, dates: [from] }).then(quiet, e => toast(e.message)),
   });
 }
-/* Le jour est pris : échanger, ou courir deux fois. */
+/* Le jour est pris : échanger, ou faire les deux. */
 const both = (w, L, date) =>
   new Promise(r => {
     const pick = (t, s, v) =>
@@ -58,9 +59,9 @@ const both = (w, L, date) =>
 async function moveTo(id, date, how) {
   const g = S.gym.find(x => x.id === id);
   if (g) return g.date === date ? null : moveGym(g, date);
-  const w = S.workouts.find(x => x.id === id);
+  const w = all().find(x => x.id === id);
   if (!w || w.date === date) return;
-  const there = S.workouts.filter(x => x.date === date);
+  const there = all().filter(x => x.date === date);
   how ||= there.length ? await both(w, there, date) : 'move';
   if (!how) return;
   const from = w.date,
@@ -80,7 +81,7 @@ async function moveTo(id, date, how) {
     o
       ? 'Les deux séances ont échangé leur jour.'
       : there.length
-        ? `Deux courses prévues le ${say(date)}.`
+        ? `Deux séances prévues le ${say(date)}.`
         : `Séance déplacée au ${say(date)}.`,
     {
       label: 'Annuler',
@@ -308,7 +309,7 @@ export function sendMany() {
 /* ---------- Gérer le plan en cours ---------- */
 const coming = () => S.workouts.filter(w => w.date >= today());
 export async function applyAll(p, meta, ws, msg) {
-  const old = S.workouts.filter(w => ws.some(x => x.id === w.id)),
+  const old = all().filter(w => ws.some(x => x.id === w.id)),
     was = Object.fromEntries(Object.keys(meta).map(k => [k, p[k] ?? null]));
   await api('plans/update', { id: p.id, meta, workouts: ws });
   await quiet();
@@ -325,8 +326,16 @@ export async function applyAll(p, meta, ws, msg) {
   });
 }
 export const weeksMeta = (p, ws) => {
-  const all = S.workouts.map(w => ws.find(x => x.id === w.id) || w);
-  return T.weekKm(all).map(w => ({ ...w, phase: p.weeks?.find(x => x.monday === w.monday)?.phase || '' }));
+  const runs = S.workouts.map(w => ws.find(x => x.id === w.id) || w);
+  const cross = S.cross.map(w => ws.find(x => x.id === w.id) || w),
+    by = Object.fromEntries(T.weekKm(runs).map(w => [w.monday, w.km])),
+    sum = m => [...runs, ...cross].filter(w => !w.skipped && monday(w.date) === m).reduce((t, w) => t + w.sec, 0);
+  return [...new Set([...Object.keys(by), ...cross.map(w => monday(w.date))])].sort().map(m => ({
+    monday: m,
+    km: by[m] || 0,
+    ...(cross.length ? { h: Math.round(sum(m) / 360) / 10 } : {}),
+    phase: p.weeks?.find(x => x.monday === m)?.phase || '',
+  }));
 };
 /* Fenêtre avec aperçu avant et après, recalculé à chaque changement. */
 function tool(title, intro, fields, compute, button) {
@@ -390,27 +399,34 @@ function manage() {
     h(
       'div.stack',
       pick('flag', 'Nom, course et objectif', 'Renommer, changer la date ou le temps visé', () => infoForm(p)),
-      pick('runs', 'Plafonner le volume', 'Raccourcir les grosses semaines sans toucher aux séances rapides', () => {
-        const mx = Math.max(...T.weekKm(coming()).map(w => w.km), 30),
-          c = h('input', { type: 'number', min: 20, max: 250, value: Math.round(mx * 0.9) });
-        tool(
-          'Plafonner le volume',
-          'Les footings raccourcissent d’abord, puis la sortie longue. Les séances rapides restent telles quelles.',
-          F('Kilomètres au plus par semaine', c, `Ton pic actuel : ${mx} km`),
-          () => {
-            if (!(+c.value >= 20)) throw new Error('Indique un volume d’au moins 20 km.');
-            const ws = T.capWeeks(coming(), +c.value, e),
-              n = ws.filter((w, i) => w.km !== coming()[i].km).length;
-            return {
-              ws,
-              meta: { weeks: weeksMeta(p, ws) },
-              say: n ? `${n} séance${n > 1 ? 's' : ''} raccourcie${n > 1 ? 's' : ''}.` : 'Rien à changer à ce niveau.',
-              msg: 'Volume plafonné.',
-            };
-          },
-          'Appliquer',
-        );
-      }),
+      coming().length < 3
+        ? null
+        : pick(
+            'runs',
+            S.cross.length ? 'Plafonner la course à pied' : 'Plafonner le volume',
+            'Raccourcir les grosses semaines sans toucher aux séances rapides',
+            () => {
+              const mx = Math.max(...T.weekKm(coming()).map(w => w.km), 30),
+                c = h('input', { type: 'number', min: 20, max: 250, value: Math.round(mx * 0.9) });
+              tool(
+                'Plafonner le volume',
+                'Les footings raccourcissent d’abord, puis la sortie longue. Les séances rapides restent telles quelles.',
+                F('Kilomètres au plus par semaine', c, `Ton pic actuel : ${mx} km`),
+                () => {
+                  if (!(+c.value >= 20)) throw new Error('Indique un volume d’au moins 20 km.');
+                  const ws = T.capWeeks(coming(), +c.value, e),
+                    n = ws.filter((w, i) => w.km !== coming()[i].km).length;
+                  return {
+                    ws,
+                    meta: { weeks: weeksMeta(p, ws) },
+                    say: n ? `${n} séance${n > 1 ? 's' : ''} raccourcie${n > 1 ? 's' : ''}.` : 'Rien à changer à ce niveau.',
+                    msg: 'Volume plafonné.',
+                  };
+                },
+                'Appliquer',
+              );
+            },
+          ),
       p.paces
         ? pick('prog', 'Recaler les allures', 'Après une course ou un test', () => {
             const b = bestRef(),
@@ -458,7 +474,12 @@ function manage() {
           () => {
             const k = parseInt(n.value);
             if (!k) throw new Error('Indique un nombre de jours.');
-            const ws = T.shiftAll(coming(), k);
+            const ws = T.shiftAll(
+              all()
+                .filter(w => w.date >= today())
+                .sort((a, b) => (a.date < b.date ? -1 : 1)),
+              k,
+            );
             if (ws.some(w => w.date < today())) throw new Error('Des séances se retrouveraient dans le passé.');
             return {
               ws,
@@ -543,7 +564,7 @@ function infoForm(p) {
   );
 }
 export function removePlan(p) {
-  const sent = p.active ? S.workouts.filter(w => w.date >= today() && w.watch && w.watch !== 'other').length : 0;
+  const sent = p.active ? all().filter(w => w.date >= today() && w.watch && w.watch !== 'other').length : 0;
   ask(
     'Supprimer ce plan',
     [
@@ -694,8 +715,8 @@ export function vPlan() {
       allPlans('top'),
     ];
   const t = today(),
-    ms = [...new Set(S.workouts.map(w => monday(w.date)))],
-    past = S.workouts.filter(w => w.date < t && !w.skipped),
+    ms = [...new Set(all().map(w => monday(w.date)))].sort(),
+    past = all().filter(w => w.date < t && !w.skipped),
     did = past.filter(w => M[w.id]),
     avg = did.length ? Math.round(did.reduce((x, w) => x + ev(w).v, 0) / did.length) : null,
     cw = ms.indexOf(monday(t)),
@@ -735,13 +756,27 @@ export function vPlan() {
       tile('Avancement', cw >= 0 ? `${cw + 1} / ${ms.length}` : ms.length + '', cw >= 0 ? 'semaines' : 'semaines au total'),
       tile('Séances faites', `${did.length} / ${past.length}`, 'à ce jour', 'none'),
       avg != null ? tile('Note moyenne', avg, 'sur 100', avg >= 85 ? 'good' : avg >= 60 ? 'warn' : 'bad') : null,
-      tile('Volume restant', fKm(Math.round(S.workouts.filter(w => w.date >= t && !w.skipped).reduce((x, w) => x + w.km, 0))), 'à courir'),
+      S.cross.length
+        ? tile(
+            'Temps restant',
+            K.hours(
+              all()
+                .filter(w => w.date >= t && !w.skipped)
+                .reduce((x, w) => x + w.sec, 0),
+            ),
+            'tous sports',
+          )
+        : tile(
+            'Volume restant',
+            fKm(Math.round(S.workouts.filter(w => w.date >= t && !w.skipped).reduce((x, w) => x + w.km, 0))),
+            'à courir',
+          ),
     ),
     h(
       'p.small.muted.hint',
       h('span.only-w', 'Fais glisser une séance sur un autre jour pour la déplacer.'),
       h('span.only-m', 'Appuie longuement sur une séance, puis fais-la glisser pour la déplacer.'),
-      ' Si le jour est pris, tu choisis entre échanger et courir deux fois.',
+      ' Si le jour est pris, tu choisis entre échanger et faire les deux.',
     ),
     h(
       'div.weeks',
@@ -750,8 +785,14 @@ export function vPlan() {
           km = ws.reduce((x, w) => x + (w.skipped ? 0 : w.km), 0),
           done = S.runs.filter(r => r.date >= m && r.date <= addDays(m, 6)).reduce((x, r) => x + r.km, 0),
           i = p.weeks?.find(w => w.monday === m),
+          cw = S.cross.filter(w => monday(w.date) === m && !w.skipped),
+          mixed = cw.length > 0,
+          sec = L => L.reduce((x, r) => x + r.sec, 0),
+          in7 = r => r.date >= m && r.date <= addDays(m, 6),
+          goalS = sec(cw) + sec(ws.filter(w => !w.skipped)),
+          doneS = mixed ? sec(S.runs.filter(in7)) + sec(K.rides(S.others).filter(in7)) : 0,
           gym = gymWeek(m),
-          seen = m <= t && S.runs.some(r => r.date >= m && r.date <= addDays(m, 6));
+          seen = m <= t && [...S.runs, ...K.rides(S.others)].some(in7);
         return h(
           'details.wk',
           {
@@ -766,10 +807,19 @@ export function vPlan() {
             h('span', h('b', `${short(m)} au ${short(addDays(m, 6))}`), i?.phase ? h('span.muted.small', ' ' + i.phase) : null),
             h(
               'span.n',
-              m <= t ? h('span', h('b', String(Math.round(done))), h('span.muted', ` / ${Math.round(km)} km`)) : `${Math.round(km)} km`,
+              mixed
+                ? m <= t
+                  ? h('span', h('b', K.hours(doneS)), h('span.muted', ` / ${K.hours(goalS)}`))
+                  : K.hours(goalS)
+                : m <= t
+                  ? h('span', h('b', String(Math.round(done))), h('span.muted', ` / ${Math.round(km)} km`))
+                  : `${Math.round(km)} km`,
               gym.n ? h('span.muted.small', m <= t ? `, renfo ${gym.did}/${gym.n}` : `, ${gym.n} renfo`) : null,
             ),
-            h('div.meter', h('i.b-cy', { w: m <= t ? Math.min(100, km ? (done / km) * 100 : 0) + '%' : '0' })),
+            h(
+              'div.meter',
+              h('i.b-cy', { w: m <= t ? Math.min(100, mixed ? (doneS / goalS) * 100 : km ? (done / km) * 100 : 0) + '%' : '0' }),
+            ),
           ),
           h(
             'div.cells',
@@ -874,7 +924,7 @@ function ics() {
           'TRANSP:TRANSPARENT',
           'END:VEVENT',
         ]),
-      ...S.workouts
+      ...all()
         .filter(w => w.date >= today() && !w.skipped)
         .flatMap(w => [
           'BEGIN:VEVENT',
@@ -882,8 +932,8 @@ function ics() {
           'DTSTAMP:' + stamp,
           'DTSTART;VALUE=DATE:' + dt(w.date),
           'DTEND;VALUE=DATE:' + dt(addDays(w.date, 1)),
-          'SUMMARY:' + esc(`${w.title} (${fKm(w.km)})`),
-          'DESCRIPTION:' + esc(P.stepLines(w.steps).join('\n')),
+          'SUMMARY:' + esc(`${w.sport ? K.sportName(w) + ' : ' : ''}${w.title} (${K.size(w)})`),
+          'DESCRIPTION:' + esc(linesOf(w, ctx).join('\n')),
           'TRANSP:TRANSPARENT',
           'END:VEVENT',
         ]),
@@ -914,7 +964,7 @@ export function exportForm() {
         {
           onclick: act(async () => {
             // Les notes et le ressenti restent chez toi : seul le plan part.
-            const { link } = await api('shares', { plan: JSON.parse(I.exportPlan(p, S.workouts)) });
+            const { link } = await api('shares', { plan: JSON.parse(I.exportPlan(p, all())) });
             if (navigator.share) await navigator.share({ title: p.name, url: link }).catch(() => {});
             else {
               await navigator.clipboard.writeText(link);
@@ -927,7 +977,7 @@ export function exportForm() {
       ),
       h(
         'button.btn.wide',
-        { onclick: () => save(nm + '.json', I.exportPlan(p, S.workouts), 'application/json') },
+        { onclick: () => save(nm + '.json', I.exportPlan(p, all()), 'application/json') },
         'Fichier Foulée (.json), à réimporter',
       ),
       h(
@@ -936,10 +986,19 @@ export function exportForm() {
           onclick: () =>
             save(
               nm + '.csv',
-              '\ufeffdate;titre;seance;km\r\n' +
-                S.workouts
+              '\ufeffdate;sport;titre;seance;km;minutes\r\n' +
+                all()
                   .filter(w => !w.skipped)
-                  .map(w => [w.date, csv(w.title), csv(P.stepLines(w.steps).join(' + ')), String(w.km).replace('.', ',')].join(';'))
+                  .map(w =>
+                    [
+                      w.date,
+                      K.sportName(w),
+                      csv(w.title),
+                      csv(linesOf(w, ctx).join(' + ')),
+                      String(w.km).replace('.', ','),
+                      Math.round(w.sec / 60),
+                    ].join(';'),
+                  )
                   .join('\r\n'),
               'text/csv',
             ),

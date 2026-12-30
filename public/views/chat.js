@@ -1,8 +1,9 @@
 // Discussion avec le coach : l'onglet Coach, et la même conversation sous chaque séance courue.
+import { every, size } from '../lib/cross.js';
 import { S, M, api, load } from '../lib/state.js';
 import { h, today, short, cap, fDate, act, icon, toast, sheet, F } from '../lib/ui.js';
 import { go, quiet, open, week, render } from '../lib/nav.js';
-import { addDays, fKm } from '../lib/plan.js';
+import { addDays } from '../lib/plan.js';
 import { TASK } from '../lib/context.js';
 import { still } from '../lib/motion.js';
 import { panel, linked } from './parts.js';
@@ -369,7 +370,10 @@ export const activatePanel = (cls, text) =>
 
 /* À côté de la discussion : ce qui arrive et ses derniers avis. */
 function side(t) {
-  const W = S.workouts.filter(w => w.date >= t && !w.skipped && !M[w.id]).slice(0, 4),
+  const W = every(S)
+      .filter(w => w.date >= t && !w.skipped && !M[w.id])
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+      .slice(0, 4),
     C = S.comments.slice(0, 4),
     row = (title, sub, fn) => h('button.lk', { onclick: fn }, h('b', title), h('span.small.muted', sub));
   return h(
@@ -380,7 +384,7 @@ function side(t) {
           null,
           '',
           W.map(w =>
-            row(w.title, `${w.date === t ? 'Aujourd’hui' : cap(fDate(w.date, { weekday: 'long', day: 'numeric' }))}, ${fKm(w.km)}`, () =>
+            row(w.title, `${w.date === t ? 'Aujourd’hui' : cap(fDate(w.date, { weekday: 'long', day: 'numeric' }))}, ${size(w)}`, () =>
               open(w.date, null, w.id),
             ),
           ),

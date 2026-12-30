@@ -6,6 +6,7 @@ import { load } from './claude.js';
 import { auto } from './coach.js';
 import * as X from '../public/lib/context.js';
 import { review } from '../public/lib/coach.js';
+import * as K from '../public/lib/cross.js';
 import * as A from '../public/lib/analysis.js';
 import { addDays, monday, diffDays, dow, fKm, fPace, totals } from '../public/lib/plan.js';
 
@@ -52,8 +53,20 @@ async function work(env, u, d, save) {
     const W = X.onDay(S, today).filter(x => !x.skipped && !D.M[x.id]),
       w = W.find(x => x.id === X.mainOn(S, today)?.id) || W[0],
       gym = S.gym.filter(g => g.date === today && !D.G[g.id]),
-      too = [...W.filter(x => x !== w).map(x => x.title), ...gym.map(g => g.title)];
-    if (!w && gym.length)
+      side = X.crossOn(S, today).filter(x => !x.skipped && !D.M[x.id]),
+      too = [
+        ...W.filter(x => x !== w).map(x => x.title),
+        ...side.filter(x => w || x !== side[0]).map(x => `${K.sportName(x).toLowerCase()} (${x.title})`),
+        ...gym.map(g => g.title),
+      ];
+    if (!w && side.length)
+      await send(env, u.id, {
+        title: `Aujourd'hui : ${side[0].title}`,
+        body: `${K.sportName(side[0])}, ${K.size(side[0])}. ${K.stepLines(side[0], D.ctx).slice(0, 3).join(' ; ')}.${too.length ? ` Aussi au programme : ${too.join(', ')}.` : ''}`,
+        url: '/#seance/' + today,
+        tag: 'matin',
+      });
+    if (!w && !side.length && gym.length)
       await send(env, u.id, {
         title: `Aujourd'hui : ${gym[0].title}`,
         body: `Renforcement, ${gym[0].min} min. ${gym[0].items.length} exercices.`,
@@ -66,7 +79,7 @@ async function work(env, u, d, save) {
         a = A.advice({
           feel: dl?.feel,
           daily: dl,
-          ratio: dl?.load ?? A.loadRatio(S.runs, today, D.ctx.lthr),
+          ratio: dl?.load ?? A.loadRatio(K.loads(S, D.ctx), today, D.ctx.lthr),
           workout: w,
           yesterdayHard: !!y,
         }),
@@ -82,7 +95,21 @@ async function work(env, u, d, save) {
   const todo = []; // ce que le coach devra commenter
   for (const date of added) {
     const x = X.dayOf(S, D, date);
-    if (!x.act) continue;
+    if (!x.act) {
+      if (!X.did(S, date)) continue;
+      const c = S.cross.find(w => D.M[w.id]?.date === date),
+        a = c ? D.M[c.id].act : K.rideTotal([K.rides(S.others).find(r => r.date === date)]),
+        e = c && K.evaluate(c, a, D.ctx);
+      if (!S.comments.some(c => c.k === 'j:' + date)) todo.push(['comment', date]);
+      if (nt && nt.bilan !== false)
+        await send(env, u.id, {
+          title: c ? `${c.title} : ${e.all}/100` : 'Sortie enregistrée',
+          body: X.rideText(a, D.ctx) + '.',
+          url: '/#seance/' + (c?.date || date),
+          tag: 'seance',
+        });
+      continue;
+    }
     const msg = evalLine(S, D, x);
     if (!S.comments.some(c => c.k === 'j:' + date)) todo.push(['comment', date]);
     if (nt && nt.bilan !== false) await send(env, u.id, { ...msg, url: '/#seance/' + (x.w?.date || date), tag: 'seance' });
@@ -95,11 +122,13 @@ async function work(env, u, d, save) {
       await send(env, u.id, { title: 'Ton coach propose : ' + r.title, body: r.text, url: '/#jour/coach', tag: 'coach' });
     }
   }
-  if (weekDue && S.runs.some(r => r.date >= wk && r.date <= addDays(wk, 6))) {
+  if (weekDue && X.active(S, wk)) {
     const R = S.runs.filter(r => r.date >= wk && r.date <= addDays(wk, 6)),
       km = R.reduce((t, r) => t + r.km, 0),
       goal = S.workouts.filter(w => monday(w.date) === wk && !w.skipped).reduce((t, w) => t + w.km, 0);
-    const body = `${fKm(km)} en ${new Set(R.map(r => r.date)).size} jours${goal ? `, pour ${fKm(goal)} prévus` : ''}.`;
+    const V = K.rides(S.others).filter(r => r.date >= wk && r.date <= addDays(wk, 6)),
+      sp = k => K.hours(V.filter(r => r.kind === k).reduce((t, r) => t + r.sec, 0));
+    const body = `${fKm(km)} en ${new Set(R.map(r => r.date)).size} jours${goal ? `, pour ${fKm(goal)} prévus` : ''}.${V.some(r => r.kind === 'velo') ? ` Vélo : ${sp('velo')}.` : ''}${V.some(r => r.kind === 'natation') ? ` Natation : ${sp('natation')}.` : ''}`;
     if (!S.comments.some(c => c.k === 's:' + wk)) todo.push(['week', wk]);
     if (nt && nt.semaine !== false) await send(env, u.id, { title: 'Ta semaine en bref', body, url: '/#semaine/' + wk, tag: 'semaine' });
   }

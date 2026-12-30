@@ -641,10 +641,89 @@ console.log('Plusieurs activités par jour');
     q.others
       .map(o => o.kind)
       .sort()
-      .join() === 'natation,renfo,velo' &&
+      .join() === 'natation,renfo,tri,velo' &&
       q.others.find(o => o.kind === 'velo').km === 32.18 &&
       !q.runs.some(r => r.name === 'Salle'),
   );
+  // Vélo, natation, triathlon
+  for (let i = 0; i < 40 && (await A('coros/laps', { today })).more; i++);
+  q = await A('state');
+  const vel = q.others.find(o => o.kind === 'velo'),
+    tri = q.others.find(o => o.kind === 'tri');
+  t(
+    'vélo : puissance, FTP déduite, tours',
+    vel.meta.np === 240 && vel.meta.ftp === 300 && vel.meta.laps.length === 8 && vel.meta.up === 320,
+  );
+  t(
+    'natation : séries regroupées',
+    q.others
+      .find(o => o.kind === 'natation')
+      .meta.laps.map(l => l[0])
+      .join() === '250,250,250',
+  );
+  t(
+    'triathlon : trois parties, la course rejoint les courses',
+    tri.meta.segs.length === 3 && q.runs.some(r => r.of === tri.id && r.km === 10),
+  );
+  const step = { t: 'work', s: 480, p: null, f: [95, 100], hr: null },
+    V = {
+      date: add(today, 4),
+      sport: 'velo',
+      ht: true,
+      kind: 'Q',
+      title: 'Seuil',
+      why: '',
+      km: 25,
+      sec: 3300,
+      steps: [
+        { t: 'warm', s: 900, f: [50, 65] },
+        { rep: 4, sets: [step, { t: 'rec', s: 240, f: [45, 55] }] },
+      ],
+    },
+    { id: vid } = await A('workouts', { workout: V }),
+    { id: nid } = await A('workouts', {
+      workout: {
+        date: add(today, 4),
+        sport: 'natation',
+        kind: 'E',
+        title: 'Nage',
+        km: 1,
+        sec: 1200,
+        steps: [{ t: 'easy', m: 1000, p: [1100, 1140] }],
+      },
+    });
+  q = await A('state');
+  t(
+    'séances de vélo et de natation à part de la course',
+    q.cross.length === 2 && !q.workouts.some(w => w.sport) && q.cross.find(w => w.id === vid).ht,
+  );
+  await A('coros/push', { id: vid, today });
+  t('vélo envoyé', (await A('state')).cross.find(w => w.id === vid).watch === 'ok');
+  t('natation refusée par COROS, dit clairement', await fails(A('coros/push', { id: nid, today }), /natation/));
+  await A('prefs', { ftp: 280, css: 105, lthrv: 160, watts: true });
+  t('FTP changée : envoi à refaire', (await A('state')).cross.find(w => w.id === vid).watch === 'stale');
+  t('repère absurde refusé', await fails(A('prefs', { ftp: 5000 })));
+  t('étape absurde refusée', await fails(A('workouts', { workout: { ...V, steps: [{ t: 'work', s: 60, f: [5, 900] }] } })));
+  await A('prefs', { ftp: null, css: null, lthrv: null, watts: null });
+  r = await call('voir_plan', {});
+  t('Claude voit le vélo et la natation', /home trainer/.test(r.t) && /natation/.test(r.t) && !/undefined|NaN/.test(r.t));
+  r = await call('voir_seance', { date: tri.date });
+  t('Claude lit le triathlon', /Enchaînement/.test(r.t) && /natation 1.500 m/.test(r.t));
+  r = await call('proposer_modification', {
+    date: add(today, 4),
+    action: 'remplacer',
+    seance: 'Seuil',
+    titre: 'Home trainer : sweet spot',
+    etapes: '15 min échauffement + 3 x 10 min à 88-94 % récup 4 min',
+    raison: 'Moins dur',
+  });
+  t('Claude propose du vélo', /sweet spot/i.test(r.t) && /W, sweet spot/.test(r.t));
+  q = await A('state');
+  await A('proposals', { id: q.proposals.find(p => p.raison === 'Moins dur').id, ok: true });
+  t('acceptée : elle reste du home trainer', (await A('state')).cross.find(w => w.id === vid).ht === true);
+  t('un autre compte ne lit pas ces détails', !(await Z('state')).others.length);
+  for (const i of [vid, nid]) await A('workouts/delete', { id: i });
+  for (const x of (await A('state')).strays) await A('coros/forget', { date: x.date, slot: x.id });
   // Renforcement
   const G1 = { title: 'Gainage', items: [{ n: 'Planche', sets: 3, s: 45, rest: 30 }] };
   const d1 = add(today, 1);

@@ -6,6 +6,13 @@ export const GOALS = {
   semi: { label: 'Semi-marathon', m: 21097.5, longCap: 25, taper: [0.8, 0.5] },
   marathon: { label: 'Marathon', m: 42195, longCap: 34, taper: [0.85, 0.65, 0.4] },
   trail: { label: 'Trail', m: 0, longCap: 34, taper: [0.75, 0.45] },
+  // Vélo et triathlon : plans construits par multiplan.js, en heures. dist : natation, vélo, course.
+  velo: { label: 'Vélo, progresser', m: 0, cross: true, taper: [] },
+  cyclo: { label: 'Cyclosportive', m: 0, cross: true, taper: [0.7, 0.5] },
+  triS: { label: 'Triathlon S', m: 0, cross: true, dist: [750, 20, 5], taper: [0.6] },
+  triM: { label: 'Triathlon M', m: 0, cross: true, dist: [1500, 40, 10], taper: [0.7, 0.5] },
+  triL: { label: 'Triathlon L (70.3)', m: 0, cross: true, dist: [1900, 90, 21.1], taper: [0.75, 0.5] },
+  triXL: { label: 'Triathlon XL', m: 0, cross: true, dist: [3800, 180, 42.2], taper: [0.8, 0.6, 0.4] },
 };
 
 /* ---------- Dates (chaînes AAAA-MM-JJ) ---------- */
@@ -73,7 +80,7 @@ export function totals(steps, ePace) {
   return { km: m / 1000, sec: s, workKm: wm / 1000, workPace: wm ? (ws / wm) * 1000 : 0, pace: m ? (s / m) * 1000 : 0 };
 }
 
-function builder(ctx) {
+export function builder(ctx) {
   const { P, race, hr } = ctx,
     e = mean(P.E);
   const easy = (t, km) => ({ t, m: Math.max(500, Math.round(km * 2) * 500), p: hr ? null : P.E, hr });
@@ -224,7 +231,7 @@ const OFFSETS = {
 /* cfg : {goal, name, start, raceDate, raceKm, target (s), ref:{m,sec}, days, longDay (0-6), km, peak, lthr} */
 export function generate(cfg) {
   const G = GOALS[cfg.goal];
-  if (!G) throw new Error('Objectif inconnu');
+  if (!G || G.cross) throw new Error('Objectif inconnu');
   const vd = vdot(cfg.ref.m, cfg.ref.sec);
   if (!(vd > 15 && vd < 90)) throw new Error('Le chrono de référence semble incorrect.');
   const P = paces(vd),

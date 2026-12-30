@@ -1,4 +1,5 @@
 // Écrit une séance au format .FIT « workout », lisible par les montres Garmin (dossier GARMIN/NewFiles).
+import { watts, hrAt } from './cross.js';
 const enc = new TextEncoder();
 const crc = b => {
   const T = [0, 0xcc01, 0xd801, 0x1400, 0xf001, 0x3c00, 0x2800, 0xe401, 0xa001, 0x6c00, 0x7800, 0xb401, 0x5000, 0x9c01, 0x8801, 0x4400];
@@ -23,12 +24,15 @@ const str = (s, n) => {
   }
   return [...b, ...Array(n - b.length).fill(0)];
 };
-export function workoutFit(w, created = Date.now()) {
+/* c : repères de la personne, pour les cibles de puissance à vélo. */
+export function workoutFit(w, created = Date.now(), c = {}) {
   const out = [],
     def = (l, g, f) => out.push(0x40 | l, 0, 0, ...num(g, 2), f.length, ...f.flat()),
     row = (l, ...v) => out.push(l, ...v.flat()),
     S = [];
-  const add = s => {
+  const add = s0 => {
+    const pw = s0.f && c.ftp && c.watts !== false ? watts(s0.f, c.ftp) : null,
+      s = s0.f && !pw ? { ...s0, hr: hrAt(s0.f, c.lthrV) } : s0;
     const dist = !!s.m,
       hr = s.hr && (!s.p || s.t !== 'work'),
       sp = p => Math.round(1e6 / p);
@@ -36,10 +40,10 @@ export function workoutFit(w, created = Date.now()) {
       n: { warm: 'Echauffement', cool: 'Retour au calme', easy: 'Facile', rec: 'Recuperation', work: 'Effort' }[s.t],
       dt: s.lap ? 5 : dist ? 1 : 0, // 5 : libre, jusqu'au bouton Lap
       dv: s.lap ? 0 : dist ? s.m * 100 : s.s * 1000,
-      tt: hr ? 1 : s.p ? 0 : 2,
+      tt: pw ? 4 : hr ? 1 : s.p ? 0 : 2,
       tv: 0,
-      lo: hr ? s.hr[0] + 100 : s.p ? sp(s.p[1]) : 0,
-      hi: hr ? s.hr[1] + 100 : s.p ? sp(s.p[0]) : 0,
+      lo: pw ? pw[0] + 1000 : hr ? s.hr[0] + 100 : s.p ? sp(s.p[1]) : 0,
+      hi: pw ? pw[1] + 1000 : hr ? s.hr[1] + 100 : s.p ? sp(s.p[0]) : 0,
       it: { warm: 2, cool: 3, rec: 1 }[s.t] ?? 0,
     });
   };
@@ -63,7 +67,7 @@ export function workoutFit(w, created = Date.now()) {
     [6, 2, 0x84],
     [8, 40, 7],
   ]);
-  row(1, 1, num(32, 4), num(S.length, 2), str(w.title, 40));
+  row(1, w.sport === 'velo' ? 2 : 1, num(32, 4), num(S.length, 2), str(w.title, 40));
   def(2, 27, [
     [254, 2, 0x84],
     [0, 20, 7],

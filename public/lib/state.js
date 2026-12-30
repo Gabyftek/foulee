@@ -2,6 +2,7 @@
 import * as P from './plan.js';
 import * as A from './analysis.js';
 import * as X from './context.js';
+import { every } from './cross.js';
 import { today } from './ui.js';
 export const S = { user: null, day: today(), span: '90' };
 /* D : plan actif, meilleure référence, allures, seuils (ctx) et séances rattachées (M). */
@@ -42,6 +43,7 @@ function put(txt) {
   S.gym ||= [];
   S.models ||= [];
   S.others ||= [];
+  S.cross ||= [];
   // La montre reliée, COROS ou Garmin, sous une seule forme pour l'affichage.
   const src = d.coros ? 'coros' : d.garmin ? 'garmin' : null;
   S.link = src && { ...d[src], src, brand: src === 'coros' ? 'COROS' : 'Garmin' };
@@ -85,8 +87,17 @@ export const forget = () => {
   return self.caches ? Promise.all([BOX, 'foulee-traces'].map(k => caches.delete(k))).catch(() => {}) : null;
 };
 /* ---------- Raccourcis ---------- */
-/* La séance principale du jour. */
+const HARD = { C: 0, Q: 1, L: 2, E: 3 };
+/* La séance principale du jour, en course. */
 export const wOn = d => X.mainOn(S, d),
+  /* La plus exigeante du jour, tous sports confondus. À égalité, la course. */
+  lead = d => {
+    const run = X.mainOn(S, d),
+      side = X.crossOn(S, d).sort((a, b) => !!a.skipped - !!b.skipped || HARD[a.kind] - HARD[b.kind] || b.sec - a.sec)[0];
+    if (!side || !run) return run || side;
+    return side.skipped ? run : run.skipped || HARD[side.kind] < HARD[run.kind] ? side : run;
+  },
+  all = () => every(S),
   ev = w => M[w.id] && A.evaluate(w, M[w.id].act, ctx),
   bestRef = () => D.best,
   /* Allures du niveau actuel, plutôt que celles du plan en cours : un nouveau plan ne doit pas hériter de l'ancien. */
@@ -94,7 +105,12 @@ export const wOn = d => X.mainOn(S, d),
   /* Séances à venir absentes de la montre, ou dont elle a une ancienne version. */
   toSend = n => {
     const t = today();
-    return S.workouts.filter(w => w.date >= t && w.date <= P.addDays(t, n) && !w.skipped && w.watch !== 'ok' && w.watch !== 'unsure');
+    // COROS ne reçoit pas la natation.
+    return every(S)
+      .filter(
+        w => w.sport !== 'natation' && w.date >= t && w.date <= P.addDays(t, n) && !w.skipped && w.watch !== 'ok' && w.watch !== 'unsure',
+      )
+      .sort((a, b) => (a.date < b.date ? -1 : 1));
   },
   /* Contexte de lecture des plans écrits en texte. */
   readCtx = (start, own) => {
@@ -107,6 +123,11 @@ export const wOn = d => X.mainOn(S, d),
       paces: p,
       semi: p && b ? P.predict(P.vdot(b.m, b.sec), 21097.5) / 21.0975 : null,
       race: S.plan?.race,
+      ftp: ctx.ftp,
+      css: ctx.css,
+      lthrV: ctx.lthrV,
+      kmh: ctx.kmh,
+      watts: ctx.watts,
     };
   };
 /* Le réglage s'applique tout de suite à l'écran ; le serveur suit. */

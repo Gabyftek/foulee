@@ -1,14 +1,15 @@
 // Bilan d'une semaine : volume, séances, intensités, forme, commentaire de Claude, et la suite.
 import * as P from '../lib/plan.js';
 import * as A from '../lib/analysis.js';
-import { S, ctx, M, api, ev } from '../lib/state.js';
+import * as K from '../lib/cross.js';
+import { S, ctx, M, all, api, ev } from '../lib/state.js';
 import { h, J, today, short, fDate, nf, act, icon, toast } from '../lib/ui.js';
 import { ring } from '../lib/charts.js';
 import { week, quiet } from '../lib/nav.js';
 import { panel, tile, dayRow, claudeText, when, dayItems, itemRow } from './parts.js';
 import { gymWeek } from './gym.js';
 import { activatePanel, asked, waitLine } from './chat.js';
-import { intensity } from './home.js';
+import { intensity, multi } from './home.js';
 const { fKm, fPace, addDays, monday, diffDays, dow } = P;
 
 export function vWeek(m) {
@@ -16,11 +17,16 @@ export function vWeek(m) {
     end = addDays(m, 6),
     now = m === monday(t),
     R = S.runs.filter(r => r.date >= m && r.date <= end),
-    W = S.workouts.filter(w => w.date >= m && w.date <= end),
+    W = all()
+      .filter(w => w.date >= m && w.date <= end)
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
+    V = K.rides(S.others).filter(r => r.date >= m && r.date <= end),
+    mixed = multi() || V.length > 0,
+    sec = L => L.reduce((x, r) => x + r.sec, 0),
     on = W.filter(w => !w.skipped),
     did = on.filter(w => M[w.id]),
     km = R.reduce((x, r) => x + r.km, 0),
-    goal = on.reduce((x, w) => x + w.km, 0),
+    goal = on.reduce((x, w) => x + (w.sport ? 0 : w.km), 0),
     avg = did.length ? Math.round(did.reduce((x, w) => x + ev(w).v, 0) / did.length) : null,
     days = new Set(R.map(r => r.date)).size,
     up = Math.round(R.reduce((x, r) => x + (r.laps || []).reduce((a, l) => a + (l[5] || 0), 0), 0)),
@@ -32,7 +38,9 @@ export function vWeek(m) {
     phase = S.plan?.weeks?.find(w => w.monday === m)?.phase,
     k = 's:' + m,
     c = S.cm[k],
-    N = S.workouts.filter(w => monday(w.date) === addDays(m, 7) && !w.skipped),
+    N = all()
+      .filter(w => monday(w.date) === addDays(m, 7) && !w.skipped)
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
     H = Array.from({ length: 7 }, (_, i) => S.daily[addDays(m, i)]).filter(Boolean),
     mean = f => {
       const v = H.map(f).filter(x => x > 0);
@@ -51,7 +59,7 @@ export function vWeek(m) {
         .map(x => [d, x]),
     ),
     gym = gymWeek(m);
-  const free = [...new Set(R.map(r => r.date))].filter(d => !did.some(w => M[w.id].date === d));
+  const free = [...new Set(R.map(r => r.date))].filter(d => !did.some(w => !w.sport && M[w.id].date === d));
   const facts = [
     goal && km < goal * 0.8 && !now
       ? ['warn', `Il manque ${fKm(goal - km)} par rapport au prévu. Reprends le plan normalement, sans rattraper.`]
@@ -65,7 +73,7 @@ export function vWeek(m) {
       ? ['warn', `Tu as dormi ${Math.floor(slp / 60)} h ${String(Math.round(slp % 60)).padStart(2, '0')} par nuit en moyenne.`]
       : null,
     avg >= 85 && did.length >= 3 ? ['good', 'Tes séances collent au plan.'] : null,
-    on.length && did.length === on.length && !now ? ['good', 'Toutes les séances prévues ont été courues.'] : null,
+    on.length && did.length === on.length && !now ? ['good', 'Toutes les séances prévues ont été faites.'] : null,
   ].filter(Boolean);
   return [
     h(
@@ -86,8 +94,21 @@ export function vWeek(m) {
     h('h1.sr', `Bilan de la semaine du ${fDate(m)}`),
     h(
       'div.tiles',
+      mixed
+        ? tile(
+            'Temps total',
+            K.hours(sec(R) + sec(V)),
+            on.length ? `sur ${K.hours(sec(on))}` : 'tous sports',
+            on.length && sec(R) + sec(V) >= sec(on) * 0.9 ? 'good' : 'none',
+          )
+        : null,
+      ...Object.entries(K.SPORT).map(([k, s]) => {
+        const L = V.filter(r => r.kind === k),
+          P_ = on.filter(w => w.sport === k);
+        return L.length || P_.length ? tile(s.label, K.hours(sec(L)), P_.length ? `sur ${K.hours(sec(P_))}` : s.did, 'none') : null;
+      }),
       tile(
-        'Volume',
+        mixed ? 'Course' : 'Volume',
         fKm(km),
         goal ? `sur ${Math.round(goal)} km` : 'courus',
         goal ? (km >= goal * 0.9 && km <= goal * 1.15 ? 'good' : 'none') : 'none',
@@ -134,7 +155,7 @@ export function vWeek(m) {
               ),
             ),
           )
-        : !R.length
+        : !R.length && !V.length
           ? null
           : S.claude.coach
             ? panel(
@@ -149,9 +170,13 @@ export function vWeek(m) {
             : activatePanel('c12', 'Claude peut écrire le bilan de ta semaine, ici même.'),
       panel(
         'Jour après jour',
-        null,
+        mixed ? 'En minutes, tous sports' : null,
         'c8',
-        h('div.wkb', { role: 'img', 'aria-label': 'Kilomètres par jour' }, dayBars(m, R, W)),
+        h(
+          'div.wkb',
+          { role: 'img', 'aria-label': mixed ? 'Minutes par jour' : 'Kilomètres par jour' },
+          dayBars(m, mixed ? [...R, ...V] : R, W, mixed),
+        ),
         h('div.list', W.map(dayRow)),
         extra.length
           ? h(
@@ -218,7 +243,7 @@ export function vWeek(m) {
       N.length
         ? panel(
             'La semaine suivante',
-            `${fKm(N.reduce((x, w) => x + w.km, 0))} prévus${S.plan?.weeks?.find(w => w.monday === addDays(m, 7))?.phase ? ', ' + S.plan.weeks.find(w => w.monday === addDays(m, 7)).phase.toLowerCase() : ''}`,
+            `${mixed ? K.hours(sec(N)) + ' prévues' : fKm(N.reduce((x, w) => x + w.km, 0)) + ' prévus'}${S.plan?.weeks?.find(w => w.monday === addDays(m, 7))?.phase ? ', ' + S.plan.weeks.find(w => w.monday === addDays(m, 7)).phase.toLowerCase() : ''}`,
             'c4',
             h('div.list', N.map(dayRow)),
           )
@@ -232,13 +257,14 @@ const ask = m =>
     await quiet();
     toast('Bilan écrit.');
   }, 'Claude relit ta semaine…');
-function dayBars(m, R, W) {
+function dayBars(m, R, W, mixed) {
+  const of = x => (mixed ? x.sec / 60 : x.km);
   const D = Array.from({ length: 7 }, (_, i) => {
       const d = addDays(m, i);
       return {
         d,
-        km: R.filter(r => r.date === d).reduce((x, r) => x + r.km, 0),
-        goal: W.filter(w => w.date === d && !w.skipped).reduce((x, w) => x + w.km, 0),
+        km: R.filter(r => r.date === d).reduce((x, r) => x + of(r), 0),
+        goal: W.filter(w => w.date === d && !w.skipped).reduce((x, w) => x + of(w), 0),
       };
     }),
     mx = Math.max(...D.map(x => Math.max(x.km, x.goal)), 1);

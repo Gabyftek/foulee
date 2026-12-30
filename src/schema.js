@@ -71,6 +71,8 @@ const STEPS = [
     `CREATE TABLE IF NOT EXISTS others(user_id TEXT NOT NULL, id TEXT NOT NULL, source TEXT NOT NULL, date TEXT NOT NULL, start INTEGER NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, km REAL NOT NULL, sec INTEGER NOT NULL, hr INTEGER NOT NULL, PRIMARY KEY(user_id, id))`,
     `CREATE INDEX IF NOT EXISTS ot_date ON others(user_id, date)`,
   ],
+  // 11 : détails du vélo, de la natation et des triathlons (puissance, dénivelé, tours, parties d'un triathlon).
+  [`CREATE TABLE IF NOT EXISTS othermeta(user_id TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(user_id, id))`],
 ];
 async function migrate(db) {
   let v = 0;
@@ -122,6 +124,7 @@ export const TABLES = [
   'sent',
   'gym',
   'others',
+  'othermeta',
 ];
 export const EXPORT = [
   'activities',
@@ -136,4 +139,5 @@ export const EXPORT = [
   'avis',
   'gym',
   'others',
+  'othermeta',
 ];

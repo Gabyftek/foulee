@@ -9,6 +9,9 @@ import { panel } from './parts.js';
 import { askCoach } from './chat.js';
 import { volume, intensity, goalPanel, last28 } from './home.js';
 import { sourceCard } from './source.js';
+import * as K from '../lib/cross.js';
+import { hoursPanel, crossPanels } from './cross.js';
+import { multi } from './home.js';
 import { shoePanel } from './shoes.js';
 const { fPace, fKm, addDays, monday } = P,
   { RACES } = X;
@@ -64,9 +67,11 @@ function heat(cls) {
 export function vProg() {
   const t = today(),
     c = S.user.profile.coros;
-  if (!S.runs.length) return [h('div.head', h('h1', 'Tes progrès')), panel('Relie tes sorties', null, '', sourceCard())];
-  const out = [volume(26, 'c12')];
-  const fi = A.fitness(S.runs, t, ctx.lthr, 120);
+  if (!S.runs.length && !S.others.length)
+    return [h('div.head', h('h1', 'Tes progrès')), panel('Relie tes sorties', null, '', sourceCard())];
+  const both = multi() || K.rides(S.others).length > 4,
+    out = [...(both ? [hoursPanel(26, 'c12')] : []), ...(S.runs.length ? [volume(26, 'c12')] : [])];
+  const fi = A.fitness(K.loads(S, ctx), t, ctx.lthr, 120);
   if (fi.length > 14) {
     const L = fi.at(-1),
       bal = L.fit - L.fat;
@@ -92,7 +97,10 @@ export function vProg() {
           ],
           tip: i => [short(fi[i].date), `Forme ${nf(fi[i].fit)}`, `Fatigue ${nf(fi[i].fat)}`],
         }),
-        h('p.small.muted', 'Calcul de Foulée à partir de la durée et de la FC de tes courses. Il ignore tes autres sports.'),
+        h(
+          'p.small.muted',
+          'Calcul de Foulée à partir de la durée et de l’intensité de tes courses, de ton vélo et de ta natation. Le renforcement n’y entre pas.',
+        ),
       ),
     );
   }
@@ -177,6 +185,7 @@ export function vProg() {
         }),
       ),
     );
+  if (both) out.push(...crossPanels());
   out.push(heat('c12'), goalPanel('c6'));
   if (c?.prs?.length)
     out.push(
@@ -230,7 +239,9 @@ export function vProg() {
 /* Résumé en clair des quatre dernières semaines, à coller dans une IA. */
 function brief() {
   const t = today(),
-    days = [...new Set([...S.runs.map(r => r.date), ...S.workouts.map(w => w.date)])].filter(d => d >= addDays(t, -27) && d <= t).sort();
+    days = [...new Set([...S.runs.map(r => r.date), ...[...S.workouts, ...S.cross, ...S.others].map(w => w.date)])]
+      .filter(d => d >= addDays(t, -27) && d <= t)
+      .sort();
   return [
     X.formText(S, D, t),
     '',

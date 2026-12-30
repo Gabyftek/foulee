@@ -3,20 +3,21 @@
 import { clean as cleanGym, parse as parseGym, line as gymLine } from '../public/lib/gym.js';
 import { Fail, json, limit, local, now } from './util.js';
 import { bearer } from './oauth.js';
-import { load, commentBody, saveComment, checkPlan, saveDraft, planMeta } from './claude.js';
+import { load, commentBody, saveComment, checkPlan, saveDraft, planMeta, levelsOf } from './claude.js';
 import { notify } from './push.js';
 import { pending, reply, done } from './coach.js';
 import { keep } from './avis.js';
 import { link } from './watch.js';
 import * as X from '../public/lib/context.js';
-import { addDays, monday, diffDays, stepLines, fKm, predict, vdot } from '../public/lib/plan.js';
+import { addDays, monday, diffDays, predict, vdot, GOALS } from '../public/lib/plan.js';
+import { every, size } from '../public/lib/cross.js';
 import { coachText } from '../public/lib/coach.js';
-import { build, PROMPT } from '../public/lib/import.js';
+import { build, sportOf, PROMPT } from '../public/lib/import.js';
 const OLD = ['2025-11-25', '2025-06-18', '2025-03-26'],
   NEW = '2026-07-28',
   META = 'io.modelcontextprotocol/',
-  INFO = { name: 'foulee', title: 'Foulée', version: '3.4.0' };
-const ABOUT = `Foulée est le carnet d'entraînement de course à pied de la personne : son plan, ses sorties, sa forme. Tu y joues le rôle de son entraîneur.
+  INFO = { name: 'foulee', title: 'Foulée', version: '3.5.0' };
+const ABOUT = `Foulée est le carnet d'entraînement de la personne, en course à pied, vélo et natation : son plan, ses sorties, sa forme. Tu y joues le rôle de son entraîneur.
 Quand une tâche te réveille pour le coach : appelle demandes_du_coach, puis réponds à chaque demande avec l'outil indiqué.
 Pour commenter les séances : appelle seances_a_commenter, puis commenter_seance une fois par séance reçue, puis commenter_semaine si un bilan est demandé. Les commentaires s'affichent dans l'appli.
 Pour changer une séance à venir, utilise proposer_modification : la personne accepte ou refuse dans l'appli.
@@ -70,7 +71,7 @@ const TOOLS = [
   tool(
     'seances_a_commenter',
     'Séances à commenter',
-    'Renvoie les séances courues récemment et pas encore commentées, avec le prévu, le réalisé, les tours, la météo, la forme et le contexte du plan. Récupère d’abord les nouvelles sorties depuis COROS. À appeler quand la personne demande de commenter ses séances. Enregistre ensuite chaque commentaire avec commenter_seance.',
+    'Renvoie les séances faites récemment (course, vélo, natation) et pas encore commentées, avec le prévu, le réalisé, les tours, la météo, la forme et le contexte du plan. Récupère d’abord les nouvelles sorties depuis COROS. À appeler quand la personne demande de commenter ses séances. Enregistre ensuite chaque commentaire avec commenter_seance.',
     { jours: { type: 'integer', minimum: 1, maximum: 30, description: 'Remonter jusqu’à ce nombre de jours, 10 par défaut' } },
     [],
   ),
@@ -121,7 +122,7 @@ const TOOLS = [
         type: 'string',
         enum: ['remplacer', 'ajouter', 'repos', 'deplacer'],
         description:
-          'remplacer : nouvelle séance à la place de celle prévue. ajouter : une course de plus ce jour-là, en gardant celles prévues. repos : annuler la séance. deplacer : la mettre un autre jour (échange si le jour est pris)',
+          'remplacer : nouvelle séance à la place de celle prévue. ajouter : une séance de plus ce jour-là, course, vélo ou natation, en gardant celles prévues. repos : annuler la séance. deplacer : la mettre un autre jour (échange si le jour est pris)',
       },
       raison: { type: 'string', maxLength: 400, description: 'Pourquoi, en une ou deux phrases adressées à la personne' },
       seance: { type: 'string', maxLength: 120, description: 'Titre de la séance à changer, si plusieurs sont prévues ce jour-là' },
@@ -130,7 +131,7 @@ const TOOLS = [
         type: 'string',
         maxLength: 1000,
         description:
-          'Pour remplacer ou ajouter : étapes séparées par « + ». Exemples : « 10 km facile à 4:35-5:00 » ; « 3 km échauffement + 5 x 1000 m à 3:30 récup 90 s + 2 km retour au calme ». Allures en min:s par km.',
+          'Pour remplacer ou ajouter : étapes séparées par « + ». Exemples : « 10 km facile à 4:35-5:00 » ; « 3 km échauffement + 5 x 1000 m à 3:30 récup 90 s + 2 km retour au calme ». Allures en min:s par km. Pour du vélo ou de la natation, commence le titre par « Vélo : », « Home trainer : » ou « Natation : » et écris « 15 min échauffement + 3 x 10 min à 95-100 % récup 5 min » (% de FTP) ou « 8 x 100 m à 1:45 récup 15 s » (min:s aux 100 m).',
       },
       nouvelle_date: { ...DATE, description: 'Pour déplacer : nouveau jour' },
     },
@@ -162,7 +163,11 @@ const TOOLS = [
 ${X.PLAN_RULES}`,
     {
       nom: { type: 'string', maxLength: 60, description: 'Nom court du plan, par exemple « 10 km de Lyon »' },
-      objectif: { type: 'string', enum: ['forme', '5k', '10k', 'semi', 'marathon', 'trail'], description: 'forme : sans course' },
+      objectif: {
+        type: 'string',
+        enum: Object.keys(GOALS),
+        description: 'forme et velo : sans course. cyclo : cyclosportive. triS, triM, triL, triXL : triathlons',
+      },
       date_course: { ...DATE, description: 'Date de la course, si elle existe' },
       temps_vise: { type: 'string', maxLength: 10, description: 'Temps visé, h:mm:ss ou mm:ss, si la personne en a un' },
       explication: { type: 'string', maxLength: 900, description: 'La logique du plan et ses limites, deux à quatre phrases en tutoyant' },
@@ -288,7 +293,8 @@ const run = {
       b = commentBody(a),
       { S, D } = await load(env, u, 60),
       x = X.dayOf(S, D, d);
-    if (!x.act) throw new Fail(400, `Aucune sortie n'est enregistrée pour le ${d}. Vérifie la date avec seances_a_commenter.`);
+    if (!x.act && !X.did(S, x.date))
+      throw new Fail(400, `Aucune sortie n'est enregistrée pour le ${d}. Vérifie la date avec seances_a_commenter.`);
     await mine(env, u, 'j:' + x.date);
     const fresh = !S.comments.some(c => c.k === 'j:' + x.date);
     await saveComment(env, u.id, 'j:' + x.date, b, 'claude');
@@ -309,7 +315,7 @@ const run = {
     if (monday(m) !== m) throw new Fail(400, `Le ${m} n'est pas un lundi. Le lundi de cette semaine est le ${monday(m)}.`);
     const b = commentBody(a),
       { S } = await load(env, u, 60);
-    if (!S.runs.some(r => r.date >= m && r.date <= addDays(m, 6))) throw new Fail(400, 'Aucune sortie enregistrée cette semaine-là.');
+    if (!X.active(S, m)) throw new Fail(400, 'Aucune sortie enregistrée cette semaine-là.');
     await mine(env, u, 's:' + m);
     const fresh = !S.comments.some(c => c.k === 's:' + m);
     await saveComment(env, u.id, 's:' + m, b, 'claude');
@@ -353,7 +359,7 @@ const run = {
         tag: 'claude',
       }),
     );
-    return `Plan déposé : ${c.n} séances, du ${c.from} au ${c.to}. Volumes par semaine : ${c.weeks.map(w => w.km).join(', ')} km.${c.warn.length ? `\nÀ vérifier, et à corriger en renvoyant le plan si ce n'est pas voulu :\n${c.warn.map(x => '- ' + x).join('\n')}` : ''}\nDis à la personne d'ouvrir Foulée, page Plan, pour le relire et l'utiliser. Son plan actuel n'a pas changé.`;
+    return `Plan déposé : ${c.n} séances, du ${c.from} au ${c.to}. Volumes par semaine : ${c.weeks.some(w => w.h) ? c.weeks.map(w => String(w.h).replace('.', ',')).join(' ; ') + ' heures' : c.weeks.map(w => w.km).join(', ') + ' km'}.${c.warn.length ? `\nÀ vérifier, et à corriger en renvoyant le plan si ce n'est pas voulu :\n${c.warn.map(x => '- ' + x).join('\n')}` : ''}\nDis à la personne d'ouvrir Foulée, page Plan, pour le relire et l'utiliser. Son plan actuel n'a pas changé.`;
   },
   async proposer_renfo({ env, u, a, wait }) {
     const d = day(a.date),
@@ -393,7 +399,7 @@ const run = {
       .trim()
       .slice(0, 400);
     if (!raison) throw new Fail(400, 'Explique la raison du changement.');
-    const W = S.workouts.filter(x => x.date === d && !D.M[x.id]),
+    const W = every(S).filter(x => x.date === d && !D.M[x.id]),
       nm = String(a.seance || '')
         .trim()
         .toLowerCase(),
@@ -402,11 +408,20 @@ const run = {
     if (!add && W.length > 1 && !(nm && w))
       throw new Fail(400, `Plusieurs séances le ${d}. Précise seance : ${W.map(x => `« ${x.title} »`).join(' ou ')}.`);
     const p = { action: a.action, raison, avant: w ? { id: w.id, title: w.title, km: w.km } : null };
+    // Une séance garde son sport quand le nouveau titre ne le dit pas.
+    const prefix =
+      w?.sport && !sportOf(a.titre, a.etapes) && !/course|footing/i.test(a.titre || '')
+        ? w.sport === 'natation'
+          ? 'Natation : '
+          : w.ht
+            ? 'Home trainer : '
+            : 'Vélo : '
+        : '';
     if (a.action === 'remplacer' || add) {
       const best = D.best,
         r = build(
           d,
-          String(a.titre || '').trim(),
+          prefix + String(a.titre || '').trim(),
           String(a.etapes || ''),
           {
             today,
@@ -415,6 +430,7 @@ const run = {
             semi: best ? predict(vdot(best.m, best.sec), 21097.5) / 21.0975 : null,
             race: D.plan.race,
             raceDate: D.plan.raceDate,
+            ...levelsOf(D.ctx),
           },
           w?.kind === 'C' ? 'C' : null,
         );
@@ -435,7 +451,7 @@ const run = {
       env.DB.prepare(`INSERT INTO proposals VALUES(?,?,?,?,'new',?)`).bind(crypto.randomUUID(), u.id, d, JSON.stringify(p), now()),
     ]);
     wait(notify(env, u.id, 'claude', { title: 'Claude propose un changement', body: raison, url: '/#jour', tag: 'proposition' }));
-    return `Proposition enregistrée${p.apres ? ` : ${p.apres.title}, ${fKm(p.apres.km)} (${stepLines(p.apres.steps).join(' ; ')})` : ''}. La personne doit l'accepter dans Foulée pour qu'elle s'applique.`;
+    return `Proposition enregistrée${p.apres ? ` : ${p.apres.title}, ${size(p.apres)} (${X.linesOf(p.apres, D.ctx).join(' ; ')})` : ''}. La personne doit l'accepter dans Foulée pour qu'elle s'applique.`;
   },
 };
 

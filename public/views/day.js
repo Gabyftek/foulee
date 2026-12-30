@@ -25,7 +25,7 @@ import {
   itemRow,
 } from './parts.js';
 import { gymPick, gymPanels } from './gym.js';
-import { SPORTS } from '../lib/gym.js';
+import { crossDay, otherDay } from './cross.js';
 import { editForm } from './edit.js';
 import { thread, asked, waitLine, activate, activatePanel } from './chat.js';
 import { proposals } from './home.js';
@@ -178,7 +178,7 @@ function evalPanels(w, r) {
         )
       : null,
     notePanel(w, 'c5'),
-    panel('Le détail', null, 'c7', stepsList(w.steps)),
+    panel('Le détail', null, 'c7', stepsList(w)),
     likePanel(r.date, 'c12'),
   ];
 }
@@ -471,7 +471,14 @@ export function addSheet(d) {
       'div.stack',
       S.plan
         ? go('runs', 'Course à pied', 'Footing, intervalles, sortie longue', () => editForm(null, d))
-        : h('p.muted', 'Pour prévoir une course à pied, ajoute d’abord un plan.'),
+        : h('p.muted', 'Pour prévoir une course, du vélo ou de la natation, ajoute d’abord un plan.'),
+      S.plan
+        ? [
+            go('bike', 'Vélo', 'Endurance, seuil, sortie longue', () => editForm(null, d, { sport: 'velo' })),
+            go('bike', 'Home trainer', 'Exportable vers Zwift et les autres', () => editForm(null, d, { sport: 'velo', ht: true })),
+            go('swim', 'Natation', 'Séries, technique, endurance', () => editForm(null, d, { sport: 'natation' })),
+          ]
+        : null,
       go('gym', 'Renforcement', 'Gainage, force, mobilité', () => gymPick(d)),
     ),
   );
@@ -509,7 +516,7 @@ function runDay(w, d) {
       n >= 0 && !r ? watchNote(w) : null,
       n < 0 && !r && !w.skipped ? h('p.note', 'Séance non courue. Inutile de la rattraper : reprends le plan où il en est.') : null,
     ),
-    r ? evalPanels(w, r) : panel('Le détail', null, 'c5', stepsList(w.steps)),
+    r ? evalPanels(w, r) : panel('Le détail', null, 'c5', stepsList(w)),
     r ? null : routePanel(w, 'c7'),
     w.kind === 'C' ? raceCard(w) : null,
   ];
@@ -551,25 +558,24 @@ function freeDay(d, runs, own) {
     own ? null : [claudePanel(null, d, 'c12'), likePanel(d, 'c12')],
   ];
 }
-/* Vélo, natation, marche… relevés par la montre. */
-const otherDay = o =>
-  panel(
-    SPORTS[o.kind],
-    o.name || null,
-    'c12',
-    h(
-      'dl.facts.n',
-      h('div', h('dt', 'Durée'), h('dd', fTime(o.sec))),
-      o.km ? h('div', h('dt', 'Distance'), h('dd', fKm(o.km))) : null,
-      o.hr ? h('div', h('dt', 'FC moyenne'), h('dd', `${o.hr} bpm`)) : null,
-    ),
-    h('p.small.muted', 'Relevée par ta montre. Elle ne compte pas dans tes kilomètres de course.'),
-  );
 export function vDay(d) {
   const n = diffDays(today(), d),
     L = dayItems(d),
     rank = x =>
-      (x.t === 'w' ? (x.off ? 5 : x.ok ? 0 : 1) : x.t === 'x' ? 1 : x.t === 'r' ? 2 : x.t === 'g' ? 3 : 4) * 10 +
+      (x.t === 'w' || x.t === 'c'
+        ? x.off
+          ? 5
+          : x.ok
+            ? 0
+            : 1
+        : x.t === 'x' || x.t === 'y' || x.o?.kind === 'tri'
+          ? 1
+          : x.t === 'r'
+            ? 2
+            : x.t === 'g'
+              ? 3
+              : 4) *
+        10 +
       (x.w ? 'CQLE'.indexOf(x.w.kind) : 0),
     x = (S.pick?.d === d && L.find(y => y.key === S.pick.key)) || [...L].sort((a, b) => rank(a) - rank(b))[0];
   return [
@@ -619,7 +625,9 @@ export function vDay(d) {
               ? freeDay(d, [x.r])
               : x.t === 'g'
                 ? gymPanels(x.g)
-                : otherDay(x.o),
+                : x.t === 'c' || x.t === 'y'
+                  ? crossDay(x.w, d, { claude: (at, c) => claudePanel(x.w, at, c), note: notePanel })
+                  : otherDay(x.o, { claude: (at, c) => claudePanel(null, at, c) }),
     ),
     x ? h('div.row.top', h('button.btn', { onclick: () => addSheet(d) }, icon('plus'), 'Ajouter une activité ce jour')) : null,
   ];

@@ -82,7 +82,9 @@ function workout(w) {
     return {
       t: s.t,
       ...(s.m ? { m: s.m } : { s: s.s }),
-      p: pair(s.p, 120, 1499),
+      p: pair(s.p, 120, 4000),
+      ...(s.f ? { f: pair(s.f, 20, 300) } : {}),
+      ...(s.n ? { n: String(s.n).slice(0, 60) } : {}),
       hr: pair(s.hr, 30, 240),
       ...(s.lap ? { lap: true } : {}),
     };
@@ -94,6 +96,9 @@ function workout(w) {
     km: +w.km,
     sec: Math.round(+w.sec || 0),
     skipped: !!w.skipped,
+    ...(w.sport === 'velo' || w.sport === 'natation' ? { sport: w.sport } : {}),
+    ...(w.ht && w.sport === 'velo' ? { ht: true } : {}),
+    ...(w.suite ? { suite: true } : {}),
     ...(w.rpe ? { rpe: Math.max(1, Math.min(10, w.rpe | 0)) } : {}),
     ...(typeof w.route === 'string' && /^[\w-]{8,40}$/.test(w.route) ? { route: w.route } : {}),
     ...(w.note ? { note: String(w.note).slice(0, 1000) } : {}),
@@ -206,6 +211,7 @@ const erase = (env, uid, source) =>
       source,
     ),
     env.DB.prepare('DELETE FROM activities WHERE user_id=? AND source=?').bind(uid, source),
+    env.DB.prepare('DELETE FROM othermeta WHERE user_id=?').bind(uid),
     env.DB.prepare('DELETE FROM others WHERE user_id=? AND source=?').bind(uid, source),
     env.DB.prepare('UPDATE daily SET health=NULL WHERE user_id=?').bind(uid),
     env.DB.prepare(`UPDATE users SET profile=json_remove(profile,?) WHERE id=?`).bind('$.' + source, uid),
@@ -315,6 +321,11 @@ const priv = {
     put('autopush', v => [0, 7, 14].includes(v));
     put('crit', v => ['tout', 'allure', 'fc', 'distance'].includes(v));
     put('auto', bool);
+    const range = (lo, hi) => v => v === null || (Number.isInteger(v) && v >= lo && v <= hi);
+    put('ftp', range(60, 600));
+    put('css', range(55, 240));
+    put('lthrv', range(80, 220));
+    put('watts', v => v === null || bool(v));
     put(
       'pistes',
       v => Array.isArray(v) && v.length <= 20 && v.every(p => /^-?[\d.]+,-?[\d.]+$/.test(p.k) && typeof p.t === 'string'),

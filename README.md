@@ -51,9 +51,18 @@ Un compte suit une seule montre à la fois.
 
 ## Plusieurs activités par jour et renforcement
 
-- Un même jour peut contenir plusieurs courses (matin, soir), des séances de renforcement et les autres sports relevés par la montre. Dans le plan, déposer une séance sur un jour pris propose d'échanger ou de courir deux fois.
+- Un même jour peut contenir plusieurs courses (matin, soir), des séances de renforcement et les autres sports relevés par la montre. Dans le plan, déposer une séance sur un jour pris propose d'échanger ou de faire les deux.
 - **Renforcement** : séances prêtes, exercices au choix ou texte collé, répétition chaque semaine, modèles, puis un suivi pas à pas avec minuteur. Une séance de force enregistrée par la montre valide celle du jour.
 - COROS et Garmin ne permettent pas à une autre appli d'envoyer une séance de renforcement sur la montre.
+
+## Vélo, home trainer, natation et triathlon
+
+- **Séances** : endurance, intervalles, sortie longue. À vélo les cibles sont en % de la FTP, affichées en watts, ou en fréquence cardiaque sans capteur de puissance. En natation, en min:s aux 100 m. Une séance peut être « enchaînée » avec la précédente.
+- **Repères** : la FTP vient de la montre (puissance normalisée divisée par l'intensité), l'allure seuil en natation est estimée d'après les séries nagées. Chacun peut les corriger dans les réglages.
+- **Relevé** : puissance, dénivelé, cadence, tours, séries en bassin, et chaque partie d'un triathlon enregistré d'une traite. Une séance prévue est rattachée à ce qui a été fait, puis notée sur la durée, la puissance ou l'allure.
+- **Montre et home trainer** : COROS accepte les séances de vélo, pas celles de natation. Toute séance de vélo se télécharge en `.zwo` (Zwift), `.mrc` ou `.fit`.
+- **Plans** : progression à vélo, cyclosportive, triathlon S, M, L et XL, réglés en heures par semaine (`public/lib/multiplan.js`). Le coach Claude peut aussi écrire et modifier ces séances.
+- Dans la base, une séance de vélo ou de natation porte `sport` ; la course n'en a pas. `state.js` les range à part (`cross`), pour que les kilomètres de course restent justes. Le calcul est dans `public/lib/cross.js`.
 
 ## Ajouter un plan
 
@@ -125,7 +134,9 @@ Tu stockes des données de santé d'autres personnes. L'appli recueille leur acc
 
 - COROS présente ce service comme destiné aux assistants IA et peut en changer le format. L'appli affiche alors une erreur de synchronisation au lieu d'enregistrer des données fausses.
 - COROS permet de remplacer une séance envoyée, pas de la supprimer : Foulée signale celles qui restent, à effacer dans l'app COROS.
-- Les séances multisport ne sont pas lues.
+- Garmin : un triathlon enregistré d'une traite s'affiche sans le détail de ses parties, et les sorties à vélo sans leurs tours. La note du vélo s'appuie alors sur la puissance normalisée.
+- L'import de fichiers `.fit` ne prend que la course à pied.
+- Les fichiers pour home trainer suivent les formats publics ; ils n'ont pas été essayés dans chaque logiciel.
 - La connexion Garmin s'appuie sur des formats de réponse non documentés par Garmin : un changement de leur côté peut l'interrompre.
 - Un kilomètre automatique mélange parfois effort et récupération : lance la séance depuis la montre pour une analyse précise.
 - L'offre gratuite de Cloudflare limite le temps de calcul par demande. Si l'erreur 1102 apparaît, il faut l'offre payante.

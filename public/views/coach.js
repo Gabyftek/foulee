@@ -1,13 +1,14 @@
 // Le coach dans l'interface : son avis, sa proposition à accepter ou refuser, et ce qu'il a déjà changé.
 import * as P from '../lib/plan.js';
 import * as C from '../lib/coach.js';
-import { S, D, ctx } from '../lib/state.js';
+import { size } from '../lib/cross.js';
+import { S, D, ctx, all } from '../lib/state.js';
 import { h, J, today, short, fDate, act, icon } from '../lib/ui.js';
 import { open } from '../lib/nav.js';
 import { burst } from '../lib/motion.js';
 import { DELTA } from './parts.js';
 import { applyAll, weeksMeta, sendMany } from './plan.js';
-const { fKm, fPace, dow, diffDays } = P;
+const { fPace, dow, diffDays } = P;
 
 let memo = {};
 /* L'analyse ne se refait que si les données ont changé. */
@@ -23,9 +24,9 @@ const paceOf = w => {
   return T.workPace && P.flat(w.steps).some(s => s.t === 'work' && s.p) ? fPace(T.workPace) + ' /km' : '';
 };
 function row(r, w) {
-  const o = S.workouts.find(x => x.id === w.id),
+  const o = all().find(x => x.id === w.id),
     moved = w.date !== o.date,
-    sub = x => (r.paces ? paceOf(x) : x.skipped ? '' : fKm(x.km));
+    sub = x => (r.paces ? paceOf(x) : x.skipped ? '' : size(x));
   if (r.kind === 'decale' && w.skipped) return null;
   return h(
     'li',
@@ -96,7 +97,7 @@ export function coachPanel(cls) {
   if (!v) return null;
   const r = v.prop,
     a = r || v,
-    old = S.coros ? S.workouts.filter(w => w.watch === 'stale' && w.date >= today() && diffDays(today(), w.date) <= 14).length : 0;
+    old = S.coros ? all().filter(w => w.watch === 'stale' && w.date >= today() && diffDays(today(), w.date) <= 14).length : 0;
   return h(
     'section.panel.coach',
     { cls: cls + ' ' + (DELTA[a.tone] || 'mu') + (r ? ' ask' : ''), id: 'coach' },

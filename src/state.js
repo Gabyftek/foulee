@@ -1,6 +1,10 @@
 // L'état complet d'une personne, lu en un seul aller-retour vers la base.
 import { DAY, now } from './util.js';
-export const sigOf = d => JSON.stringify([d.title, d.steps]);
+import { refs } from '../public/lib/cross.js';
+import { fitOf } from '../public/lib/context.js';
+/* À vélo, la montre reçoit des watts ou des bpm : l'envoi vieillit aussi quand la FTP change. */
+export const sigOf = (d, c) =>
+  JSON.stringify([d.title, d.steps, ...(d.sport === 'velo' && c ? [c.watts !== false && c.ftp ? c.ftp : 'fc' + c.lthrV] : [])]);
 const day = n => new Date(Date.now() + n * DAY * 1000).toISOString().slice(0, 10);
 
 export async function state(env, u, days = 400) {
@@ -65,14 +69,37 @@ export async function state(env, u, days = 400) {
         ),
         q('SELECT id, date, data FROM gym WHERE user_id=? AND (date=? OR date>=?) ORDER BY date, created', u.id, '', since),
         q(
-          'SELECT id, source, date, start, kind, name, km, sec, hr FROM others WHERE user_id=? AND date>=? ORDER BY date, start',
+          `SELECT o.id, o.source, o.date, o.start, o.kind, o.name, o.km, o.sec, o.hr, CASE WHEN o.date>=?3 THEN m.data ELSE json_remove(m.data,'$.laps') END meta FROM others o LEFT JOIN othermeta m ON m.user_id=o.user_id AND m.id=o.id WHERE o.user_id=?1 AND o.date>=?2 ORDER BY o.date, o.start`,
           u.id,
           since,
+          day(-150),
         ),
       ])
     ).map(r => r.results);
   const M = Object.fromEntries(meta.map(m => [m.id, JSON.parse(m.data)])),
     P = plans.map(p => ({ id: p.id, active: p.active, created: p.created, ...JSON.parse(p.data) }));
+  const O = others.map(({ meta, ...o }) => (meta ? { ...o, meta: JSON.parse(meta) } : o)),
+    pf = JSON.parse(u.profile),
+    lv = refs(pf, O, pf.lthr || fitOf(pf).lthr || null),
+    // La course d'un triathlon enregistré d'une traite compte comme les autres. « of » : l'activité dont elle vient.
+    legs = O.filter(o => o.kind === 'tri').flatMap(o =>
+      (o.meta?.segs || [])
+        .filter(x => x.kind === 'course')
+        .map((x, i) => ({
+          id: `${o.id}.c${i}`,
+          of: o.id,
+          source: o.source,
+          date: o.date,
+          start: o.start + i + 1,
+          sport: x.sport,
+          name: o.name,
+          km: x.km,
+          sec: x.sec,
+          hr: x.hr,
+          hrmax: x.meta?.hrmax || 0,
+          laps: JSON.stringify(x.meta?.laps || []),
+        })),
+    );
   // Chaque séance retrouve son envoi COROS. Un envoi resté sans séance ce jour-là sera réutilisé par la prochaine, jamais doublé.
   const here = new Set(ws.map(w => w.id + w.date)),
     lost = slots.filter(s => !here.has(s.wid + s.date));
@@ -82,23 +109,28 @@ export async function state(env, u, days = 400) {
       i = s || d.skipped ? -1 : lost.findIndex(x => x.date === w.date);
     if (i >= 0) lost.splice(i, 1);
     // ok : la montre a la bonne version. stale : elle a l'ancienne. other : une autre séance occupe ce jour dans COROS.
-    const watch = w.watch ? 'unsure' : s ? (s.sig === '' || s.sig === sigOf(d) ? 'ok' : 'stale') : i >= 0 ? 'other' : null;
+    const watch = w.watch ? 'unsure' : s ? (s.sig === '' || s.sig === sigOf(d, lv) ? 'ok' : 'stale') : i >= 0 ? 'other' : null;
     return { ...d, id: w.id, date: w.date, watch };
   });
   const off = new Set(workouts.filter(w => w.skipped).map(w => w.id + w.date)),
     G = gym.map(g => ({ ...JSON.parse(g.data), id: g.id, date: g.date }));
   return {
-    user: { name: u.name, email: u.email, admin: !!u.admin, host: host[0]?.name || null, profile: JSON.parse(u.profile) },
+    user: { name: u.name, email: u.email, admin: !!u.admin, host: host[0]?.name || null, profile: pf },
     coros: coros[0] || null,
     garmin: garmin[0] || null,
     plans: P.filter(p => p.active >= 0).map(p => ({ ...p, active: p.active === 1 })),
     trash: P.filter(p => p.active < 0).map(({ id, name, deletedAt, raceDate }) => ({ id, name, deletedAt, raceDate })),
-    workouts,
+    workouts: workouts.filter(w => !w.sport),
+    cross: workouts.filter(w => w.sport),
     strays: [...lost, ...slots.filter(s => off.has(s.wid + s.date))].map(s => ({ date: s.date, id: s.id, title: s.title })),
     gym: G.filter(g => g.date),
     models: G.filter(g => !g.date),
-    others,
-    runs: runs.map(r => (M[r.id] ? { ...r, meta: M[r.id] } : r)),
+    others: O,
+    runs: legs.length
+      ? [...runs.map(r => (M[r.id] ? { ...r, meta: M[r.id] } : r)), ...legs].sort((a, b) =>
+          a.date === b.date ? a.start - b.start : a.date < b.date ? -1 : 1,
+        )
+      : runs.map(r => (M[r.id] ? { ...r, meta: M[r.id] } : r)),
     daily: Object.fromEntries(daily.map(d => [d.date, { ...JSON.parse(d.health || '{}'), feel: d.feel ? JSON.parse(d.feel) : null }])),
     comments: comments.map(c => ({ ...c, body: JSON.parse(c.body) })),
     proposals: props.map(p => ({ id: p.id, date: p.date, created: p.created, ...JSON.parse(p.data) })),

@@ -1,6 +1,6 @@
 // Travaille en arrière-plan : ouverture sans réseau, notifications, fichiers partagés vers Foulée.
 // Une version = tous les fichiers ensemble. V est leur empreinte, écrite par tools/version.mjs.
-const V = 'b52372e9833ca55a';
+const V = '19934f17f9aa7015';
 const BOX = 'foulee-appli-' + V;
 const FILES = [
   '/',
@@ -14,12 +14,14 @@ const FILES = [
     'charts',
     'coach',
     'context',
+    'cross',
     'fit',
     'geo',
     'gym',
     'import',
     'map',
     'motion',
+    'multiplan',
     'nav',
     'notif',
     'pager',
@@ -37,6 +39,8 @@ const FILES = [
     'chat',
     'trace',
     'coach',
+    'cross',
+    'crossplan',
     'day',
     'edit',
     'gate',

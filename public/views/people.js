@@ -31,12 +31,15 @@ function planPart(r) {
           h(
             'span.k',
             w.skipped ? h('s', w.title) : w.title,
-            h('small.muted.n', w.did ? `${fKm(w.did.km)} courus pour ${fKm(w.km)}` : fKm(w.km)),
+            h(
+              'small.muted.n',
+              w.sport ? (w.did ? `${w.did.size} pour ${w.size}` : w.size) : w.did ? `${fKm(w.did.km)} courus pour ${fKm(w.km)}` : fKm(w.km),
+            ),
           ),
           w.did
             ? h('span', { class: 'pill n ' + DELTA[toneOf(w.did.score)] }, w.did.score)
             : w.date < t && !w.skipped
-              ? h('span.pill.mu', 'non courue')
+              ? h('span.pill.mu', w.sport ? 'non faite' : 'non courue')
               : null,
         ),
         h(

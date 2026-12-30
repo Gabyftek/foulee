@@ -127,6 +127,91 @@ export function daily(out, { load, hrv, health, recovery }, today) {
   if (rc) at(today).recovery = +rc[1];
   return out;
 }
+/* Tour d'une activité de vélo ou de natation : [m, s, FC, FC max, 0, D+, D-, watts]. */
+const lapOf = l => [
+  Math.round((l.distance || 0) / 100),
+  Math.round(l.time),
+  l.avgHr || 0,
+  l.maxHr || 0,
+  0,
+  Math.round(l.elevGain) || 0,
+  Math.round(l.totalDescent) || 0,
+  Math.round(l.np || l.avgPower) || 0,
+];
+/* En bassin, la montre note chaque longueur et chaque repos : les longueurs qui se suivent forment une série. */
+function swimSets(L) {
+  const out = [];
+  let c = null,
+    end = 0;
+  for (const l of L) {
+    const rest = !(l.distance > 0),
+      gap = (l.totalLength || 0) - end - (l.time || 0);
+    end = l.totalLength || end;
+    if (rest || gap > 4) c = null;
+    if (rest || !(l.time > 0)) continue;
+    if (!c) out.push((c = { m: 0, s: 0, h: 0, x: 0 }));
+    c.m += l.distance / 100;
+    c.s += l.time;
+    c.h += (l.avgHr || 0) * l.time;
+    c.x = Math.max(c.x, l.maxHr || 0);
+  }
+  return out.map(c => [Math.round(c.m), Math.round(c.s), Math.round(c.h / c.s), c.x, 0, 0, 0, 0]);
+}
+const kindOf = s => (RUNS.includes(s) ? 'course' : s >= 200 && s < 300 ? 'velo' : s === 300 || s === 301 ? 'natation' : 'autre');
+function part(j) {
+  const G = (j.lapGroups || []).filter(x => x.type !== -1 && x.laps?.length),
+    all = (j.lapGroups || []).find(x => x.type === -1)?.laps?.[0] || {},
+    kind = kindOf(j.sportType),
+    big = [...G].sort((a, b) => b.laps.length - a.laps.length)[0]?.laps || [];
+  return {
+    kind,
+    all,
+    laps: (kind === 'natation' ? swimSets(big) : big.filter(l => l.time > 0).map(lapOf)).slice(0, 80),
+    big,
+  };
+}
+/* Détails d'un vélo, d'une nage ou d'un triathlon : tours, puissance, dénivelé, et les parties d'un enchaînement. */
+export function cross(t, summary) {
+  const j = JSON.parse(t),
+    p = part(j),
+    n = r => {
+      const m = summary.match(r);
+      return m ? num(m[1]) : 0;
+    },
+    o = { laps: p.laps },
+    add = (k, v) => {
+      if (v > 0) o[k] = v;
+    };
+  add('up', n(/Elevation Gain \/ Loss:\s*([\d.,]+)/) || Math.round(p.all.elevGain || 0));
+  add('pw', n(/Average Power:\s*(\d+)/));
+  add('np', n(/Normalized Power:\s*(\d+)/));
+  add('if', n(/Cycling IF:\s*([\d.]+)/));
+  // La FTP enregistrée chez COROS se déduit de la puissance normalisée et de l'intensité.
+  if (o.np && o.if >= 0.4) o.ftp = Math.round(o.np / o.if);
+  add('cad', p.kind === 'velo' ? Math.round(p.all.avgCadence || 0) : 0);
+  add('swolf', n(/Average SWOLF:\s*(\d+)/));
+  add('hrmax', p.all.maxHr || Math.max(0, ...p.laps.map(l => l[3])));
+  add('load', n(/Training Load:\s*(\d+)/));
+  add('te', n(/\nAerobic TE:\s*([\d.]+)/));
+  const segs = (j.sportDataDetails || [])
+    .map(d => ({ d, x: part(d) }))
+    .filter(({ x }) => x.kind !== 'autre' && x.all.time > 60 && x.all.distance > 10000)
+    .map(({ d, x }) => ({
+      kind: x.kind,
+      sport: d.sportType,
+      km: +(x.all.distance / 1e5).toFixed(3),
+      sec: Math.round(x.all.time),
+      hr: x.all.avgHr || 0,
+      meta: {
+        hrmax: x.all.maxHr || 0,
+        up: Math.round(x.all.elevGain || 0),
+        ...(x.kind === 'velo' ? { pw: x.all.avgPower || 0, np: x.all.np || 0, ht: d.sportType === 201 } : {}),
+        laps: x.kind === 'course' ? laps(JSON.stringify(d)).laps : x.laps,
+      },
+    }));
+  if (segs.length) o.segs = segs;
+  return o;
+}
 /* Conditions et détails d'une sortie : météo, récupération cardiaque, cadence, charge. Tout est facultatif. */
 export function details(detail, summary) {
   const n = (t, r) => {
