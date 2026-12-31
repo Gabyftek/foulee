@@ -37,7 +37,7 @@ async function file(env, x, u) {
   if (JSON.parse(x.profile).partage.forme) Object.values(S.daily).forEach(d => (d.feel = null));
   else {
     S.daily = {};
-    ['coros', 'garmin', 'icu'].forEach(b => S.user.profile[b] && delete S.user.profile[b].vo2max);
+    ['coros', 'garmin'].forEach(b => S.user.profile[b] && delete S.user.profile[b].vo2max);
   }
   return L;
 }

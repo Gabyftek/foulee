@@ -2,7 +2,6 @@
 import { DAY, now } from './util.js';
 import { refs } from '../public/lib/cross.js';
 import { fitOf } from '../public/lib/context.js';
-const ready = env => !!(env.INTERVALS_ID && env.INTERVALS_SECRET);
 /* À vélo, la montre reçoit des watts ou des bpm : l'envoi vieillit aussi quand la FTP change. */
 export const sigOf = (d, c) =>
   JSON.stringify([d.title, d.steps, ...(d.sport === 'velo' && c ? [c.watts !== false && c.ftp ? c.ftp : 'fc' + c.lthrV] : [])]);
@@ -35,7 +34,6 @@ export async function state(env, u, days = 400) {
       others,
       coaches,
       athletes,
-      icu,
     ] = (
       await env.DB.batch([
         q('SELECT id, data, active, created FROM plans WHERE user_id=? ORDER BY created DESC', u.id),
@@ -89,7 +87,6 @@ export async function state(env, u, days = 400) {
           `SELECT c.athlete id, x.name, c.rights, (SELECT MAX(date) FROM activities WHERE user_id=c.athlete) run, (SELECT MAX(date) FROM others WHERE user_id=c.athlete) other FROM coaching c JOIN users x ON x.id=c.athlete WHERE c.coach=? ORDER BY x.name`,
           u.id,
         ),
-        q('SELECT synced, full, error FROM icu WHERE user_id=?', u.id),
       ])
     ).map(r => r.results);
   const M = Object.fromEntries(meta.map(m => [m.id, JSON.parse(m.data)])),
@@ -121,20 +118,11 @@ export async function state(env, u, days = 400) {
     lost = slots.filter(s => !here.has(s.wid + s.date));
   const workouts = ws.map(w => {
     const d = JSON.parse(w.data),
-      // Chez Intervals.icu, une séance garde son numéro quand elle change de jour.
-      s = slots.find(x => x.wid === w.id && (x.date === w.date || icu[0])),
-      i = s || d.skipped || icu[0] ? -1 : lost.findIndex(x => x.date === w.date);
+      s = slots.find(x => x.wid === w.id && x.date === w.date),
+      i = s || d.skipped ? -1 : lost.findIndex(x => x.date === w.date);
     if (i >= 0) lost.splice(i, 1);
     // ok : la montre a la bonne version. stale : elle a l'ancienne. other : une autre séance occupe ce jour dans COROS.
-    const watch = w.watch
-      ? 'unsure'
-      : s
-        ? s.date === w.date && (s.sig === '' || s.sig === sigOf(d, lv))
-          ? 'ok'
-          : 'stale'
-        : i >= 0
-          ? 'other'
-          : null;
+    const watch = w.watch ? 'unsure' : s ? (s.sig === '' || s.sig === sigOf(d, lv) ? 'ok' : 'stale') : i >= 0 ? 'other' : null;
     return { ...d, id: w.id, date: w.date, watch };
   });
   const off = new Set(workouts.filter(w => w.skipped).map(w => w.id + w.date)),
@@ -143,14 +131,11 @@ export async function state(env, u, days = 400) {
     user: { name: u.name, email: u.email, admin: !!u.admin, host: host[0]?.name || null, profile: pf },
     coros: coros[0] || null,
     garmin: garmin[0] || null,
-    // extra : des séances supprimées ou annulées ici sont encore dans son calendrier.
-    icu: icu[0] ? { ...icu[0], extra: slots.some(s => !workouts.some(w => w.id === s.wid && !w.skipped)) } : null,
-    icuOn: ready(env),
     plans: P.filter(p => p.active >= 0).map(p => ({ ...p, active: p.active === 1 })),
     trash: P.filter(p => p.active < 0).map(({ id, name, deletedAt, raceDate }) => ({ id, name, deletedAt, raceDate })),
     workouts: workouts.filter(w => !w.sport),
     cross: workouts.filter(w => w.sport),
-    strays: icu[0] ? [] : [...lost, ...slots.filter(s => off.has(s.wid + s.date))].map(s => ({ date: s.date, id: s.id, title: s.title })),
+    strays: [...lost, ...slots.filter(s => off.has(s.wid + s.date))].map(s => ({ date: s.date, id: s.id, title: s.title })),
     gym: G.filter(g => g.date),
     models: G.filter(g => !g.date),
     others: O,

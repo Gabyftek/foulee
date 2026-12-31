@@ -9,7 +9,7 @@ import { open, quiet, render, week } from '../lib/nav.js';
 import { RACES, linesOf } from '../lib/context.js';
 import { still, swap } from '../lib/motion.js';
 import { line as gymLine } from '../lib/gym.js';
-import { panel, tile, when, dayItems, itemEnd, push } from './parts.js';
+import { panel, tile, when, dayItems, itemEnd } from './parts.js';
 import { addSheet } from './day.js';
 import { gymWeek } from './gym.js';
 import { addPlan, planForm, bars, takeSemi, draftPanel } from './addplan.js';
@@ -245,7 +245,7 @@ export function sendMany() {
         x = L.filter(w => w.watch === 'other').length;
       info.textContent = L.length
         ? `${L.length} séance${L.length > 1 ? 's' : ''} à envoyer, du ${short(L[0].date)} au ${short(L.at(-1).date).replace(/\.$/, '')}.${x ? ` ${x > 1 ? `${x} remplaceront` : 'Une remplacera'} une séance déjà présente ce jour-là.` : ''}`
-        : `Tout est déjà sur ton calendrier ${S.link.brand}.`;
+        : 'Tout est déjà sur ton calendrier COROS.';
       go_.disabled = !L.length;
     },
     go_ = h(
@@ -259,14 +259,14 @@ export function sendMany() {
           try {
             for (const w of L) {
               info.textContent = `${i + 1} sur ${L.length} : ${w.title}`;
-              const r = await push(w);
+              const r = await api('coros/push', { id: w.id, today: today() });
               if (r.routeError) lost = r.routeError;
               i++;
               bar.firstChild.style.width = (i / L.length) * 100 + '%';
             }
             d.close();
             toast(
-              `${i} séance${i > 1 ? 's envoyées' : ' envoyée'} dans ${S.link.brand}. ${lost ? `Un itinéraire n’est pas parti : ${lost}` : S.icu ? 'Ta montre reçoit la prochaine.' : 'Synchronise ta montre.'}`,
+              `${i} séance${i > 1 ? 's envoyées' : ' envoyée'} dans COROS. ${lost ? `Un itinéraire n’est pas parti : ${lost}` : 'Synchronise ta montre.'}`,
             );
           } finally {
             await quiet();
@@ -274,7 +274,7 @@ export function sendMany() {
           }
         }, 'Envoi…'),
       },
-      `Envoyer vers ${S.link.brand}`,
+      'Envoyer vers COROS',
     ),
     auto = opt('auto', { 0: 'Non', 7: 'Oui, les 7 prochains jours', 14: 'Oui, les 14 prochains jours' });
   bar.hidden = true;
@@ -300,13 +300,11 @@ export function sendMany() {
       F(
         'Envoi automatique',
         auto,
-        `À chaque ouverture, Foulée ajoute à ton calendrier ${S.link.brand} les séances qui n’y sont pas et met à jour celles qui ont changé.`,
+        "À chaque ouverture, Foulée ajoute à ton calendrier COROS les séances qui n'y sont pas et met à jour celles qui ont changé.",
       ),
       h(
         'p.small.muted',
-        S.icu
-          ? 'Intervals.icu transmet ensuite tes séances à la montre, si tu as coché l’envoi des séances prévues dans ses réglages. Une Huawei reçoit une seule séance de course à la fois, dans les sept jours. Une séance que tu supprimes ici est aussi retirée du calendrier.'
-          : "Ensuite, synchronise ta montre avec l'app COROS : les séances apparaissent dans son calendrier d'entraînement. COROS permet de remplacer une séance, pas de la supprimer.",
+        "Ensuite, synchronise ta montre avec l'app COROS : les séances apparaissent dans son calendrier d'entraînement. COROS permet de remplacer une séance, pas de la supprimer.",
       ),
     ),
   );
@@ -575,8 +573,7 @@ function infoForm(p) {
   );
 }
 export function removePlan(p) {
-  // Chez Intervals.icu, Foulée retire elle-même ce qu'elle avait envoyé.
-  const sent = p.active && !S.icu ? all().filter(w => w.date >= today() && w.watch && w.watch !== 'other').length : 0;
+  const sent = p.active ? all().filter(w => w.date >= today() && w.watch && w.watch !== 'other').length : 0;
   ask(
     'Supprimer ce plan',
     [
@@ -737,7 +734,7 @@ export function vPlan() {
   if (!folded.size) folded.add(ms.includes(monday(t)) ? monday(t) : ms[0]).add(addDays(monday(t), 7));
   return [
     head(
-      S.sends ? h('button.btn.main', { onclick: sendMany }, icon('watch'), 'Envoyer vers la montre') : null,
+      S.coros ? h('button.btn.main', { onclick: sendMany }, icon('watch'), 'Envoyer vers la montre') : null,
       h('button.btn', { onclick: manage }, icon('tune'), 'Gérer le plan'),
       h('button.btn', { onclick: () => addPlan() }, icon('plus'), 'Nouveau plan'),
     ),
@@ -1018,7 +1015,7 @@ export function exportForm() {
         'Tableur (.csv)',
       ),
       h('button.btn.wide', { onclick: ics }, 'Agenda (.ics)'),
-      S.sends
+      S.coros
         ? h(
             'button.btn.wide',
             {
@@ -1028,7 +1025,7 @@ export function exportForm() {
               },
             },
             icon('watch'),
-            `Vers ${S.link.brand}`,
+            'Vers COROS',
           )
         : null,
       h(

@@ -86,8 +86,8 @@ const buttons = (w, done) => [
   w.sport === 'velo' && !done && !w.skipped ? h('button.btn', { onclick: () => fileSheet(w) }, icon('up'), 'MyWhoosh, Zwift…') : null,
 ];
 const swimNote = w =>
-  w.sport === 'natation' && S.sends
-    ? h('p.small.muted', 'Les séances de natation ne passent pas sur la montre. Note les séries avant d’aller au bassin.')
+  w.sport === 'natation' && S.coros
+    ? h('p.small.muted', 'COROS n’accepte pas les séances de natation d’une autre appli. Note les séries avant d’aller au bassin.')
     : null;
 /* Carte d'accueil. */
 export const crossHero = (w, d, extra) => {

@@ -275,7 +275,7 @@ bind({ render, go, open, week, quiet });
 
 /* ---------- Adresses spéciales : retour de COROS, demande de Claude, plan partagé ---------- */
 async function arrive(hash) {
-  const m = hash.match(/^#(coros|claude|plan|partage|coaching|athlete|icu)=(.*)/);
+  const m = hash.match(/^#(coros|claude|plan|partage|coaching|athlete)=(.*)/);
   if (!m) return false;
   const v = decodeURIComponent(m[2]);
   if (m[1] === 'claude') {
@@ -290,10 +290,6 @@ async function arrive(hash) {
   if (m[1] === 'coaching') setTimeout(() => acceptForm(v).catch(e => toast(e.message)), 350);
   if (m[1] === 'coros') {
     toast(v === 'ok' ? 'COROS est relié. Je récupère tes sorties…' : v);
-    S.fresh = v === 'ok';
-  }
-  if (m[1] === 'icu') {
-    toast(v === 'ok' ? 'Intervals.icu est relié. Je récupère tes sorties…' : v);
     S.fresh = v === 'ok';
   }
   if (m[1] === 'plan') setTimeout(() => openShared(v).catch(e => toast(e.message)), 350);
@@ -335,7 +331,7 @@ async function begin() {
   const h0 = location.hash,
     quick = !/^#(claude|invitation|reset|athlete)=/.test(h0) && (await recall());
   if (quick) {
-    if (/^#(coros|icu|plan|partage|coaching)=/.test(h0)) await arrive(h0);
+    if (/^#(coros|plan|partage|coaching)=/.test(h0)) await arrive(h0);
     shell();
     paint();
     reveal($('main'));

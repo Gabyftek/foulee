@@ -5,7 +5,7 @@ import { quiet } from '../lib/nav.js';
 import * as N from '../lib/notif.js';
 import { panel, when } from './parts.js';
 import { activate, setup } from './chat.js';
-import { sourceCard, garminForm, icuForm, sync } from './source.js';
+import { sourceCard, garminForm, sync } from './source.js';
 import { fitOf, TASK } from '../lib/context.js';
 import { levelsCard } from './cross.js';
 import { cityForm } from './sky.js';
@@ -303,7 +303,6 @@ export function vSet() {
                 'div.row',
                 h('button.btn', { onclick: act(() => sync(true), 'Synchronisation…') }, 'Synchroniser'),
                 c.src === 'garmin' && c.error === 'reconnect' ? h('button.btn.main', { onclick: garminForm }, 'Changer de clé') : null,
-                c.src === 'icu' && c.error === 'reconnect' ? h('button.btn.main', { onclick: icuForm }, 'Relier de nouveau') : null,
                 h(
                   'button.link.danger',
                   {
@@ -314,9 +313,7 @@ export function vSet() {
                         [
                           c.src === 'garmin'
                             ? 'Foulée efface ta clé. Supprime-la aussi dans Garmin Connect pour qu’elle ne serve plus à personne.'
-                            : c.src === 'icu'
-                              ? 'Foulée n’aura plus accès à ton compte Intervals.icu. Les séances à venir qu’elle y avait mises sont retirées.'
-                              : "Foulée n'aura plus accès à ton compte COROS.",
+                            : "Foulée n'aura plus accès à ton compte COROS.",
                           h('label.check', e, `Effacer aussi les sorties et données ${c.brand} déjà enregistrées ici`),
                         ],
                         'Déconnecter',
@@ -351,7 +348,7 @@ export function vSet() {
           F('Prénom', name),
           F('FC au seuil (bpm)', lt, 'Celle que tu tiens environ une heure à fond. Laisse vide pour utiliser celle de ta montre.'),
           F('Noter mes séances selon', cr),
-          S.sends ? F(`Envoyer mes séances à ${c.brand} automatiquement`, ap, "À l'ouverture de l'appli.") : null,
+          c?.src === 'coros' ? F('Envoyer mes séances à COROS automatiquement', ap, "À l'ouverture de l'appli.") : null,
           h('button.btn.main', 'Enregistrer'),
         ),
       ),
@@ -419,10 +416,10 @@ export const privacy = () =>
     h(
       'div.stack',
       [
-        'Foulée enregistre ton prénom, ton adresse e-mail, tes sorties, ton plan, ton ressenti et, si tu relies COROS, Garmin ou Intervals.icu, tes données de forme, de sommeil et de fréquence cardiaque.',
+        'Foulée enregistre ton prénom, ton adresse e-mail, tes sorties, ton plan, ton ressenti et, si tu relies COROS ou Garmin, tes données de forme, de sommeil et de fréquence cardiaque.',
         "Ces données servent uniquement à afficher et adapter ton entraînement. Elles ne sont ni vendues, ni utilisées pour de la publicité. Il n'y a aucun outil de mesure d'audience.",
-        'Elles ne sortent de Foulée que si tu le demandes. Si tu relies Intervals.icu, les séances que tu y envoies y sont enregistrées, avec ton propre compte. Si tu relies Claude ou actives le coach, tes séances, ta fréquence cardiaque, ton sommeil, ton plan et tes messages au coach sont envoyés à Anthropic pour te répondre. Si tu choisis une ville, ton navigateur demande la météo à Open-Meteo. Si tu actives les notifications, leur texte chiffré passe par le service de ton navigateur.',
-        'Les autres membres du groupe ne voient pas tes données. La personne qui gère Foulée voit ton prénom, ton adresse e-mail, ta date d’inscription et si une montre est reliée. Elle voit ton plan ou ta forme dans l’appli seulement si tu l’acceptes, et tu peux arrêter à tout moment. Si tu invites un coach, il voit et fait seulement ce que tu as choisi dans Personal coaching ; si tu l’autorises à utiliser Claude, ces données sont envoyées à Anthropic avec son compte. Elle gère aussi le serveur, chez Cloudflare, et peut techniquement accéder à la base. Les accès à COROS, à Intervals.icu et à Claude, et la clé Garmin, y sont enregistrés chiffrés.',
+        'Elles ne sortent de Foulée que si tu le demandes. Si tu relies Claude ou actives le coach, tes séances, ta fréquence cardiaque, ton sommeil, ton plan et tes messages au coach sont envoyés à Anthropic pour te répondre. Si tu choisis une ville, ton navigateur demande la météo à Open-Meteo. Si tu actives les notifications, leur texte chiffré passe par le service de ton navigateur.',
+        'Les autres membres du groupe ne voient pas tes données. La personne qui gère Foulée voit ton prénom, ton adresse e-mail, ta date d’inscription et si une montre est reliée. Elle voit ton plan ou ta forme dans l’appli seulement si tu l’acceptes, et tu peux arrêter à tout moment. Si tu invites un coach, il voit et fait seulement ce que tu as choisi dans Personal coaching ; si tu l’autorises à utiliser Claude, ces données sont envoyées à Anthropic avec son compte. Elle gère aussi le serveur, chez Cloudflare, et peut techniquement accéder à la base. Les accès à COROS et à Claude, et la clé Garmin, y sont enregistrés chiffrés.',
         "Les positions GPS de tes sorties ne sont pas enregistrées sur le serveur : le tracé est chargé depuis ta montre quand tu ouvres une sortie, et reste sur ton appareil jusqu’à ta déconnexion. Tes adresses favorites et tes itinéraires le sont, dans ton compte. Le journal technique du serveur garde quelques jours les adresses des pages demandées et les messages d'erreur.",
         'Ton téléphone garde une copie du dernier affichage pour ouvrir Foulée sans réseau. Elle est effacée quand tu te déconnectes.',
         "Tes données restent tant que ton compte existe. Tu peux les télécharger, retirer ton accord en déconnectant ta montre ou Claude, ou tout supprimer dans les réglages. Pour toute question, écris à la personne qui t'a invité. Tu peux aussi saisir la CNIL.",

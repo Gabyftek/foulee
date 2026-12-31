@@ -5,7 +5,6 @@ import { schema, TABLES, EXPORT } from './schema.js';
 import { state } from './state.js';
 import * as coros from './coros.js';
 import * as garmin from './garmin.js';
-import * as icu from './icu.js';
 import { link } from './watch.js';
 import * as claude from './claude.js';
 import * as coach from './coach.js';
@@ -627,36 +626,6 @@ const priv = {
     if (b.erase) await erase(env, u.id, 'coros');
     return { ok: true };
   },
-  /* ---------- Intervals.icu : Huawei et autres montres ---------- */
-  'POST /api/icu/connect': async ({ env, u, b, url }) => {
-    if (!b.consent) throw new Fail(400, 'Ton accord est nécessaire.');
-    await limit(env, 'icu:' + u.id, 10, 900);
-    await only(env, u, 'Intervals.icu');
-    return { url: await icu.connect(env, u, url.origin) };
-  },
-  'POST /api/icu/sync': async ({ env, u, b }) => {
-    await limit(env, 'sync:' + u.id, 12, 3600);
-    return icu.sync(env, u, todayOf(b));
-  },
-  'POST /api/icu/laps': async ({ env, u, b }) => {
-    await limit(env, 'laps:' + u.id, 160, 3600);
-    return icu.lapsStep(env, u, todayOf(b));
-  },
-  'POST /api/icu/push': async ({ env, u, b }) => {
-    await limit(env, 'push:' + u.id, 120, 3600);
-    const w = await one(env, 'SELECT * FROM workouts WHERE id=? AND user_id=?', String(b.id), u.id);
-    if (!w) throw new Fail(404, 'Séance introuvable.');
-    return icu.push(env, u, w, todayOf(b), b.ePace);
-  },
-  'POST /api/icu/tidy': async ({ env, u, b }) => {
-    await limit(env, 'push:' + u.id, 120, 3600);
-    return icu.tidy(env, u, todayOf(b));
-  },
-  'POST /api/icu/disconnect': async ({ env, u, b }) => {
-    await icu.disconnect(env, u);
-    if (b.erase) await erase(env, u.id, 'icu');
-    return { ok: true };
-  },
   'POST /api/garmin/connect': async ({ env, u, b }) => {
     if (!b.consent || !b.risk) throw new Fail(400, 'Tes deux accords sont nécessaires.');
     await limit(env, 'garmin:' + u.id, 10, 900);
@@ -860,15 +829,15 @@ const priv = {
     if (!u.admin) throw new Fail(403, 'Réservé à la personne qui gère le groupe.');
     const L = await all(
       env,
-      `SELECT u.id, u.name, u.email, u.admin, u.created, u.profile, c.synced cs, g.synced gs, i.synced ist FROM users u LEFT JOIN coros c ON c.user_id=u.id LEFT JOIN garmin g ON g.user_id=u.id LEFT JOIN icu i ON i.user_id=u.id ORDER BY u.created`,
+      `SELECT u.id, u.name, u.email, u.admin, u.created, u.profile, c.synced cs, g.synced gs FROM users u LEFT JOIN coros c ON c.user_id=u.id LEFT JOIN garmin g ON g.user_id=u.id ORDER BY u.created`,
     );
     return {
-      people: L.map(({ profile, cs, gs, ist, ...p }) => {
+      people: L.map(({ profile, cs, gs, ...p }) => {
         const { partage, demande } = JSON.parse(profile);
         return {
           ...p,
-          watch: cs != null ? 'COROS' : gs != null ? 'Garmin' : ist != null ? 'Intervals.icu' : null,
-          synced: cs || gs || ist || null,
+          watch: cs != null ? 'COROS' : gs != null ? 'Garmin' : null,
+          synced: cs || gs || null,
           partage: partage || null,
           asked: demande || null,
         };
@@ -994,7 +963,6 @@ const priv = {
     const x = await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(String(b.id)).first();
     if (x) {
       await coros.disconnect(env, x);
-      await icu.disconnect(env, x);
       await wipe(env, x.id);
     }
     return { ok: true };
@@ -1016,7 +984,6 @@ const priv = {
   'POST /api/account/delete': async ({ env, req, u, b }) => {
     if (!same(await sha(u.salt + keyOf(b)), u.pw)) throw new Fail(401, 'Mot de passe incorrect.');
     await coros.disconnect(env, u);
-    await icu.disconnect(env, u);
     await wipe(env, u.id);
     return json({ ok: true }, 200, { 'Set-Cookie': cookie(req, '', 0) });
   },
@@ -1034,20 +1001,19 @@ export default {
       if (p === '/mcp') return await mcp(env, req, url, x => ctx.waitUntil(x));
       if (special) return await oauth.route(env, req, url);
       const key = req.method + ' ' + p;
-      const back = key === 'GET /api/coros/callback' ? ['coros', coros] : key === 'GET /api/icu/callback' ? ['icu', icu] : null;
-      if (back) {
+      if (key === 'GET /api/coros/callback') {
         let msg = 'ok';
         try {
           const u = await userOf(env, req);
           if (!u) throw new Fail(401, 'Reconnecte-toi puis recommence.');
-          await back[1].callback(env, u, url.searchParams);
+          await coros.callback(env, u, url.searchParams);
         } catch (e) {
           console.error('callback', e.message);
           msg = e instanceof Fail ? e.message : 'La connexion a échoué.';
         }
         return new Response(null, {
           status: 302,
-          headers: { Location: `/#${back[0]}=` + encodeURIComponent(msg), 'Cache-Control': 'no-store' },
+          headers: { Location: '/#coros=' + encodeURIComponent(msg), 'Cache-Control': 'no-store' },
         });
       }
       let b = {};

@@ -14,7 +14,7 @@ import { panel, KC, profile, facts, sendBtn, watchNote, runFacts, claudeText, da
 import { activate, asked, waitLine } from './chat.js';
 import { crossHero, hoursPanel } from './cross.js';
 import { addPlan, draftPanel } from './addplan.js';
-import { sourceCard, connectForm, garminForm, icuForm, sync } from './source.js';
+import { sourceCard, connectForm, garminForm, sync } from './source.js';
 import { skyLine } from './sky.js';
 import { shareAsk, coachAsk, avisPanels } from './people.js';
 import { metricCards } from './metrics.js';
@@ -636,14 +636,7 @@ export function vToday() {
           h(
             'button.btn',
             {
-              onclick:
-                err !== 'reconnect'
-                  ? act(() => sync(true), 'Synchronisation…')
-                  : S.link.src === 'garmin'
-                    ? garminForm
-                    : S.link.src === 'icu'
-                      ? icuForm
-                      : connectForm,
+              onclick: err !== 'reconnect' ? act(() => sync(true), 'Synchronisation…') : S.link.src === 'garmin' ? garminForm : connectForm,
             },
             err === 'reconnect' ? 'Reconnecter' : 'Réessayer',
           ),
