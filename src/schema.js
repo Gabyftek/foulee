@@ -80,6 +80,10 @@ const STEPS = [
     `CREATE TABLE IF NOT EXISTS cchat(id INTEGER PRIMARY KEY AUTOINCREMENT, coach TEXT NOT NULL, athlete TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, day TEXT, created INTEGER NOT NULL)`,
     `CREATE INDEX IF NOT EXISTS cc_pair ON cchat(coach, athlete, id)`,
   ],
+  // 13 : liaison Intervals.icu (Huawei et autres montres). « data » : l'accès, chiffré.
+  [
+    `CREATE TABLE IF NOT EXISTS icu(user_id TEXT PRIMARY KEY, data TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0, full INTEGER NOT NULL DEFAULT 0, busy INTEGER NOT NULL DEFAULT 0, error TEXT, accepted INTEGER)`,
+  ],
 ];
 async function migrate(db) {
   let v = 0;
@@ -108,6 +112,7 @@ export const TABLES = [
   'oauth',
   'coros',
   'garmin',
+  'icu',
   'activities',
   'daily',
   'plans',

@@ -1,10 +1,11 @@
-// Provenance des sorties : liaison COROS ou Garmin, fichiers, synchronisation et envoi vers la montre.
+// Provenance des sorties : liaison COROS, Garmin ou Intervals.icu, fichiers, synchronisation et envoi vers la montre.
 import { addDays } from '../lib/plan.js';
 import { S, api, load, toSend, as } from '../lib/state.js';
 import { parseFit, readFiles } from '../lib/fit.js';
 import { build, keep } from '../lib/trace.js';
 import { h, $, today, toast, act, sheet, F } from '../lib/ui.js';
 import { quiet, render } from '../lib/nav.js';
+import { push } from './parts.js';
 
 export function connectForm() {
   const c = h('input', { type: 'checkbox' });
@@ -139,6 +140,107 @@ const picker = () => {
   });
   return i;
 };
+/* Intervals.icu fait le pont avec les montres que Foulée ne sait pas lire directement. */
+const out = (url, t) => h('a', { href: url, target: '_blank', rel: 'noopener' }, t);
+export function icuForm() {
+  const c = h('input', { type: 'checkbox' });
+  sheet(
+    'Relier Intervals.icu',
+    h(
+      'div.stack',
+      h('p', 'Intervals.icu reçoit les données de ta montre, puis les transmet à Foulée. Sa version gratuite suffit.'),
+      h('h3', 'Avec une montre Huawei'),
+      h(
+        'ol.steps',
+        h('li', h('p', 'Crée ton compte sur ', out('https://intervals.icu', 'intervals.icu'), '.')),
+        h('li', h('p', 'Dans Settings, puis Connections, relie Huawei Health et choisis de récupérer l’année passée.')),
+        h('li', h('p', 'Au même endroit, coche « Upload planned workouts » pour recevoir tes séances sur la montre.')),
+        h('li', h('p', 'Dans l’appli Huawei Health, ouvre Moi, puis les services tiers, et active « Health Service Kit ».')),
+        h('li', h('p', 'Reviens ici et continue ci-dessous.')),
+      ),
+      h(
+        'p.small.muted',
+        'Avec une autre marque, relie-la de la même façon. Les activités venues de Strava ne passent pas : Strava ne le permet pas.',
+      ),
+      h('h3', 'Ce que Foulée fera'),
+      h(
+        'ul.dots',
+        h('li', 'Lire tes activités : date, distance, durée, fréquence cardiaque, allure, puissance et tours'),
+        h('li', 'Lire ta récupération : sommeil, FC au repos, VFC et VO2max'),
+        h('li', 'Écrire dans ton calendrier les séances que tu envoies, et retirer seulement celles-là'),
+      ),
+      h(
+        'p.small.muted',
+        'Une Huawei reçoit une seule séance de course à la fois : la prochaine, dans les sept jours. Tes positions GPS ne sont pas enregistrées sur le serveur de Foulée.',
+      ),
+      h('label.check', c, "J'accepte que Foulée enregistre ces données, dont des données de santé, pour suivre mon entraînement."),
+      h(
+        'button.btn.main.wide',
+        {
+          onclick: act(async () => {
+            if (!c.checked) throw new Error('Coche la case pour continuer.');
+            location.href = (await api('icu/connect', { consent: true })).url;
+          }, 'Ouverture…'),
+        },
+        'Continuer sur Intervals.icu',
+      ),
+    ),
+  );
+}
+/* Une seule fois, par la personne qui gère Foulée. */
+function icuSetup() {
+  const back = location.origin + '/api/icu/callback';
+  sheet(
+    'Ouvrir la liaison Intervals.icu',
+    h(
+      'div.stack',
+      h('p', 'À faire une seule fois, par toi qui gères Foulée. Ensuite, chaque membre pourra relier son compte.'),
+      h(
+        'ol.steps',
+        h(
+          'li',
+          h(
+            'p',
+            'Connecte-toi à Intervals.icu, puis remplis ',
+            out('https://intervals.icu/oauth/apply', 'la demande d’application'),
+            '. Nom : Foulée.',
+          ),
+        ),
+        h(
+          'li',
+          h('p', 'Comme adresse de retour (redirect URI), donne celle-ci :'),
+          F('Adresse de retour', h('input', { value: back, readonly: true, onfocus: e => e.target.select() })),
+          h(
+            'button.btn',
+            {
+              onclick: act(async () => {
+                await navigator.clipboard.writeText(back);
+                toast('Adresse copiée.');
+              }),
+            },
+            'Copier l’adresse',
+          ),
+        ),
+        h(
+          'li',
+          h(
+            'p',
+            'Après leur accord, ouvre la page de ton application : elle donne un identifiant (client_id) et un secret (client_secret).',
+          ),
+        ),
+        h(
+          'li',
+          h(
+            'p',
+            'Dans Cloudflare, ouvre foulee, Settings, puis Variables and Secrets. Ajoute deux secrets, INTERVALS_ID et INTERVALS_SECRET, et déploie.',
+          ),
+        ),
+        h('li', h('p', 'C’est prêt : les membres sans montre reliée voient « Relier Intervals.icu » dans leurs réglages.')),
+      ),
+      h('p.small.muted', 'Ne montre ce secret à personne, et ne le mets jamais dans GitHub.'),
+    ),
+  );
+}
 export function sourceCard() {
   const i = picker();
   return h(
@@ -153,6 +255,16 @@ export function sourceCard() {
           h('h3', 'Tu as une Garmin'),
           h('p.muted', 'Tes sorties arrivent toutes seules. Les séances passent sur la montre par un fichier.'),
           h('button.btn', { onclick: garminForm }, 'Relier Garmin'),
+          S.icuOn || S.user.admin
+            ? [
+                h('h3', 'Tu as une Huawei, ou une autre montre'),
+                h(
+                  'p.muted',
+                  'Par Intervals.icu, un service gratuit : tes sorties arrivent toutes seules et tes séances de course partent vers la montre.',
+                ),
+                h('button.btn', { onclick: S.icuOn ? icuForm : icuSetup }, S.icuOn ? 'Relier Intervals.icu' : 'Préparer cette liaison'),
+              ]
+            : null,
         ),
     h('h3', S.link ? 'Importer un fichier' : 'Une autre montre, ou sans liaison'),
     h(
@@ -161,6 +273,14 @@ export function sourceCard() {
     ),
     h('button.btn', { onclick: () => i.click() }, 'Importer des activités'),
     i,
+    // Qui gère Foulée a souvent déjà sa propre montre : le guide reste accessible.
+    S.link && S.user.admin && !S.icuOn
+      ? [
+          h('h3', 'Montres Huawei et autres marques'),
+          h('p.muted', 'Tes membres pourront les relier par Intervals.icu, une fois la liaison préparée par toi.'),
+          h('button.btn', { onclick: icuSetup }, 'Préparer cette liaison'),
+        ]
+      : null,
   );
 }
 
@@ -210,7 +330,7 @@ async function laps() {
   pill(true);
   try {
     // Garmin se lit un fichier à la fois : plus de passages que pour COROS.
-    for (let i = 0; i < (src === 'garmin' ? 70 : 20); i++) if (!(await api(src + '/laps', { today: today() })).more) break;
+    for (let i = 0; i < (src === 'coros' ? 20 : 70); i++) if (!(await api(src + '/laps', { today: today() })).more) break;
     if (!$('dialog[open]')) await quiet();
   } catch {
   } finally {
@@ -222,12 +342,15 @@ async function laps() {
 let pushing = false;
 async function autoPush() {
   const n = S.user?.profile.autopush;
-  if (!n || pushing || !S.coros || S.coros.error) return;
+  if (pushing || !S.sends || S.link.error) return;
   pushing = true;
   let k = 0;
   try {
+    // Une séance retirée du plan quitte aussi le calendrier : sinon la montre la proposerait encore.
+    if (S.icu?.extra) await api('icu/tidy', { today: today() });
+    if (!n) return;
     for (const w of toSend(n).slice(0, 14)) {
-      await api('coros/push', { id: w.id, today: today() });
+      await push(w);
       k++;
     }
   } catch (e) {
@@ -237,6 +360,6 @@ async function autoPush() {
   }
   if (k) {
     if (!$('dialog[open]')) await quiet();
-    toast(`${k} séance${k > 1 ? 's envoyées' : ' envoyée'} dans COROS.`);
+    toast(`${k} séance${k > 1 ? 's envoyées' : ' envoyée'} dans ${S.link.brand}.`);
   }
 }

@@ -60,7 +60,7 @@ const raceLike = (w, plan) => {
 function facts(S, X, today) {
   const p = X.plan,
     born = p.created ? iso(p.created) : '0000',
-    link = S.coros || S.garmin,
+    link = S.coros || S.garmin || S.icu,
     lastRun = S.runs.at(-1)?.date || '',
     // Une séance n'est « manquée » que si la montre a été relue depuis, ou si une sortie plus récente existe.
     fresh = link && !link.error && link.synced ? addDays(iso(link.synced), -1) : '',

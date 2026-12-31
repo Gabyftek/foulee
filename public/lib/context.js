@@ -27,7 +27,9 @@ const REFM = { '5 km': 5000, '10 km': 10000, '15 km': 15000, 'Half marathon': 21
 export const KIND = { E: 'Endurance', Q: 'Qualité', L: 'Sortie longue', C: 'Course' };
 /* Meilleur chrono de moins de dix-huit mois, celui qui donne le meilleur niveau. */
 /* Repères de forme fournis par la montre reliée. */
-export const fitOf = prof => prof.coros || prof.garmin || {};
+/* Qui a calculé la charge d'une sortie. */
+export const BRAND = { coros: 'COROS', garmin: 'Garmin', icu: 'Intervals.icu' };
+export const fitOf = prof => prof.coros || prof.garmin || prof.icu || {};
 export const bestRef = (prof, today) =>
   (prof.coros?.prs || [])
     .filter(p => diffDays(p.date, today) < 548 && REFM[p.name])
@@ -259,7 +261,7 @@ function one(S, X, { w, runs, act: a, moved, date: d }, date, today, full, extra
   const more = [
     m.hrr && `FC à l'arrêt ${m.hrr[0]}, puis ${m.hrr[1]} après 1 min${m.hrr[2] ? ` et ${m.hrr[2]} après 2 min` : ''}`,
     m.cad && `cadence ${nf(m.cad)} pas/min`,
-    m.load && `charge ${runs.some(r => r.source === 'garmin') ? 'Garmin' : 'COROS'} ${nf(m.load)}`,
+    m.load && `charge ${BRAND[runs[0]?.source] || 'COROS'} ${nf(m.load)}`,
     m.te && `effet aérobie ${nf(m.te, 1)}${m.an ? `, anaérobie ${nf(m.an, 1)}` : ''}`,
     m.strap
       ? 'FC mesurée à la ceinture ou au brassard'

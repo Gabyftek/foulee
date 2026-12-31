@@ -123,7 +123,7 @@ export const itemEnd = x =>
       : x.miss
         ? h('span.small.muted', x.t === 'g' || x.t === 'c' ? 'non faite' : 'non courue')
         : x.w?.watch === 'ok'
-          ? h('span.wt', { title: 'Dans COROS' }, icon('watch'))
+          ? h('span.wt', { title: `Dans ${S.link?.brand || 'ton calendrier'}` }, icon('watch'))
           : null;
 export const itemRow = (x, d, pick) =>
   h(
@@ -322,20 +322,24 @@ export const facts = (w, extra) => {
     extra,
   );
 };
+/* Envoi vers la liaison en place. ePace donne une allure aux étapes qui n'en ont pas. */
+export const push = w => api(S.link.src + '/push', { id: w.id, today: today(), ePace: Math.round(ctx.ePace) });
 export function sendBtn(w, cls = '') {
-  return S.coros && w.sport !== 'natation' && w.date >= today() && diffDays(today(), w.date) <= 90 && w.watch !== 'unsure'
+  return S.sends && w.sport !== 'natation' && w.date >= today() && diffDays(today(), w.date) <= 90 && w.watch !== 'unsure'
     ? h(
         'button.btn',
         {
           cls,
           onclick: act(async () => {
-            const r = await api('coros/push', { id: w.id, today: today() });
+            const r = await push(w);
             toast(
               r.routeError
                 ? `Séance envoyée, mais pas l’itinéraire. ${r.routeError}`
                 : r.route
                   ? 'Séance et itinéraire envoyés dans COROS. L’itinéraire apparaît d’ici quelques minutes.'
-                  : 'Envoyée dans ton calendrier COROS. Synchronise la montre pour la voir.',
+                  : S.icu
+                    ? 'Envoyée dans ton calendrier Intervals.icu. Il la transmet à ta montre.'
+                    : 'Envoyée dans ton calendrier COROS. Synchronise la montre pour la voir.',
             );
             await quiet();
           }, 'Envoi…'),
@@ -366,7 +370,9 @@ export function watchNote(w) {
   return h(
     'p.small.muted',
     {
-      ok: 'Dans ton calendrier COROS.',
+      ok: S.icu
+        ? 'Dans ton calendrier Intervals.icu. Une montre Huawei reçoit une séance à la fois : la prochaine.'
+        : 'Dans ton calendrier COROS.',
       stale: "Modifiée depuis le dernier envoi : la montre a encore l'ancienne version.",
       other: 'Une autre séance occupe ce jour dans COROS. Elle sera remplacée, sans doublon.',
     }[w.watch],
@@ -408,7 +414,7 @@ export function dayRow(w) {
       : w.date < t && !w.skipped
         ? h('span.small.muted', w.sport ? 'non faite' : 'non courue')
         : w.watch === 'ok'
-          ? h('span.wt', { title: 'Dans COROS' }, icon('watch'))
+          ? h('span.wt', { title: `Dans ${S.link?.brand || 'ton calendrier'}` }, icon('watch'))
           : null,
   );
 }

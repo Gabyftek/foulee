@@ -112,6 +112,7 @@ export async function callback(env, user, q) {
   if (!row) throw new Fail(400, 'Cette demande de connexion a expiré.');
   if (!q.get('code')) throw new Fail(400, 'Connexion à COROS annulée.');
   const o = JSON.parse(await open(env, row.data));
+  if (!o.meta) throw new Fail(400, 'Cette demande de connexion a expiré.');
   const t = await tokenCall(o.meta.token, {
     grant_type: 'authorization_code',
     client_id: o.id,

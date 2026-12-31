@@ -71,9 +71,10 @@ function put(txt) {
   S.models ||= [];
   S.others ||= [];
   S.cross ||= [];
-  // La montre reliée, COROS ou Garmin, sous une seule forme pour l'affichage.
-  const src = d.coros ? 'coros' : d.garmin ? 'garmin' : null;
-  S.link = src && { ...d[src], src, brand: src === 'coros' ? 'COROS' : 'Garmin' };
+  // La montre reliée, sous une seule forme pour l'affichage. Garmin ne reçoit pas de séance.
+  const src = ['coros', 'garmin', 'icu'].find(k => d[k]);
+  S.link = src ? { ...d[src], src, brand: X.BRAND[src] } : null;
+  S.sends = !!src && src !== 'garmin';
   derive();
 }
 /* Renvoie vrai si quelque chose a changé depuis la dernière lecture. */

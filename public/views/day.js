@@ -3,6 +3,7 @@ import * as P from '../lib/plan.js';
 import * as A from '../lib/analysis.js';
 
 import { S, ctx, M, api, setPref, as } from '../lib/state.js';
+import { BRAND } from '../lib/context.js';
 import { h, today, short, fDate, fTime, cap, nf, act, icon, toast, save, seg, opt, sheet } from '../lib/ui.js';
 import { lines, legend, ring, lapsChart } from '../lib/charts.js';
 import { open, quiet, render } from '../lib/nav.js';
@@ -215,7 +216,7 @@ function runPanel(date, a, cls, title, sub, ids) {
       rows: [
         m.cad && ['Cadence', `${nf(m.cad)} pas/min`],
         m.hrr && ['Récupération en 1 min', `−${m.hrr[0] - m.hrr[1]} bpm`],
-        m.load && [`Charge ${runs.some(r => r.source === 'garmin') ? 'Garmin' : 'COROS'}`, nf(m.load)],
+        m.load && [`Charge ${BRAND[runs[0]?.source] || 'COROS'}`, nf(m.load)],
         x && ['Météo', `${nf(x[0])} °C${x[3] != null ? `, vent ${nf(x[3])} km/h` : ''}${x[2] != null ? `, humidité ${nf(x[2])} %` : ''}`],
       ],
     }),

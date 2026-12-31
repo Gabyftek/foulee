@@ -97,7 +97,7 @@ export function coachPanel(cls) {
   if (!v) return null;
   const r = v.prop,
     a = r || v,
-    old = S.coros ? all().filter(w => w.watch === 'stale' && w.date >= today() && diffDays(today(), w.date) <= 14).length : 0;
+    old = S.sends ? all().filter(w => w.watch === 'stale' && w.date >= today() && diffDays(today(), w.date) <= 14).length : 0;
   return h(
     'section.panel.coach',
     { cls: cls + ' ' + (DELTA[a.tone] || 'mu') + (r ? ' ask' : ''), id: 'coach' },

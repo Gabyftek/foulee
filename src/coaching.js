@@ -24,23 +24,25 @@ export async function link(env, coach, athlete, need) {
 }
 
 /* ---------- Ce qu'un coach voit ---------- */
-const KEEP = ['lthr', 'ftp', 'css', 'lthrv', 'watts', 'crit', 'tz', 'coros', 'garmin'],
+const KEEP = ['lthr', 'ftp', 'css', 'lthrv', 'watts', 'crit', 'tz', 'coros', 'garmin', 'icu'],
   BODY = ['vo2max', 'rhr', 'hrv', 'sleep'];
 /* Jamais : adresses, itinéraires, ville, discussion avec Claude, liaison de la montre, adresse e-mail. */
 export function mask(S, r) {
   const pf = Object.fromEntries(KEEP.filter(k => k in S.user.profile).map(k => [k, S.user.profile[k]]));
   if (!r.forme)
-    for (const b of ['coros', 'garmin']) if (pf[b]) pf[b] = Object.fromEntries(Object.entries(pf[b]).filter(([k]) => !BODY.includes(k)));
+    for (const b of ['coros', 'garmin', 'icu'])
+      if (pf[b]) pf[b] = Object.fromEntries(Object.entries(pf[b]).filter(([k]) => !BODY.includes(k)));
   const w = ({ route, watch, note, rpe, ...x }) => ({ ...x, watch: null, ...(r.ressenti ? { note, rpe } : {}) }),
     daily = {};
   if (r.forme || r.ressenti)
     for (const [d, { feel, ...x }] of Object.entries(S.daily)) daily[d] = { ...(r.forme ? x : {}), feel: r.ressenti ? feel : null };
-  const src = S.coros ? ['COROS', S.coros] : S.garmin ? ['Garmin', S.garmin] : null;
+  const src = S.coros ? ['COROS', S.coros] : S.garmin ? ['Garmin', S.garmin] : S.icu ? ['Intervals.icu', S.icu] : null;
   return {
     user: { name: S.user.name, email: '', admin: false, host: null, profile: pf },
     relay: src && { brand: src[0], synced: src[1].synced },
     coros: null,
     garmin: null,
+    icu: null,
     // Le journal du coach automatique cite les douleurs et la fatigue signalées.
     plans: S.plans.map(({ coach, ...p }) => ({
       ...p,
