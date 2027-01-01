@@ -7,11 +7,12 @@ import { panel, when } from './parts.js';
 import { activate, setup } from './chat.js';
 import { sourceCard, garminForm, sync } from './source.js';
 import { fitOf, TASK } from '../lib/context.js';
+import { fPace } from '../lib/plan.js';
 import { levelsCard } from './cross.js';
 import { cityForm } from './sky.js';
 import { personInfo, sharePanel } from './people.js';
 import { coachingPanel } from './coaching.js';
-import { shoePanel } from './shoes.js';
+import { shoePanel, shoeState } from './shoes.js';
 import { gate, derive_ } from './gate.js';
 
 const copy = (txt, msg) =>
@@ -25,6 +26,48 @@ const bye = async () => {
     localStorage.clear();
   } catch {}
   location.hash = '';
+};
+
+/* ---------- Volets ---------- */
+const opened = new Set(); // volets dépliés, gardés quand la page se redessine
+/* Un panneau rangé dans un volet : son titre et son état restent visibles une fois replié. */
+function fold(id, ico, state, body, warn) {
+  if (!body) return null;
+  const t = body.querySelector('.ph h2'),
+    title = t.textContent;
+  t.remove();
+  const ph = body.querySelector('.ph');
+  if (!ph.textContent) ph.remove();
+  return h(
+    'details.fold',
+    { id, open: opened.has(id), ontoggle: e => (e.target.open ? opened.add(id) : opened.delete(id)) },
+    h('summary', icon(ico), h('div', h('h2', title), h('span.st', { cls: warn ? 't-or' : 'muted' }, state))),
+    body,
+  );
+}
+const claudeState = () => {
+  const K = S.claude.coach;
+  return K
+    ? K.error
+      ? 'Coach à vérifier'
+      : 'Coach actif'
+    : S.claude.links.length
+      ? 'Connecteur relié, coach inactif'
+      : 'Pas encore activé';
+};
+const levelsState = () =>
+  [ctx.ftp && `FTP ${ctx.ftp} W`, ctx.css && `natation ${fPace(ctx.css)} /100 m`].filter(Boolean).join(', ') || 'À régler';
+const coachingState = () => {
+  const { coaches: C, athletes: A } = S.coaching;
+  return (
+    [C.length && `Suivi par ${C.map(c => c.name).join(', ')}`, A.length && `${A.length} athlète${A.length > 1 ? 's' : ''}`]
+      .filter(Boolean)
+      .join(', ') || 'Aucun coach'
+  );
+};
+const shareState = () => {
+  const p = S.user.profile.partage || {};
+  return p.plan && p.forme ? 'Plan et forme partagés' : p.plan ? 'Plan partagé' : p.forme ? 'Forme partagée' : 'Rien n’est partagé';
 };
 
 /* ---------- Claude ---------- */
@@ -113,7 +156,7 @@ const coachOn = K =>
   );
 
 /* ---------- Notifications ---------- */
-function notifCard(cls) {
+function notifCard(state) {
   const p = S.user.profile.notif || { heure: 7, matin: true, bilan: true, semaine: true, claude: true },
     box = h('div.stack', h('p.muted', 'Vérification…')),
     set = async o => {
@@ -135,6 +178,7 @@ function notifCard(cls) {
         ),
       );
     const s = await N.mine().catch(() => null);
+    state.textContent = s && S.push ? 'Activées sur cet appareil' : 'Désactivées sur cet appareil';
     if (!s || !S.push)
       return box.replaceChildren(
         h(
@@ -196,7 +240,7 @@ function notifCard(cls) {
     );
   };
   draw();
-  return panel('Notifications', null, cls, box);
+  return panel('Notifications', null, '', box);
 }
 
 /* ---------- Page ---------- */
@@ -212,6 +256,10 @@ export function vSet() {
       placeholder: fitOf(u.profile).lthr ? `${fitOf(u.profile).lthr} (${c?.brand || 'montre'})` : 'Inconnue',
     }),
     people = h('div.list'),
+    notif = h('span', N.can() ? 'Vérification…' : 'Indisponibles ici'),
+    group = h('span', 'Membres et invitations'),
+    shoes = shoeState(),
+    lthr = u.profile.lthr || fitOf(u.profile).lthr,
     cr = opt('crit', { tout: 'Note globale', allure: 'Allure en équivalent plat', fc: 'Fréquence cardiaque', distance: 'Distance' }),
     ap = opt('ap', { 0: 'Non', 7: 'Les 7 prochains jours', 14: 'Les 14 prochains jours' }),
     city = u.profile.city;
@@ -248,6 +296,7 @@ export function vSet() {
   };
   const crowd = async () => {
     const r = await api('people');
+    group.textContent = `${r.people.length} membre${r.people.length > 1 ? 's' : ''}`;
     people.replaceChildren(
       ...r.people.map(p =>
         h(
@@ -283,127 +332,157 @@ export function vSet() {
   return [
     h('div.head', h('h1', 'Réglages')),
     h(
-      'div.grid',
-      h('div.c6', { id: 'claude' }, claudeCard('')),
-      notifCard('c6'),
-      levelsCard('c6'),
-      panel(
-        'Tes sorties',
-        null,
-        'c6',
+      'div.folds',
+      fold(
+        'sorties',
+        'watch',
         c
-          ? h(
-              'div.stack',
-              h(
-                'p',
-                h('b', c.error ? `${c.brand} : à vérifier` : `${c.brand} est relié`),
-                h('span.muted.small', ' ' + (c.synced ? `Mis à jour ${when(c.synced)}` : 'Première synchronisation à venir')),
-              ),
-              h(
-                'div.row',
-                h('button.btn', { onclick: act(() => sync(true), 'Synchronisation…') }, 'Synchroniser'),
-                c.src === 'garmin' && c.error === 'reconnect' ? h('button.btn.main', { onclick: garminForm }, 'Changer de clé') : null,
+          ? `${c.brand} ${c.error ? 'à vérifier' : 'relié'}${c.synced ? `, mis à jour ${when(c.synced, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}`
+          : 'Aucune montre reliée',
+        panel(
+          'Tes sorties',
+          null,
+          '',
+          c
+            ? h(
+                'div.stack',
                 h(
-                  'button.link.danger',
-                  {
-                    onclick: () => {
-                      const e = h('input', { type: 'checkbox' });
-                      ask(
-                        'Déconnecter ' + c.brand,
-                        [
-                          c.src === 'garmin'
-                            ? 'Foulée efface ta clé. Supprime-la aussi dans Garmin Connect pour qu’elle ne serve plus à personne.'
-                            : "Foulée n'aura plus accès à ton compte COROS.",
-                          h('label.check', e, `Effacer aussi les sorties et données ${c.brand} déjà enregistrées ici`),
-                        ],
-                        'Déconnecter',
-                        async () => {
-                          await api(c.src + '/disconnect', { erase: e.checked });
-                          await quiet();
-                        },
-                      );
-                    },
-                  },
-                  'Déconnecter',
+                  'p',
+                  h('b', c.error ? `${c.brand} : à vérifier` : `${c.brand} est relié`),
+                  h('span.muted.small', ' ' + (c.synced ? `Mis à jour ${when(c.synced)}` : 'Première synchronisation à venir')),
                 ),
-              ),
-            )
-          : null,
-        sourceCard(),
+                h(
+                  'div.row',
+                  h('button.btn', { onclick: act(() => sync(true), 'Synchronisation…') }, 'Synchroniser'),
+                  c.src === 'garmin' && c.error === 'reconnect' ? h('button.btn.main', { onclick: garminForm }, 'Changer de clé') : null,
+                  h(
+                    'button.link.danger',
+                    {
+                      onclick: () => {
+                        const e = h('input', { type: 'checkbox' });
+                        ask(
+                          'Déconnecter ' + c.brand,
+                          [
+                            c.src === 'garmin'
+                              ? 'Foulée efface ta clé. Supprime-la aussi dans Garmin Connect pour qu’elle ne serve plus à personne.'
+                              : "Foulée n'aura plus accès à ton compte COROS.",
+                            h('label.check', e, `Effacer aussi les sorties et données ${c.brand} déjà enregistrées ici`),
+                          ],
+                          'Déconnecter',
+                          async () => {
+                            await api(c.src + '/disconnect', { erase: e.checked });
+                            await quiet();
+                          },
+                        );
+                      },
+                    },
+                    'Déconnecter',
+                  ),
+                ),
+              )
+            : null,
+          sourceCard(),
+        ),
+        !c || !!c.error,
       ),
-      panel(
-        'Ton profil',
-        null,
-        'c6',
-        h(
-          'form.stack',
-          {
-            onsubmit: act(async () => {
-              await api('profile', { name: name.value, lthr: lt.value });
-              await api('prefs', { crit: cr.value, autopush: +ap.value });
-              await quiet();
-              toast('Profil enregistré.');
-            }),
-          },
-          F('Prénom', name),
-          F('FC au seuil (bpm)', lt, 'Celle que tu tiens environ une heure à fond. Laisse vide pour utiliser celle de ta montre.'),
-          F('Noter mes séances selon', cr),
-          c?.src === 'coros' ? F('Envoyer mes séances à COROS automatiquement', ap, "À l'ouverture de l'appli.") : null,
-          h('button.btn.main', 'Enregistrer'),
+      fold('claude', 'talk', claudeState(), claudeCard(''), !!S.claude.coach?.error),
+      fold('notifications', 'bell', notif, notifCard(notif)),
+      h('i.cut'),
+      fold(
+        'profil',
+        'user',
+        `${u.name}${lthr ? `, FC au seuil ${lthr} bpm` : ''}`,
+        panel(
+          'Ton profil',
+          null,
+          '',
+          h(
+            'form.stack',
+            {
+              onsubmit: act(async () => {
+                await api('profile', { name: name.value, lthr: lt.value });
+                await api('prefs', { crit: cr.value, autopush: +ap.value });
+                await quiet();
+                toast('Profil enregistré.');
+              }),
+            },
+            F('Prénom', name),
+            F('FC au seuil (bpm)', lt, 'Celle que tu tiens environ une heure à fond. Laisse vide pour utiliser celle de ta montre.'),
+            F('Noter mes séances selon', cr),
+            c?.src === 'coros' ? F('Envoyer mes séances à COROS automatiquement', ap, "À l'ouverture de l'appli.") : null,
+            h('button.btn.main', 'Enregistrer'),
+          ),
         ),
       ),
-      shoePanel('c6'),
-      panel(
-        'Météo',
-        null,
-        'c6',
-        h(
-          'div.row.between',
-          h('p', city ? city.n : 'Choisis ta ville pour voir la météo et le meilleur créneau de tes prochaines séances.'),
-          h('button.btn', { onclick: cityForm }, city ? 'Changer' : 'Choisir ma ville'),
+      fold('reperes', 'bike', levelsState(), levelsCard('')),
+      fold('chaussures', 'shoe', shoes[0], shoePanel(''), shoes[1]),
+      fold(
+        'meteo',
+        'sun',
+        city ? city.n : 'Ville à choisir',
+        panel(
+          'Météo',
+          null,
+          '',
+          h(
+            'div.row.between',
+            h('p', city ? city.n : 'Choisis ta ville pour voir la météo et le meilleur créneau de tes prochaines séances.'),
+            h('button.btn', { onclick: cityForm }, city ? 'Changer' : 'Choisir ma ville'),
+          ),
         ),
       ),
-      coachingPanel('c6'),
-      sharePanel('c6'),
+      h('i.cut'),
+      fold('personal-coaching', 'aim', coachingState(), coachingPanel('')),
+      fold('partage', 'share', shareState(), sharePanel('')),
       u.admin
-        ? panel(
-            'Ton groupe',
-            null,
-            'c6',
-            h(
-              'div.stack',
-              people,
-              h('button.btn', { onclick: act(() => link({}, "Inviter quelqu'un")) }, "Inviter quelqu'un"),
-              h('p.small.muted', 'Tu vois l’entraînement d’un membre seulement s’il l’accepte, et il peut arrêter quand il veut.'),
+        ? fold(
+            'groupe',
+            'users',
+            group,
+            panel(
+              'Ton groupe',
+              null,
+              '',
+              h(
+                'div.stack',
+                people,
+                h('button.btn', { onclick: act(() => link({}, "Inviter quelqu'un")) }, "Inviter quelqu'un"),
+                h('p.small.muted', 'Tu vois l’entraînement d’un membre seulement s’il l’accepte, et il peut arrêter quand il veut.'),
+              ),
             ),
           )
         : null,
-      panel(
-        'Tes données',
-        null,
-        'c6',
-        h(
-          'div.stack',
+      fold(
+        'donnees',
+        'lock',
+        'Export, confidentialité, déconnexion',
+        panel(
+          'Compte et données',
+          null,
+          '',
           h(
-            'div.row',
-            h('a.btn', { href: '/api/export', download: '' }, 'Télécharger mes données'),
-            h('button.link', { onclick: privacy }, 'Confidentialité'),
-          ),
-          h(
-            'div.row',
+            'div.stack',
             h(
-              'button.btn',
-              {
-                onclick: act(async () => {
-                  if (S.push) await N.off().catch(() => {});
-                  await api('logout', {});
-                  await bye();
-                  gate();
-                }),
-              },
-              'Se déconnecter',
+              'div.row',
+              h('a.btn', { href: '/api/export', download: '' }, 'Télécharger mes données'),
+              h('button.link', { onclick: privacy }, 'Confidentialité'),
             ),
-            h('button.link.danger', { onclick: delAccount }, 'Supprimer mon compte'),
+            h(
+              'div.row',
+              h(
+                'button.btn',
+                {
+                  onclick: act(async () => {
+                    if (S.push) await N.off().catch(() => {});
+                    await api('logout', {});
+                    await bye();
+                    gate();
+                  }),
+                },
+                'Se déconnecter',
+              ),
+              h('button.link.danger', { onclick: delAccount }, 'Supprimer mon compte'),
+            ),
           ),
         ),
       ),

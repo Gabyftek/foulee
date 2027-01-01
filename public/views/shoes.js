@@ -21,6 +21,14 @@ export function shoeOf(r) {
 }
 export const setShoe = (runs, shoe) => api('runs/shoe', { ids: runs.map(r => r.id), shoe });
 const kmOf = s => s.km0 + S.runs.filter(r => shoeOf(r) === s.id).reduce((t, r) => t + r.km, 0);
+/* Une ligne pour le menu Réglages : [texte, à surveiller]. */
+export function shoeState() {
+  const L = pairs().filter(s => !s.off),
+    w = L.map(s => [kmOf(s) / s.max, s]).sort((a, b) => b[0] - a[0])[0];
+  if (!w) return ['Aucune paire'];
+  if (w[0] >= 0.8) return [`${w[1].name} : ${w[0] >= 1 ? 'usée' : 'bientôt usée'}`, true];
+  return [L.length > 1 ? `${L.length} paires` : w[1].name];
+}
 const put = L => setPref({ shoes: L }).then(() => render());
 
 export function shoePanel(cls) {

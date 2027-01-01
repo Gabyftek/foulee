@@ -7,7 +7,7 @@ import { RACES, fitOf } from '../lib/context.js';
 
 const pc = v => fPace(v) + ' /km',
   bpm = v => Math.round(v) + ' bpm';
-/* up : une valeur plus haute est-elle un progrès ? null : ni bien ni mal. */
+/* up : une valeur plus haute est-elle un progrès ? null : ni bien ni mal. daily : une mesure par jour, à ne pas confondre avec celle de la veille. */
 function all() {
   const race = (S.plan && RACES[S.plan.goal]) || RACES['10k'],
     c = fitOf(S.user.profile);
@@ -58,7 +58,7 @@ function all() {
       axis: v => Math.round(v),
       up: null,
       color: 'vi',
-      fresh: 4,
+      daily: true,
       state: d => ({ low: ['sous ta normale', 'or'], high: ['au-dessus', 'gr'], ok: ['normale', 'gr'] })[d.hrvState],
       band: true,
       say: 'La variabilité de ton cœur pendant la nuit. Plusieurs nuits sous ta plage normale annoncent souvent de la fatigue.',
@@ -71,7 +71,7 @@ function all() {
       up: false,
       soft: true,
       color: 'cy',
-      fresh: 5,
+      daily: true,
       say: 'Une baisse sur plusieurs semaines accompagne souvent les progrès. Une hausse soudaine peut signaler fatigue, chaleur ou maladie.',
     },
     slp: {
@@ -82,7 +82,7 @@ function all() {
       up: true,
       soft: true,
       color: 'vi',
-      fresh: 3,
+      daily: true,
       say: 'La durée de tes nuits. C’est là que ton corps assimile l’entraînement.',
     },
     ratio: {
@@ -92,7 +92,7 @@ function all() {
       axis: v => nf(v, 1),
       up: null,
       color: 'or',
-      fresh: 3,
+      daily: true,
       state: d => {
         const r = d.l6 ? d.l7 / d.l6 : d.load;
         return r < 0.8 ? ['légère', 'mu'] : r <= 1.3 ? ['équilibrée', 'gr'] : r <= 1.5 ? ['en hausse', 'or'] : ['trop haute', 'rd'];
@@ -141,18 +141,37 @@ const moved = (m, by) => {
   return { flat, tone: good == null ? 'mu' : good ? 'gr' : m.soft ? 'mu' : 'or', text: flat ? 'stable' : `${by > 0 ? '+' : '−'}${n}` };
 };
 
+/* Mesure du jour absente, alors que la montre la donnait ces 30 derniers jours : sa dernière valeur connue. */
+const missing = (m, P) => {
+  const last = P.at(-1),
+    n = m.daily && last ? diffDays(last.d, today()) : 0;
+  return n > 0 && n <= 30 ? { v: m.fmt(last.v), day: n === 1 ? 'hier' : short(last.d) } : null;
+};
+
 /* Grille de l'accueil : une carte par indicateur connu. */
 export function metricCards() {
-  const t = today(),
-    A = all();
+  const A = all();
   return Object.entries(A)
     .map(([k, m]) => {
       const P = points(m),
         last = P.at(-1),
-        old = m.fresh && last && diffDays(last.d, t) > m.fresh,
-        v = m.now ?? (old ? null : last?.v);
+        gone = missing(m, P),
+        v = m.now ?? (m.daily && last?.d !== today() ? null : last?.v);
+      if (gone)
+        return h(
+          'button.mt',
+          {
+            type: 'button',
+            'aria-label': `${m.name}, données manquantes aujourd’hui. Dernière mesure : ${gone.v}, ${gone.day}. Voir l’historique`,
+            onclick: () => history_(k),
+          },
+          h('span.mt-n', m.name, icon('r')),
+          h('b.none', 'Données manquantes'),
+          spark(P, m),
+          h('span.small.muted', `${cap(gone.day)} : ${gone.v}`),
+        );
       if (!v) return null;
-      const s = m.state && last && !old ? m.state(last.x) : null,
+      const s = m.state && last ? m.state(last.x) : null,
         tr = s ? null : trend(P, 30),
         mv = tr && moved(m, tr.by);
       return h(
@@ -210,7 +229,8 @@ export function history_(k) {
         return { d, v: s[s.length >> 1].v, x: s[s.length >> 1].x, wk: true };
       });
     }
-    const now = m.now ?? every.at(-1)?.v,
+    const gone = missing(m, every),
+      now = m.now ?? (m.daily && every.at(-1)?.d !== today() ? null : every.at(-1)?.v),
       vals = P.map(p => p.v),
       lo = P.length ? P.reduce((a, b) => (b.v < a.v ? b : a)) : null,
       hi = P.length ? P.reduce((a, b) => (b.v > a.v ? b : a)) : null,
@@ -228,7 +248,12 @@ export function history_(k) {
       ...[
         h(
           'div.hi-t',
-          h('div', h('span.lb', 'Aujourd’hui'), h('b.n', now ? m.fmt(now) : '–')),
+          h(
+            'div',
+            h('span.lb', 'Aujourd’hui'),
+            gone || !now ? h('b.none', 'Données manquantes') : h('b.n', m.fmt(now)),
+            gone ? h('span.small.muted', `Dernière mesure : ${gone.v}, ${gone.day}`) : null,
+          ),
           mv
             ? h(
                 'span',
