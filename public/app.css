@@ -124,6 +124,85 @@ hr {
   text-align: center;
   color: var(--mute);
 }
+/* Ouverture : les barres du logo montent, le nom suit, puis la page apparaît. Invisible par défaut, et ne bloque jamais un geste. */
+#intro {
+  --u: 3.2px;
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1.1rem;
+  background: var(--bg);
+  visibility: hidden;
+  pointer-events: none;
+}
+#intro div {
+  display: flex;
+  align-items: flex-end;
+  gap: calc(3.6 * var(--u));
+}
+#intro i {
+  width: calc(3.4 * var(--u));
+  height: calc(var(--h) * var(--u));
+  border-radius: 99px;
+  background: var(--cy);
+  transform-origin: bottom;
+}
+#intro i:nth-child(1) {
+  --h: 9.4;
+}
+#intro i:nth-child(2) {
+  --h: 17.4;
+  animation-delay: 0.09s;
+}
+#intro i:nth-child(3) {
+  --h: 13.4;
+  animation-delay: 0.18s;
+}
+#intro i:nth-child(4) {
+  --h: 21.4;
+  animation-delay: 0.27s;
+}
+#intro b {
+  font-size: 1.7rem;
+  font-stretch: 122%;
+  font-weight: 800;
+}
+.intro #intro {
+  animation: intro-out 0.3s 1.05s ease-in both;
+}
+.intro #intro i {
+  animation-name: intro-bar;
+  animation-duration: 0.5s;
+  animation-timing-function: var(--spring);
+  animation-fill-mode: both;
+}
+.intro #intro b {
+  animation: intro-name 0.4s 0.4s var(--ease) both;
+}
+@keyframes intro-bar {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes intro-name {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes intro-out {
+  from {
+    visibility: visible;
+  }
+  to {
+    opacity: 0;
+    visibility: hidden;
+    transform: scale(1.06);
+  }
+}
 .sr {
   position: absolute;
   width: 1px;

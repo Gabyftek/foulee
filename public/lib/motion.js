@@ -6,8 +6,15 @@ let turn = 0,
   until = 0;
 /* Le temps que les graphiques finissent de se dessiner, après un changement de page. */
 export const settled = () => new Promise(r => setTimeout(r, Math.max(0, until - performance.now())));
+/* Temps restant avant que le logo d'ouverture laisse voir la page. */
+const veil = () => {
+  const a = document.getElementById('intro')?.getAnimations?.()[0];
+  return a ? Math.max(0, a.effect.getTiming().delay - (a.currentTime || 0)) : 0;
+};
 export function reveal(el, ms = 1300) {
   if (calm.matches) return;
+  const w = veil();
+  if (w) return void setTimeout(reveal, w, el, ms);
   until = performance.now() + ms;
   el.classList.add('fresh');
   setTimeout(() => {
