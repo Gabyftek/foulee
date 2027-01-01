@@ -124,7 +124,7 @@ const spark = (P, m) => {
       const k = hi === lo ? 0.5 : (v - lo) / g;
       return (3 + (m.up === false ? k : 1 - k) * 22).toFixed(1);
     },
-    x = i => ((i / (L.length - 1)) * 96 + 2).toFixed(1);
+    x = i => ((i / (L.length - 1)) * 99 + 0.5).toFixed(1);
   return h(
     'svg.spk',
     { viewBox: '0 0 100 28', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
@@ -184,7 +184,7 @@ export function metricCards() {
           ? h('span.small', { cls: 't-' + s[1] }, cap(s[0]))
           : mv
             ? h('span.small', { cls: 't-' + mv.tone }, mv.flat ? 'Stable sur 30 j' : `${mv.text} en 30 j`)
-            : h('span.small.muted', 'Voir'),
+            : h('span.small.muted', P.length < 4 ? 'Peu de mesures' : 'Voir l’historique'),
       );
     })
     .filter(Boolean);

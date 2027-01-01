@@ -161,7 +161,7 @@ export function evaluate(w, a, ctx) {
     dt = `${fKm(a.km)} courus pour ${fKm(w.km)} prévus.`;
   if (ef && w.kind !== 'C') {
     d = (d + clamp((100 * ef.km) / T.workKm / 0.9)) / 2;
-    dt += ` Dont ${fKm(ef.km)} d'effort pour ${fKm(T.workKm)} prévus.`;
+    dt += ` Dont ${fKm(ef.km)} d’effort pour ${fKm(T.workKm)} prévus.`;
   }
   C.push({ k: 'distance', name: 'Distance', v: d, goal: fKm(w.km), real: fKm(a.km), text: dt });
   const flatTxt = a.adjusted ? ' en équivalent plat' : '',
@@ -172,14 +172,14 @@ export function evaluate(w, a, ctx) {
       s = Math.round(ef.pace - T.workPace);
     C.push({
       k: 'allure',
-      name: "Allure d'effort",
+      name: 'Allure d’effort',
       v,
       dev: x, // écart relatif à la cible : positif si trop lent
       goal: fPace(T.workPace) + ' /km',
       real: ef.km ? fPace(ef.pace) + ' /km' : '–',
       text:
         x == null
-          ? `Aucun tour proche de l'allure prévue (${fPace(T.workPace)} /km).`
+          ? `Aucun tour proche de l’allure prévue (${fPace(T.workPace)} /km).`
           : `${fPace(ef.pace)} /km${flatTxt}${Math.abs(s) < 3 ? ' : dans la cible.' : s > 0 ? ` : ${s} s/km trop lent.` : v === 100 ? ` : ${-s} s/km plus vite que visé, dans la tolérance.` : ` : ${-s} s/km trop rapide.`}${up}`,
     });
     const t = hrWork(w, T, ctx);
@@ -189,19 +189,19 @@ export function evaluate(w, a, ctx) {
       if (y)
         C.push({
           k: 'fc',
-          name: "FC d'effort",
+          name: 'FC d’effort',
           v: v2,
           side: y > t[1] ? 1 : y < t[0] ? -1 : 0, // au-dessus, sous ou dans la zone
           goal: `${t[0]}–${t[1]} bpm`,
           real: y + ' bpm',
           text:
             y > t[1]
-              ? `${y} bpm, au-dessus de la zone attendue : l'effort t'a coûté plus cher que prévu.`
+              ? `${y} bpm, au-dessus de la zone attendue : l’effort t’a coûté plus cher que prévu.`
               : y >= t[0]
                 ? `${y} bpm, dans la zone attendue.`
                 : v >= 85
-                  ? `${y} bpm, sous la zone attendue alors que l'allure est tenue : bon signe.`
-                  : `${y} bpm : tu n'as pas atteint l'intensité prévue.`,
+                  ? `${y} bpm, sous la zone attendue alors que l’allure est tenue : bon signe.`
+                  : `${y} bpm : tu n’as pas atteint l’intensité prévue.`,
         });
     }
   } else if (!P && (w.kind === 'E' || w.kind === 'L')) {
@@ -343,7 +343,7 @@ export function analyse(w, a, ctx) {
     easy = w.kind === 'E' || w.kind === 'L',
     add = (tone, title, text) => out.push({ tone, title, text });
   if (w.kind === 'Q' && !paced(w))
-    add('none', "Séance à l'effort", "Seule la distance est notée : l'allure en côte ne se compare pas à un objectif.");
+    add('none', 'Séance à l’effort', 'Seule la distance est notée : l’allure en côte ne se compare pas à un objectif.');
   if (paced(w) && w.kind !== 'E') {
     const ef = efforts(w, a, T);
     if (!ef) add('none', 'Tours manquants', 'Les tours de cette sortie ne sont pas disponibles : seule la distance est notée.');
@@ -442,7 +442,7 @@ export function advice({ feel, daily, ratio, workout, yesterdayHard }) {
   }
   if (feel?.energy) {
     if (feel.energy <= 1) hit(3, 'Tu te sens épuisé.');
-    else if (feel.energy === 2) hit(1.5, "Ton niveau d'énergie est bas.");
+    else if (feel.energy === 2) hit(1.5, 'Ton niveau d’énergie est bas.');
   }
   if (daily?.hrvState === 'low') hit(1.5, `Ta VFC de la nuit est sous ta normale (${daily.hrv} ms).`);
   if (daily?.recovery != null && daily.recovery < 40) hit(1.5, `Ta récupération COROS est à ${daily.recovery} %.`);
@@ -457,7 +457,7 @@ export function advice({ feel, daily, ratio, workout, yesterdayHard }) {
   return {
     level: 'go',
     title: 'Feu vert',
-    why: why.length ? why : [feel || daily ? "Rien n'indique une fatigue particulière." : 'Indique ton ressenti pour affiner ce conseil.'],
+    why: why.length ? why : [feel || daily ? 'Rien n’indique une fatigue particulière.' : 'Indique ton ressenti pour affiner ce conseil.'],
   };
 }
 

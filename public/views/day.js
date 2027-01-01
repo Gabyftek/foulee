@@ -172,7 +172,7 @@ function evalPanels(w, r) {
                 h('b', 'Calcul de la note'),
                 h(
                   'p.small.muted',
-                  `${e.C.map(c => `${c.name} ${c.w}`).join(', ')} : ce sont les poids de chaque critère. L'allure compte la pente de chaque tour. C'est un repère, pas un jugement.`,
+                  `${e.C.map(c => `${c.name} ${c.w}`).join(', ')} : ce sont les poids de chaque critère. L’allure compte la pente de chaque tour. C’est un repère, pas un jugement.`,
                 ),
               ),
             ),
@@ -335,7 +335,7 @@ function likePanel(date, cls) {
     d = s.d;
   return panel(
     'Face à tes sorties comparables',
-    `${s.n} sorties de distance et d'effort proches, depuis 4 mois`,
+    `${s.n} sorties de distance et d’effort proches, depuis 4 mois`,
     cls,
     h(
       'p',
@@ -577,7 +577,7 @@ function freeDay(d, runs, own) {
           h(
             'div.row.between',
             h('p', `Cette sortie compte pour « ${own.title} », prévue le ${short(own.date)}.`),
-            h('button.btn', { onclick: () => open(own.date, null, own.id) }, "Voir l'évaluation"),
+            h('button.btn', { onclick: () => open(own.date, null, own.id) }, 'Voir l’évaluation'),
           ),
         )
       : null,
@@ -628,7 +628,7 @@ export function vDay(d) {
         h('b', cap(fDate(d))),
         h(
           'span.muted.small',
-          n === 0 ? "aujourd'hui" : n === 1 ? 'demain' : n === -1 ? 'hier' : n > 0 ? `dans ${n} jours` : `il y a ${-n} jours`,
+          n === 0 ? 'aujourd’hui' : n === 1 ? 'demain' : n === -1 ? 'hier' : n > 0 ? `dans ${n} jours` : `il y a ${-n} jours`,
         ),
       ),
       h('button.ib', { 'aria-label': 'Jour suivant', onclick: () => open(addDays(d, 1)) }, icon('r')),

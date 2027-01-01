@@ -136,7 +136,7 @@ export function mismatch(goal, target, level) {
     wild = P.vdot(G.m, target) > level * 1.15;
   if (!slow && !(wild && fit)) return null;
   return {
-    text: `${G.label} dans ce temps, c'est ${fPace(pace)} /km : ${slow ? 'plus lent que tes footings' : 'hors de portée avec ton niveau actuel'}.${fit ? ` Tu visais peut-être : ${fit.label}.` : ''}`,
+    text: `${G.label} dans ce temps, c’est ${fPace(pace)} /km : ${slow ? 'plus lent que tes footings' : 'hors de portée avec ton niveau actuel'}.${fit ? ` Tu visais peut-être : ${fit.label}.` : ''}`,
     goal: fit?.k,
   };
 }

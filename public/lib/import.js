@@ -842,9 +842,9 @@ export function parsePlan(raw, c) {
     r;
   if (!t) throw new Error('Ce fichier est vide. Colle un plan ou choisis un autre fichier.');
   if (t.startsWith('%PDF'))
-    throw new Error("C'est un PDF : Foulée ne sait pas le lire. Copie la consigne plus bas et donne-la à une IA avec ton PDF.");
+    throw new Error('C’est un PDF : Foulée ne sait pas le lire. Copie la consigne plus bas et donne-la à une IA avec ton PDF.');
   if (t.startsWith('PK'))
-    throw new Error("C'est un fichier Word, Excel ou une archive. Copie son contenu et colle-le ici, ou exporte-le en CSV.");
+    throw new Error('C’est un fichier Word, Excel ou une archive. Copie son contenu et colle-le ici, ou exporte-le en CSV.');
   if (/<!doctype|<html/i.test(t.slice(0, 500))) {
     // Le repère peut aussi être cité dans un commentaire de la page : on garde l'endroit où il y a vraiment des données.
     const m = [...t.matchAll(/<script[^>]*id="app-data"[^>]*>/g)]
@@ -922,10 +922,10 @@ export function parsePlan(raw, c) {
     r = fromAny(j, c);
     if (!r.workouts.length)
       throw new Error(
-        `Ce fichier JSON se lit bien, mais je n'y trouve aucune séance avec un jour et un contenu.${r.bad[0] ? ` Premier passage non compris : « ${r.bad[0].text.slice(0, 90)} ».` : ''} Copie la consigne plus bas et donne-la à l’IA qui a écrit ce plan.`,
+        `Ce fichier JSON se lit bien, mais je n’y trouve aucune séance avec un jour et un contenu.${r.bad[0] ? ` Premier passage non compris : « ${r.bad[0].text.slice(0, 90)} ».` : ''} Copie la consigne plus bas et donne-la à l’IA qui a écrit ce plan.`,
       );
   } else r = fromText(t, { ...c, comma: /^date\s*,/i.test(t) });
-  if (!r.workouts.length) throw new Error("Je n'ai trouvé aucune séance datée. Vérifie que chaque ligne commence par une date ou un jour.");
+  if (!r.workouts.length) throw new Error('Je n’ai trouvé aucune séance datée. Vérifie que chaque ligne commence par une date ou un jour.');
   r = sameDay(r);
   r.workouts.sort((a, b) => (a.date < b.date ? -1 : 1));
   r.raceDate ||= r.workouts.find(w => w.kind === 'C')?.date || null;

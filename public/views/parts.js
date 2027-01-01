@@ -351,7 +351,7 @@ export function watchNote(w) {
   if (w.watch === 'unsure')
     return h(
       'p.small',
-      "Envoi non confirmé : vérifie dans l'app COROS si la séance y est. ",
+      'Envoi non confirmé : vérifie dans l’app COROS si la séance y est. ',
       h(
         'button.link',
         {
@@ -360,14 +360,14 @@ export function watchNote(w) {
             await quiet();
           }),
         },
-        "Oublier l'envoi",
+        'Oublier l’envoi',
       ),
     );
   return h(
     'p.small.muted',
     {
       ok: 'Dans ton calendrier COROS.',
-      stale: "Modifiée depuis le dernier envoi : la montre a encore l'ancienne version.",
+      stale: 'Modifiée depuis le dernier envoi : la montre a encore l’ancienne version.',
       other: 'Une autre séance occupe ce jour dans COROS. Elle sera remplacée, sans doublon.',
     }[w.watch],
   );

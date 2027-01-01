@@ -75,7 +75,7 @@ export function vRuns() {
           'div.grid',
           panel(
             'Note de tes séances',
-            { tout: 'Note globale', allure: "Selon l'allure", fc: 'Selon la FC', distance: 'Selon la distance' }[ctx.crit],
+            { tout: 'Note globale', allure: 'Selon l’allure', fc: 'Selon la FC', distance: 'Selon la distance' }[ctx.crit],
             'c8',
             pts.length > 1
               ? lines({

@@ -133,7 +133,7 @@ function hero(w, d) {
         h(
           'button.btn',
           { cls: r ? 'main' : S.link?.src === 'coros' ? '' : 'main', onclick: x => open(w.date, x.currentTarget.closest('.panel')) },
-          r ? "Voir l'évaluation" : 'Voir le détail',
+          r ? 'Voir l’évaluation' : 'Voir le détail',
         ),
         r ? null : sendBtn(w, 'main'),
       ),
@@ -187,7 +187,7 @@ function hero(w, d) {
       'p.muted',
       runs.length
         ? `${fKm(runs.reduce((x, r) => x + r.km, 0))} courus, sans séance prévue.`
-        : "Rien au programme : c'est au repos que le corps progresse.",
+        : 'Rien au programme : c’est au repos que le corps progresse.',
     ),
     runs.length ? h('div.row', h('button.btn', { onclick: x => open(d, x.currentTarget.closest('.panel')) }, 'Voir la sortie')) : null,
     nx
@@ -316,7 +316,7 @@ function advicePanel(w) {
         h(
           'label.check',
           h('input', { type: 'checkbox', checked: !!f.pain, onchange: e => store('pain', e.target.checked) }),
-          "J'ai une douleur inhabituelle",
+          'J’ai une douleur inhabituelle',
         ),
       ),
     ),
@@ -396,7 +396,7 @@ export function intensity(runs, sub, cls, l = ctx.lthr, what = 'tes footings') {
       'p.note',
       e >= 75
         ? 'Bonne base facile : environ 80 % est un repère courant.'
-        : `Le repère courant est d'environ 80 % en facile. Ralentis ${what}.`,
+        : `Le repère courant est d’environ 80 % en facile. Ralentis ${what}.`,
     ),
   );
 }
@@ -437,7 +437,7 @@ export function goalPanel(cls) {
             h(
               'b',
               { class: 'n ' + (gap <= 0 ? 't-gr' : gap / p.target < 0.02 ? 't-or' : 't-rd') },
-              gap <= 0 ? `${fTime(-gap)} d'avance` : `${fTime(gap)} à gagner`,
+              gap <= 0 ? `${fTime(-gap)} d’avance` : `${fTime(gap)} à gagner`,
             ),
             h('span.muted', ` pour ${fTime(p.target)}`),
           ),
@@ -471,7 +471,7 @@ function lastPanel(cls) {
       'div.trio',
       e.C.map(c => h('div', ring(c.v, c.tone, 'sm', c.name), h('b', c.name), h('span.small.muted.n', c.real))),
     ),
-    h('button.btn.wide', { onclick: x => open(w.date, x.currentTarget.closest('.panel'), w.id) }, "Voir l'évaluation"),
+    h('button.btn.wide', { onclick: x => open(w.date, x.currentTarget.closest('.panel'), w.id) }, 'Voir l’évaluation'),
   );
 }
 /* Dernier commentaire de Claude, ou l'invitation à le relier. */

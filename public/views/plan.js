@@ -300,11 +300,11 @@ export function sendMany() {
       F(
         'Envoi automatique',
         auto,
-        "À chaque ouverture, Foulée ajoute à ton calendrier COROS les séances qui n'y sont pas et met à jour celles qui ont changé.",
+        'À chaque ouverture, Foulée ajoute à ton calendrier COROS les séances qui n’y sont pas et met à jour celles qui ont changé.',
       ),
       h(
         'p.small.muted',
-        "Ensuite, synchronise ta montre avec l'app COROS : les séances apparaissent dans son calendrier d'entraînement. COROS permet de remplacer une séance, pas de la supprimer.",
+        'Ensuite, synchronise ta montre avec l’app COROS : les séances apparaissent dans son calendrier d’entraînement. COROS permet de remplacer une séance, pas de la supprimer.',
       ),
     ),
   );
@@ -711,7 +711,7 @@ export function vPlan() {
                 await quiet();
               }),
             },
-            "C'est fait",
+            'C’est fait',
           ),
         )
       : null;
@@ -825,10 +825,9 @@ export function vPlan() {
                   : `${Math.round(km)} km`,
               gym.n ? h('span.muted.small', m <= t ? `, renfo ${gym.did}/${gym.n}` : `, ${gym.n} renfo`) : null,
             ),
-            h(
-              'div.meter',
-              h('i.b-cy', { w: m <= t ? Math.min(100, mixed ? (doneS / goalS) * 100 : km ? (done / km) * 100 : 0) + '%' : '0' }),
-            ),
+            m <= t
+              ? h('div.meter', h('i.b-cy', { w: Math.min(100, mixed ? (doneS / goalS) * 100 : km ? (done / km) * 100 : 0) + '%' }))
+              : null,
           ),
           h(
             'div.cells',
@@ -871,7 +870,7 @@ export function vPlan() {
       p.paces
         ? panel(
             'Tes allures',
-            p.refText ? `D'après ${p.refText}` : null,
+            p.refText ? `D’après ${p.refText}` : null,
             'c6',
             h(
               'table.n',

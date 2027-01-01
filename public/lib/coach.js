@@ -457,7 +457,7 @@ export function coachText(S, X, today) {
     const o = K.every(S).find(x => x.id === w.id);
     return `- ${o.date} « ${o.title} » ${K.size(o)} → ${w.skipped ? 'repos' : `${w.date} « ${w.title} » ${K.size(w)}`}`;
   });
-  return `Le coach automatique de Foulée propose, sans réponse pour l'instant : ${r.prop.title}. ${r.prop.why.join(' ')}\n${L.join('\n')}`;
+  return `Le coach automatique de Foulée propose, sans réponse pour l’instant : ${r.prop.title}. ${r.prop.why.join(' ')}\n${L.join('\n')}`;
 }
 /* Mémoire du coach, gardée avec le plan. */
 export const remember = (plan, r, ok, today) => {

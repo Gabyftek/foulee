@@ -108,7 +108,7 @@ export const crossHero = (w, d, extra) => {
       h(
         'button.btn',
         { cls: r ? 'main' : '', onclick: x => open(w.date, x.currentTarget.closest('.panel'), w.id) },
-        r ? "Voir l'évaluation" : 'Voir le détail',
+        r ? 'Voir l’évaluation' : 'Voir le détail',
       ),
       r ? null : buttons(w, r),
     ),

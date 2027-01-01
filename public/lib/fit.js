@@ -21,7 +21,7 @@ const SEMI = 180 / 2 ** 31,
 export function parseFit(buf, full = false) {
   const pts = full ? [] : null;
   const v = new DataView(buf);
-  if (buf.byteLength < 14 || v.getUint32(8, false) !== 0x2e464954) throw new Error("Ce fichier n'est pas un .FIT valide.");
+  if (buf.byteLength < 14 || v.getUint32(8, false) !== 0x2e464954) throw new Error('Ce fichier n’est pas un .FIT valide.');
   let o = v.getUint8(0);
   const end = Math.min(buf.byteLength, o + v.getUint32(4, true)),
     defs = {},
@@ -109,7 +109,7 @@ export function parseFit(buf, full = false) {
   const S = msgs[18],
     s = S.find(x => x[5] === 1) || S[0];
   if (!s) throw new Error('Aucune activité dans ce fichier.');
-  if (s[5] !== 1) throw new Error("Cette activité n'est pas une course à pied.");
+  if (s[5] !== 1) throw new Error('Cette activité n’est pas une course à pied.');
   const t0 = s[2],
     t1 = t0 + (s[7] || 0) / 1000;
   /* Premier point à partir d'une heure donnée (les points se suivent dans le temps). */
@@ -200,6 +200,6 @@ export async function readFiles(file) {
       m === 0 ? raw : await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer(),
     );
   }
-  if (!out.length) throw new Error("L'archive ne contient aucun fichier .FIT.");
+  if (!out.length) throw new Error('L’archive ne contient aucun fichier .FIT.');
   return out;
 }

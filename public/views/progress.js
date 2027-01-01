@@ -127,7 +127,7 @@ function loadPanel(n) {
     h(
       'div.tiles.ld',
       tile('Forme', nf(Z.fit), Math.round(gain) ? `${sign(gain)} sur ${SPAN[n]}` : `stable sur ${SPAN[n]}`, gain > 1 ? 'good' : 'none'),
-      tile('Fatigue', nf(Z.fat), 'ces 7 derniers jours'),
+      tile('Fatigue', nf(Z.fat), 'sur 7 jours'),
       tile('Fraîcheur', sign(bal), 'forme − fatigue', bal > -Z.fit * 0.2 ? 'good' : 'warn'),
     ),
     legend([

@@ -257,7 +257,7 @@ function one(S, X, { w, runs, act: a, moved, date: d }, date, today, full, extra
       `Conditions : ${nf(m.wx[0])} °C${m.wx[1] != null ? `, ressenti ${nf(m.wx[1])} °C` : ''}${m.wx[2] != null ? `, humidité ${nf(m.wx[2])} %` : ''}${m.wx[3] != null ? `, vent ${nf(m.wx[3])} km/h` : ''}.`,
     );
   const more = [
-    m.hrr && `FC à l'arrêt ${m.hrr[0]}, puis ${m.hrr[1]} après 1 min${m.hrr[2] ? ` et ${m.hrr[2]} après 2 min` : ''}`,
+    m.hrr && `FC à l’arrêt ${m.hrr[0]}, puis ${m.hrr[1]} après 1 min${m.hrr[2] ? ` et ${m.hrr[2]} après 2 min` : ''}`,
     m.cad && `cadence ${nf(m.cad)} pas/min`,
     m.load && `charge ${runs.some(r => r.source === 'garmin') ? 'Garmin' : 'COROS'} ${nf(m.load)}`,
     m.te && `effet aérobie ${nf(m.te, 1)}${m.an ? `, anaérobie ${nf(m.an, 1)}` : ''}`,

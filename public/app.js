@@ -166,7 +166,7 @@ function paint() {
   } catch (e) {
     console.error(e);
     api('oops', { where: 'page ' + c.k, msg: `${e.name} ${e.message} ${(e.stack || '').split('\n')[1] || ''}` }).catch(() => {});
-    now = [h('div.alert', h('div', h('b', "Cette page n'a pas pu s'afficher"), h('p.small', String(e.message))))];
+    now = [h('div.alert', h('div', h('b', 'Cette page n’a pas pu s’afficher'), h('p.small', String(e.message))))];
   }
   // Les volets ouverts le restent quand la page se redessine.
   const was =

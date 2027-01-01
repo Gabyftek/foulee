@@ -71,7 +71,7 @@ export function vWeek(m) {
     usual && km > usual * 1.35
       ? ['bad', `Volume en hausse de ${Math.round((km / usual - 1) * 100)} % sur ton habitude du mois : le risque de blessure augmente.`]
       : null,
-    low >= 3 ? ['warn', `VFC sous ta normale ${low} nuits : la fatigue s'installe.`] : null,
+    low >= 3 ? ['warn', `VFC sous ta normale ${low} nuits : la fatigue s’installe.`] : null,
     slp && slp < 400
       ? ['warn', `Tu as dormi ${Math.floor(slp / 60)} h ${String(Math.round(slp % 60)).padStart(2, '0')} par nuit en moyenne.`]
       : null,

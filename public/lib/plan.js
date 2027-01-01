@@ -100,7 +100,7 @@ export function builder(ctx) {
             easy('easy', Math.max(3, km - 1)),
             reps(6, { t: 'work', s: 20, p: around(P.R, 8), hr: null }, { t: 'rec', s: 60, p: null, hr: null }),
           ])
-        : mk('E', 'Footing facile', "Tu dois pouvoir parler sans t'essouffler. C'est ce qui construit l'endurance.", [
+        : mk('E', 'Footing facile', 'Tu dois pouvoir parler sans t’essouffler. C’est ce qui construit l’endurance.', [
             easy('easy', Math.max(3, km)),
           ]),
     L: (km, mode) => {
@@ -109,7 +109,7 @@ export function builder(ctx) {
         return mk(
           'L',
           `Sortie longue avec ${w} km à allure course`,
-          "Tu apprends à tenir l'allure de course sur des jambes déjà fatiguées.",
+          'Tu apprends à tenir l’allure de course sur des jambes déjà fatiguées.',
           [easy('easy', km - w - 1), { t: 'work', m: w * 1000, p: around(race, 3), hr: null }, easy('cool', 1)],
         );
       }
@@ -120,7 +120,7 @@ export function builder(ctx) {
           { t: 'work', m: w * 1000, p: around(P.M, 5), hr: null },
         ]);
       }
-      return mk('L', 'Sortie longue', "La séance clé de l'endurance. Reste facile du début à la fin.", [easy('easy', km)]);
+      return mk('L', 'Sortie longue', 'La séance clé de l’endurance. Reste facile du début à la fin.', [easy('easy', km)]);
     },
     V: (work, i) => {
       const d = [1000, 800, 1200, 400][i % 4],
@@ -143,7 +143,7 @@ export function builder(ctx) {
       return mk(
         'Q',
         `${n} × ${s} s en côte`,
-        "Force et foulée, sans l'impact de la vitesse sur le plat. Monte à l'effort, redescends en trottinant.",
+        'Force et foulée, sans l’impact de la vitesse sur le plat. Monte à l’effort, redescends en trottinant.',
         wrap([reps(n, { t: 'work', s, p: null, hr: null }, { t: 'rec', s: s * 2, p: null, hr: null })]),
       );
     },
@@ -163,7 +163,7 @@ export function builder(ctx) {
       return mk(
         'Q',
         `${n} × ${nm(d)} au seuil`,
-        "Repousse le moment où l'effort devient dur. Contrôlé, jamais à fond.",
+        'Repousse le moment où l’effort devient dur. Contrôlé, jamais à fond.',
         wrap([reps(n, { t: 'work', m: d, p: around(P.T, 3), hr: null }, { t: 'rec', s: 120, p: null, hr: null })]),
       );
     },
@@ -174,7 +174,7 @@ export function builder(ctx) {
       return mk(
         'Q',
         `${n} × ${nm(m)} à allure course`,
-        "Installe l'allure de ton objectif. Vise la régularité.",
+        'Installe l’allure de ton objectif. Vise la régularité.',
         wrap([reps(n, { t: 'work', m, p: around(race), hr: null }, { t: 'rec', s: goal === '5k' ? 90 : 120, p: null, hr: null })]),
       );
     },
@@ -262,8 +262,8 @@ export function generate(cfg) {
     warnings.push(
       `Avec ${cfg.km} km par semaine, ${cfg.days} jours donnent des sorties très courtes. Un jour de moins serait plus efficace.`,
     );
-  if (cfg.goal === 'marathon' && n < 10) warnings.push("Moins de 10 semaines, c'est court pour préparer un marathon.");
-  if (hasRace && n >= 30) warnings.push("Le plan est limité à 30 semaines : recrée-le à l'approche de la course.");
+  if (cfg.goal === 'marathon' && n < 10) warnings.push('Moins de 10 semaines, c’est court pour préparer un marathon.');
+  if (hasRace && n >= 30) warnings.push('Le plan est limité à 30 semaines : recrée-le à l’approche de la course.');
   let up = 0,
     vi = 0,
     ti = 0,
@@ -415,7 +415,7 @@ export function stepText(s) {
       : s.t === 'rec'
         ? 'en trottinant'
         : s.t === 'work'
-          ? "à l'effort"
+          ? 'à l’effort'
           : 'facile';
   return { name: NAMES[s.t], qty: q, target: i };
 }

@@ -49,7 +49,7 @@ const loadNote = km => {
   return r > 10 && km > r * 1.4
     ? h(
         'p.small.t-or',
-        `Le pic est à ${km} km par semaine, pour ${Math.round(r)} km courus en moyenne ces quatre dernières semaines. Plafonne le volume si tu n'y es pas habitué.`,
+        `Le pic est à ${km} km par semaine, pour ${Math.round(r)} km courus en moyenne ces quatre dernières semaines. Plafonne le volume si tu n’y es pas habitué.`,
       )
     : null;
 };
@@ -557,7 +557,7 @@ export function importForm(given, draft) {
       out.replaceChildren();
       oops(
         e.name === 'NotReadableError'
-          ? new Error("Ton téléphone n'a pas pu ouvrir ce fichier. Télécharge-le d'abord sur l'appareil, ou colle son contenu ci-dessous.")
+          ? new Error('Ton téléphone n’a pas pu ouvrir ce fichier. Télécharge-le d’abord sur l’appareil, ou colle son contenu ci-dessous.')
           : e,
         'fichier',
       );

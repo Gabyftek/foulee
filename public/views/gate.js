@@ -57,7 +57,7 @@ export async function gate(mode, info) {
       },
     },
     first && !info.ready
-      ? h('p.err', "Réglages manquants : ajoute SETUP_CODE et TOKEN_KEY (32 caractères minimum) dans les secrets de l'hébergement.")
+      ? h('p.err', 'Réglages manquants : ajoute SETUP_CODE et TOKEN_KEY (32 caractères minimum) dans les secrets de l’hébergement.')
       : null,
     mode === 'new' ? F('Prénom', N('name', { autocomplete: 'given-name', maxlength: 60 })) : null,
     F('Adresse e-mail', N('email', { type: 'email', autocomplete: 'username' })),
@@ -66,14 +66,14 @@ export async function gate(mode, info) {
       N('pw', { type: 'password', autocomplete: mode === 'in' ? 'current-password' : 'new-password' }),
       mode === 'in' ? null : '10 caractères minimum',
     ),
-    mode === 'new' && !code ? F(first ? "Code d'installation" : "Code d'invitation", N('code', { autocomplete: 'off' })) : null,
+    mode === 'new' && !code ? F(first ? 'Code d’installation' : 'Code d’invitation', N('code', { autocomplete: 'off' })) : null,
     mode === 'new'
       ? h(
           'label.check',
           h('input', { type: 'checkbox', name: 'ok' }),
           h(
             'span',
-            "J'accepte que mes données d'entraînement soient enregistrées pour faire fonctionner Foulée. ",
+            'J’accepte que mes données d’entraînement soient enregistrées pour faire fonctionner Foulée. ',
             h('button.link', { type: 'button', onclick: privacy }, 'Lire le détail'),
           ),
         )
@@ -84,7 +84,7 @@ export async function gate(mode, info) {
       ? h('button.btn.wide', { type: 'button', onclick: () => gate('new', info) }, 'Je n’ai pas de compte : en créer un')
       : null,
     mode === 'in'
-      ? h('p.small.muted', "Mot de passe oublié ? Demande un nouveau lien à la personne qui t'a invité.")
+      ? h('p.small.muted', 'Mot de passe oublié ? Demande un nouveau lien à la personne qui t’a invité.')
       : !first
         ? h(
             'button.link',
@@ -95,7 +95,7 @@ export async function gate(mode, info) {
                 gate('in', info);
               },
             },
-            "J'ai déjà un compte",
+            'J’ai déjà un compte',
           )
         : null,
   );

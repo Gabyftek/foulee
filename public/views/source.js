@@ -24,13 +24,13 @@ export function connectForm() {
       ),
       h(
         'p',
-        "Foulée n'enregistre pas les positions GPS de tes sorties sur son serveur. Quand tu ouvres une sortie, son tracé est chargé depuis COROS et gardé sur ton appareil. Elle écrit dans ton calendrier COROS quand tu envoies une séance, ou toute seule si tu actives l'envoi automatique.",
+        'Foulée n’enregistre pas les positions GPS de tes sorties sur son serveur. Quand tu ouvres une sortie, son tracé est chargé depuis COROS et gardé sur ton appareil. Elle écrit dans ton calendrier COROS quand tu envoies une séance, ou toute seule si tu actives l’envoi automatique.',
       ),
       h(
         'p.small.muted',
         'Tu te connectes sur le site de COROS. Foulée ne voit jamais ton mot de passe COROS. Tu peux tout déconnecter et effacer dans les réglages.',
       ),
-      h('label.check', c, "J'accepte que Foulée enregistre ces données, dont des données de santé, pour suivre mon entraînement."),
+      h('label.check', c, 'J’accepte que Foulée enregistre ces données, dont des données de santé, pour suivre mon entraînement.'),
       h(
         'button.btn.main.wide',
         {
@@ -87,8 +87,8 @@ export function garminForm() {
           ),
         ),
       ),
-      h('label.check', ok, "J'accepte que Foulée enregistre ces données, dont des données de santé, pour suivre mon entraînement."),
-      h('label.check', risk, "J'ai lu l'avertissement et je relie quand même mon compte Garmin."),
+      h('label.check', ok, 'J’accepte que Foulée enregistre ces données, dont des données de santé, pour suivre mon entraînement.'),
+      h('label.check', risk, 'J’ai lu l’avertissement et je relie quand même mon compte Garmin.'),
       h('button.btn.main.wide', 'Relier Garmin'),
     ),
   );
@@ -157,7 +157,7 @@ export function sourceCard() {
     h('h3', S.link ? 'Importer un fichier' : 'Une autre montre, ou sans liaison'),
     h(
       'p.muted',
-      "Exporte le fichier d'origine d'une activité (depuis le site Garmin Connect, par exemple), puis importe ici le .zip ou le .fit obtenu.",
+      'Exporte le fichier d’origine d’une activité (depuis le site Garmin Connect, par exemple), puis importe ici le .zip ou le .fit obtenu.',
     ),
     h('button.btn', { onclick: () => i.click() }, 'Importer des activités'),
     i,

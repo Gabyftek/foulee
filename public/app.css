@@ -77,11 +77,11 @@ h1 {
 }
 h2 {
   font-size: 1.08rem;
-  font-weight: 750;
+  font-weight: 700;
 }
 h3 {
   font-size: 1rem;
-  font-weight: 650;
+  font-weight: 600;
 }
 button,
 input,
@@ -117,7 +117,7 @@ hr {
 .lb {
   font-size: 0.86rem;
   color: var(--mute);
-  font-weight: 550;
+  font-weight: 600;
 }
 .boot {
   padding: 4rem 1rem;
@@ -499,6 +499,9 @@ main {
   font-size: 1.15rem;
   font-weight: 700;
 }
+.head h1 + p {
+  margin-top: 0.3rem;
+}
 .head {
   display: flex;
   gap: 0.9rem 1.5rem;
@@ -612,7 +615,7 @@ main {
 }
 .btn {
   border-radius: var(--r2);
-  font-weight: 650;
+  font-weight: 600;
   color: var(--ink);
   text-decoration: none;
   display: inline-flex;
@@ -754,7 +757,7 @@ main {
 .hero h1 {
   font-size: clamp(1.9rem, 7.6vw, 2.9rem);
   font-stretch: 122%;
-  font-weight: 850;
+  font-weight: 800;
   line-height: 1.02;
   margin: 0.25rem 0 0.55rem;
 }
@@ -817,13 +820,13 @@ main {
   margin-top: 0.3rem;
 }
 .adv.go {
-  background: linear-gradient(200deg, rgba(34, 211, 165, 0.14), var(--panel) 45%);
+  background: color-mix(in srgb, var(--gr) 9%, var(--panel));
 }
 .adv.ease {
-  background: linear-gradient(200deg, rgba(255, 162, 74, 0.17), var(--panel) 45%);
+  background: color-mix(in srgb, var(--or) 11%, var(--panel));
 }
 .adv.rest {
-  background: linear-gradient(200deg, rgba(255, 111, 134, 0.18), var(--panel) 45%);
+  background: color-mix(in srgb, var(--rd) 12%, var(--panel));
 }
 .scale {
   border: 0;
@@ -877,7 +880,26 @@ main {
   height: 21px;
   margin: 0.05rem 0 0;
   flex: none;
-  accent-color: var(--cy);
+  appearance: none;
+  display: grid;
+  place-content: center;
+  border: 2px solid #56629f;
+  border-radius: 4px;
+  background: var(--bg);
+  transition: background-color 0.15s;
+}
+.check input:checked {
+  border-color: var(--cy);
+  background: var(--cy);
+}
+.check input:checked::before {
+  content: '';
+  width: 6px;
+  height: 11px;
+  margin-top: -2px;
+  border: solid var(--on);
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg);
 }
 .seg {
   position: relative;
@@ -1081,8 +1103,8 @@ main {
 }
 .rows .me {
   background: var(--in);
-  border-radius: 10px;
-  box-shadow: inset 3px 0 var(--cy);
+  border-radius: var(--r2);
+  font-weight: 600;
 }
 /* Évaluation */
 .ev {
@@ -1156,7 +1178,7 @@ main {
   border-top: 0;
 }
 .lanes .q {
-  font-weight: 650;
+  font-weight: 600;
 }
 .lanes .t {
   text-align: right;
@@ -1335,7 +1357,7 @@ main {
   top: -6px;
   z-index: 2;
   padding: 0.35rem 0.6rem;
-  font-size: 0.82rem;
+  font-size: 0.86rem;
   line-height: 1.35;
   pointer-events: none;
   opacity: 0;
@@ -1356,7 +1378,7 @@ main {
   display: flex;
   gap: 0.2rem 0.9rem;
   flex-wrap: wrap;
-  font-size: 0.84rem;
+  font-size: 0.86rem;
   color: var(--mute);
   margin: 0;
 }
@@ -1668,7 +1690,7 @@ dialog h2 {
   translate: 0 0;
   transition:
     opacity 0.2s,
-    translate 0.35s var(--spring),
+    translate 0.35s var(--ease),
     visibility 0s;
   view-transition-name: message;
 }
@@ -1676,7 +1698,7 @@ dialog h2 {
   border: 0;
   background: none;
   color: #00616b;
-  font-weight: 750;
+  font-weight: 700;
   min-height: 40px;
   margin: -0.4rem -0.4rem -0.4rem 0;
   padding: 0 0.5rem;
@@ -1803,8 +1825,9 @@ dialog #toast.on {
   color: #c3b2ff;
   background: color-mix(in srgb, var(--vi) 22%, transparent);
 }
-.link.flush {
-  padding-left: 0;
+.link.flush,
+.link.danger.me {
+  padding-inline: 0;
 }
 .row.end {
   justify-content: flex-end;
@@ -1831,7 +1854,7 @@ dialog #toast.on {
 }
 .cl-r {
   font-size: 1.12rem;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.35;
   text-wrap: pretty;
 }
@@ -1986,7 +2009,7 @@ dialog #toast.on {
   height: 22px;
   border-radius: 50%;
   background: var(--ink);
-  transition: transform 0.26s var(--spring);
+  transition: transform 0.2s var(--ease);
 }
 .sw input:checked {
   background: var(--cy);
@@ -2070,7 +2093,7 @@ code.box {
   height: 22px;
 }
 .wk-f {
-  padding: 0 0.8rem 0.5rem;
+  padding: 0 0.7rem 0.5rem;
 }
 .only-m {
   display: inline;
@@ -2433,8 +2456,8 @@ details.more[open] > summary::after,
   display: grid;
   justify-items: center;
   gap: 0.25rem;
-  font-size: 0.82rem;
-  font-weight: 650;
+  font-size: 0.86rem;
+  font-weight: 600;
 }
 .trail small {
   color: var(--mute);
@@ -2586,7 +2609,7 @@ dialog.full .fu-b .ph {
   gap: 0.3rem;
   color: var(--mute);
   font-weight: 600;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
 }
 .mt-n svg {
   width: 15px;
@@ -2808,7 +2831,7 @@ dialog.full header h2 {
 }
 .blk-s small {
   color: var(--mute);
-  font-size: 0.88rem;
+  font-size: 0.86rem;
 }
 .blk-t > svg {
   width: 19px;
@@ -2896,7 +2919,7 @@ dialog.full header h2 {
   min-height: 38px;
   padding: 0.25rem 0.75rem;
   font-weight: 600;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   border: 0;
   border-radius: 6px;
   background: color-mix(in srgb, var(--ink) 10%, transparent);
@@ -3000,7 +3023,7 @@ dialog.full header h2 {
   display: grid;
   place-items: center;
   font-size: 11px;
-  font-weight: 750;
+  font-weight: 700;
   color: var(--on);
 }
 .pin.go span {
@@ -3638,7 +3661,7 @@ html[data-go='move']::view-transition-new(root) {
   }
   .trc-t .seg button {
     padding-inline: 0.55rem;
-    font-size: 0.85rem;
+    font-size: 0.86rem;
   }
 }
 .trc-h {
@@ -3670,7 +3693,7 @@ html[data-go='move']::view-transition-new(root) {
 }
 .trc-o dd {
   margin: 0;
-  font-weight: 650;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .trc-o .cy dt::before,
@@ -3804,7 +3827,7 @@ html[data-go='move']::view-transition-new(root) {
 .hero > .lb,
 .hero-t .lb {
   color: var(--k);
-  font-weight: 650;
+  font-weight: 600;
   font-size: 0.95rem;
 }
 .adv.go,
@@ -4018,7 +4041,7 @@ html[data-go='move']::view-transition-new(root) {
   display: block;
 }
 .it span > b {
-  font-weight: 650;
+  font-weight: 600;
 }
 .it small {
   color: var(--mute);
@@ -4103,7 +4126,7 @@ main > .its .it {
 .ln-k {
   font-stretch: 78%;
   font-weight: 700;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
 }
 .ln-b {
   position: relative;
@@ -4142,7 +4165,7 @@ main > .its .it {
   opacity: 0.45;
 }
 .sd small {
-  font-size: 0.84rem;
+  font-size: 0.86rem;
   font-weight: 600;
   padding: 0.3rem 0 0.2rem;
 }
@@ -4168,7 +4191,7 @@ main > .its .it {
   min-width: 0;
 }
 .cell .cd b {
-  font-weight: 650;
+  font-weight: 600;
 }
 .cell .cd .n {
   font-stretch: 72%;
@@ -4335,7 +4358,7 @@ main > .its .it {
 }
 .gd h1 {
   font-size: clamp(2rem, 9vw, 3.6rem);
-  font-weight: 850;
+  font-weight: 800;
   line-height: 1;
 }
 .gd-k {
@@ -4346,7 +4369,7 @@ main > .its .it {
 .gd-n {
   display: block;
   font-stretch: 64%;
-  font-weight: 850;
+  font-weight: 800;
   font-size: clamp(7rem, 42vw, 15rem);
   line-height: 0.86;
 }
@@ -4510,6 +4533,9 @@ main > .its .it {
 .tiles.ld {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin-bottom: 0;
+}
+.tiles.ld .tile {
+  padding-inline: 0 0.5rem;
 }
 .tiles.ld .tile:first-child {
   grid-column: auto;
