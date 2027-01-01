@@ -2520,6 +2520,21 @@ dialog.full .fu-b .ph {
   font-weight: 800;
   line-height: 1.1;
 }
+.mt b.none,
+.hi-t b.none {
+  color: var(--mute);
+  font-size: 1.05rem;
+  font-stretch: 100%;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: normal;
+}
+/* Même hauteur que les chiffres voisins. */
+.mt b.none {
+  display: flex;
+  align-items: center;
+  min-height: 2.15rem;
+}
 .spk {
   display: block;
   width: 100%;
