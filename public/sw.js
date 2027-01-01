@@ -1,6 +1,6 @@
 // Travaille en arrière-plan : ouverture sans réseau, notifications, fichiers partagés vers Foulée.
 // Une version = tous les fichiers ensemble. V est leur empreinte, écrite par tools/version.mjs.
-const V = 'f46ccebefff8eae0';
+const V = '0fc0226d39126f1a';
 const BOX = 'foulee-appli-' + V;
 const FILES = [
   '/',

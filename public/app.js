@@ -40,6 +40,13 @@ const cur = () => {
   return { k: TABS[k] ? k : 'jour', at: TABS[k] ? d : null };
 };
 const page = c => ['seance', 'semaine', 'parcours'].includes(c.k);
+/* Amène à un endroit précis de la page, en dépliant son volet. */
+const reach = id => {
+  const e = document.getElementById(id);
+  if (!e) return;
+  if (e.tagName === 'DETAILS') e.open = true;
+  e.scrollIntoView({ block: 'start' });
+};
 /* La discussion s'ouvre sur les derniers messages. */
 const top = k => scrollTo(0, k === 'coach' && document.querySelector('.talk .msg') ? document.documentElement.scrollHeight : 0);
 let shown = null, // page affichée
@@ -91,7 +98,7 @@ const live = () => {
         ? `${S.relay.brand} ${new Date(S.relay.synced * 1000).toLocaleString('fr-FR', { day: 'numeric', month: 'short' })}`
         : '',
     );
-  if (!c) return h('a.live', { cls: 'bad', href: '#reglages' }, 'Relier ma montre');
+  if (!c) return h('a.live', { cls: 'bad', href: '#reglages/sorties' }, 'Relier ma montre');
   const d = c.synced ? new Date(c.synced * 1000) : null;
   return h(
     'button.live',
@@ -242,7 +249,7 @@ function move() {
     () => {
       paint();
       back && to.k !== 'coach' ? scrollTo(0, spot[to.k] || 0) : top(to.k);
-      if (to.at) document.getElementById(to.at)?.scrollIntoView({ block: 'start' });
+      if (to.at) reach(to.at);
       reveal($('main'));
     },
     { kind, dir, from: card, to: () => (kind === 'back' ? from.d && find(from.d) : $('.hero[data-hero]')) },
@@ -360,7 +367,7 @@ async function begin() {
   ended();
   if (cur().k === 'coach') top('coach');
   const at = cur().at;
-  if (at) document.getElementById(at)?.scrollIntoView({ block: 'start' });
+  if (at) reach(at);
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (tz && !as && tz !== S.user.profile.tz) setPref({ tz }).catch(() => {});
   const first = S.fresh && S.link && !S.link.synced;
