@@ -101,6 +101,7 @@ async function tokenCall(url, form) {
   if (!r.ok || !j.access_token) {
     const e = new Fail(502, 'COROS a refusé la connexion.');
     e.dead = r.status === 400 || r.status === 401;
+    console.error('coros jeton', r.status, String(j.error || '').slice(0, 60));
     throw e;
   }
   return j;
@@ -142,11 +143,41 @@ export async function disconnect(env, user) {
   } catch {}
 }
 
+/* COROS répond parfois 401 alors que l'autorisation est bonne.
+   dead : accès refusé, inutile d'insister pendant ce passage. lost : autorisation vraiment perdue, il faut se reconnecter. */
+function refused(lost) {
+  const e = new Fail(
+    409,
+    lost ? 'COROS demande de te reconnecter.' : 'COROS refuse l’accès pour le moment. Réessaie dans quelques minutes.',
+  );
+  e.dead = true;
+  e.lost = lost;
+  return e;
+}
 class Client {
-  constructor(env, c, access) {
-    Object.assign(this, { env, c, access, n: 0 });
+  /* renew : demande un nouveau jeton. Absent en arrière-plan, où un refus passager ne doit rien changer. */
+  constructor(env, c, access, renew) {
+    Object.assign(this, { env, c, access, renew, n: 0 });
   }
+  /* Un 401 veut dire que rien n'a été fait : la demande peut repartir sans risque de doublon. */
   async call(name, args = {}, ms = 25000) {
+    try {
+      return await this.ask(name, args, ms);
+    } catch (e) {
+      if (!e.dead) throw e;
+    }
+    await new Promise(r => setTimeout(r, 1500));
+    try {
+      return await this.ask(name, args, ms);
+    } catch (e) {
+      if (!e.dead || !this.renew) throw e;
+    }
+    const renew = this.renew;
+    this.renew = null;
+    this.access = await renew();
+    return this.ask(name, args, ms);
+  }
+  async ask(name, args, ms) {
     const body = JSON.stringify({ jsonrpc: '2.0', id: ++this.n, method: 'tools/call', params: { name, arguments: args } });
     let url = this.c.endpoint,
       r;
@@ -167,9 +198,8 @@ class Client {
       url = new URL(r.headers.get('Location'), url).href;
     }
     if (r.status === 401) {
-      const e = new Fail(409, 'COROS demande de te reconnecter.');
-      e.dead = true;
-      throw e;
+      console.error('coros 401', name, (r.headers.get('WWW-Authenticate') || '').slice(0, 200));
+      throw refused(false);
     }
     if (r.status === 429) throw new Fail(429, 'COROS limite les demandes pour le moment. Réessaie plus tard.');
     if (!r.ok) throw new Fail(502, `COROS ne répond pas correctement (${r.status}).`);
@@ -204,8 +234,9 @@ class Client {
     return text;
   }
 }
-/* Verrou par utilisateur : une seule synchronisation ou un seul renouvellement de jeton à la fois. */
-async function session(env, user, fn, mark = true) {
+/* Verrou par utilisateur : une seule synchronisation ou un seul renouvellement de jeton à la fois.
+   bg : passage en arrière-plan. Un refus de COROS n'y est pas affiché : seul un essai depuis l'appli peut conclure. */
+async function session(env, user, fn, mark = true, bg = false) {
   let c, t;
   for (let i = 0; i < 8 && !c; i++) {
     if (i) await new Promise(r => setTimeout(r, 1200));
@@ -222,26 +253,32 @@ async function session(env, user, fn, mark = true) {
   }
   try {
     let k = JSON.parse(await open(env, c.tokens));
-    if (c.expires - t < 3 * 86400 && k.r) {
+    const renew = async () => {
+      if (!k.r) throw refused(true);
       const { id, meta } = JSON.parse(c.client);
+      let n;
       try {
-        const n = await tokenCall(meta.token, { grant_type: 'refresh_token', client_id: id, refresh_token: k.r });
-        k = { a: n.access_token, r: n.refresh_token || k.r };
-        await env.DB.prepare('UPDATE coros SET tokens=?, expires=? WHERE user_id=?')
-          .bind(await seal(env, JSON.stringify(k)), t + (n.expires_in || 86400), user.id)
-          .run();
+        n = await tokenCall(meta.token, { grant_type: 'refresh_token', client_id: id, refresh_token: k.r });
       } catch (e) {
-        if (c.expires <= t) {
-          e.dead = true;
-          throw e;
-        }
+        throw e.dead ? refused(!bg) : e;
       }
-    }
-    const r = await fn(new Client(env, c, k.a), c);
+      k = { a: n.access_token, r: n.refresh_token || k.r };
+      await env.DB.prepare('UPDATE coros SET tokens=?, expires=? WHERE user_id=?')
+        .bind(await seal(env, JSON.stringify(k)), now() + (n.expires_in || 86400), user.id)
+        .run();
+      return k.a;
+    };
+    if (c.expires - t < 3 * 86400 && k.r)
+      try {
+        await renew();
+      } catch (e) {
+        if (c.expires <= t) throw e;
+      }
+    const r = await fn(new Client(env, c, k.a, bg ? null : renew), c);
     if (mark) await env.DB.prepare('UPDATE coros SET error=NULL WHERE user_id=?').bind(user.id).run();
     return r;
   } catch (e) {
-    const msg = e.dead
+    const msg = e.lost
       ? 'reconnect'
       : e instanceof Fail
         ? e.message
@@ -249,7 +286,7 @@ async function session(env, user, fn, mark = true) {
           ? 'COROS met trop de temps à répondre. Réessaie dans quelques minutes.'
           : 'La réponse de COROS a changé ou est illisible.';
     console.error('coros', e.name, e instanceof Fail ? e.message : String(e.message).slice(0, 200));
-    if (mark || e.dead) await env.DB.prepare('UPDATE coros SET error=? WHERE user_id=?').bind(msg, user.id).run();
+    if (e.lost || (mark && !(bg && e.dead))) await env.DB.prepare('UPDATE coros SET error=? WHERE user_id=?').bind(msg, user.id).run();
     throw e instanceof Fail ? e : new Fail(502, msg);
   } finally {
     await env.DB.prepare('UPDATE coros SET busy=0 WHERE user_id=?').bind(user.id).run();
@@ -415,17 +452,23 @@ export const sync = (env, user, today) =>
   });
 /* Passage léger, pour l'arrière-plan : une seule demande quand il n'y a rien de neuf. */
 export const poll = (env, user, today, wantHealth) =>
-  session(env, user, async (cl, c) => {
-    if (!c.full) return { added: [] };
-    const added = await pull(env, user, cl, addDays(today, -Math.min(30, Math.ceil((now() - c.synced) / 86400) + 3)), today);
-    if (added.length || wantHealth) {
-      await health(env, user, cl, today);
-      await env.DB.prepare('UPDATE coros SET synced=? WHERE user_id=?').bind(now(), user.id).run();
-    }
-    return { added };
-  });
+  session(
+    env,
+    user,
+    async (cl, c) => {
+      if (!c.full) return { added: [] };
+      const added = await pull(env, user, cl, addDays(today, -Math.min(30, Math.ceil((now() - c.synced) / 86400) + 3)), today);
+      if (added.length || wantHealth) {
+        await health(env, user, cl, today);
+        await env.DB.prepare('UPDATE coros SET synced=? WHERE user_id=?').bind(now(), user.id).run();
+      }
+      return { added };
+    },
+    true,
+    true,
+  );
 /* Détails des sorties récentes, par petits paquets : d'abord les tours, puis la météo et la récupération. */
-export const lapsStep = (env, user, today) =>
+export const lapsStep = (env, user, today, bg) =>
   session(
     env,
     user,
@@ -474,6 +517,7 @@ export const lapsStep = (env, user, today) =>
       return { more: await crossStep(env, user, cl, today) };
     },
     false,
+    bg,
   );
 /* Détails du vélo, de la natation et des triathlons, les plus récents d'abord. Vrai s'il en reste. */
 async function crossStep(env, user, cl, today) {

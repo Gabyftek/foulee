@@ -243,7 +243,7 @@ async function refresh(env, u, today) {
   if (!c?.full || c.error === 'reconnect') return '';
   try {
     if (now() - c.synced > 600) await c.mod.poll(env, u, today, now() - c.synced > 6 * 3600);
-    for (let i = 0; i < 3 && (await c.mod.lapsStep(env, u, today)).more; i++);
+    for (let i = 0; i < 3 && (await c.mod.lapsStep(env, u, today, true)).more; i++);
     return '';
   } catch (e) {
     return `Les dernières sorties n'ont pas pu être récupérées depuis ${c.brand} (${e.message}). Il en manque peut-être.`;

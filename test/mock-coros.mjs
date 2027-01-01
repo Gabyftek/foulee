@@ -11,7 +11,9 @@ let last = 900,
   valid = 'tok1',
   refresh = 'ref1',
   n = 1,
-  fail = '';
+  fail = '',
+  deny = 0,
+  refused = 0;
 const day = i => {
     const d = new Date(Date.now() - i * 864e5);
     return d.toISOString().slice(0, 10);
@@ -229,6 +231,10 @@ http
       if (u.pathname === '/_log') return J(log);
       if (u.pathname === '/_set') {
         if (u.searchParams.has('fail')) fail = u.searchParams.get('fail');
+        // deny : nombre de demandes refusées à tort. stale : jeton périmé. revoke : autorisation retirée.
+        if (u.searchParams.has('deny')) deny = +u.searchParams.get('deny');
+        if (u.searchParams.has('stale')) valid = 'autre';
+        if (u.searchParams.has('revoke')) valid = refresh = 'retire';
         if (u.searchParams.has('clear')) Object.keys(cal).forEach(k => delete cal[k]);
         if (u.searchParams.has('run'))
           all.unshift({
@@ -240,7 +246,7 @@ http
             q: false,
             ts: Math.floor(Date.now() / 1000) - 5000,
           });
-        return J({ n, cal });
+        return J({ n, cal, refused });
       }
       if (u.pathname.includes('oauth-protected')) return J({ resource: O + '/mcp', authorization_servers: [O] });
       if (u.pathname.includes('oauth-authorization'))
@@ -294,7 +300,8 @@ http
         return s.end();
       }
       if (u.pathname === '/eu/mcp') {
-        if (q.headers.authorization !== 'Bearer ' + valid) return J({ error: 'x' }, 401);
+        if (deny > 0) return (deny--, refused++, J({ error: 'x' }, 401));
+        if (q.headers.authorization !== 'Bearer ' + valid) return (refused++, J({ error: 'x' }, 401));
         const j = JSON.parse(b),
           t = T[j.params.name]?.(j.params.arguments);
         if (t === null) return q.socket.destroy();

@@ -38,7 +38,7 @@ async function work(env, u, d, save) {
     const dawn = h >= 5 && d.h !== today; // une fois par matin : sommeil, VFC et récupération
     added = (await c.mod.poll(env, u, today, dawn)).added.filter(x => diffDays(x, today) <= 2);
     if (dawn) d.h = today;
-    if (added.length || dawn) for (let i = 0; i < 3 && (await c.mod.lapsStep(env, u, today)).more; i++);
+    if (added.length || dawn) for (let i = 0; i < 3 && (await c.mod.lapsStep(env, u, today, true)).more; i++);
   }
   const sun = dow(today) === 6,
     wk = sun ? monday(today) : addDays(monday(today), -7),

@@ -559,6 +559,47 @@ t('pas de doublon', got.length === L0);
 code = 410;
 await A('push/test', {});
 t('appareil disparu oublié', (await A('state')).push === 0);
+console.log('COROS refuse une demande');
+{
+  const mset = async q => (await fetch(M + '/_set?' + q)).json(),
+    old = () => sql('UPDATE coros SET synced=synced-7200'),
+    err = async () => (await A('state')).coros.error,
+    pass = async () => {
+      const { refused } = await mset('');
+      await sql('UPDATE jobs SET next=1');
+      await cron();
+      await new Promise(r => setTimeout(r, 4000)); // le passage continue après la réponse
+      return (await mset('')).refused - refused; // demandes refusées pendant le passage
+    };
+  await old();
+  let { n } = await mset('deny=1');
+  await A('coros/sync', { today });
+  t('refus isolé : nouvel essai, aucune alerte', !(await err()) && (await mset('')).n === n);
+  await mset('deny=1000');
+  t('refus en arrière-plan : deux essais', (await pass()) === 2);
+  t('refus en arrière-plan : aucune alerte', (await mset('deny=0')).n === n && !(await err()));
+  await old();
+  await mset('stale=1');
+  await A('coros/sync', { today });
+  t('jeton périmé : renouvelé sans se reconnecter', !(await err()) && (await mset('')).n === n + 1);
+  await old();
+  await mset('deny=1000');
+  t('refus qui dure : pas de reconnexion demandée', await fails(A('coros/sync', { today }), /pour le moment/));
+  t('refus qui dure : dit sans accuser l’autorisation', /pour le moment/.test(await err()));
+  await mset('deny=0');
+  await A('coros/sync', { today });
+  t('retour de COROS : alerte effacée', !(await err()));
+  await old();
+  await mset('revoke=1');
+  t('autorisation retirée, en arrière-plan : rien de conclu', (await pass()) === 2 && !(await err()));
+  t('autorisation retirée, dans l’appli : reconnexion demandée', await fails(A('coros/sync', { today }), /reconnecter/));
+  t('bandeau de reconnexion', (await err()) === 'reconnect');
+  const c = await A('coros/connect', { consent: true }),
+    r = await fetch(c.url, { redirect: 'manual' });
+  await A('coros/callback' + new URL(r.headers.get('location')).search);
+  await A('coros/sync', { today });
+  t('reconnecté : alerte effacée', !(await err()));
+}
 console.log('Étape au bouton Lap et itinéraires');
 {
   const w0 = (await A('state')).workouts.find(w => w.date > add(today, 1) && !w.skipped && w.watch !== 'unsure'),
