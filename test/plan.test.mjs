@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as P from '../public/lib/plan.js';
 import * as A from '../public/lib/analysis.js';
+import * as X from '../public/lib/context.js';
 import { parseFit } from '../public/lib/fit.js';
 test('niveau et allures', () => {
   const v = P.vdot(10000, 2084);
@@ -120,4 +121,40 @@ test('fichier FIT', async () => {
   assert.equal(a.laps.length, 2);
   assert.ok(a.laps[0][4] < 290 && a.laps[1][4] === 300, JSON.stringify(a.laps));
   assert.throws(() => parseFit(new ArrayBuffer(20)));
+});
+test('séances faites depuis le début du plan, même ajouté après coup', () => {
+  const at = d => Date.parse(d + 'T12:00:00Z') / 1000,
+    E = (id, date, o) => ({ id, date, kind: 'E', title: 'Footing', steps: [], km: 8, sec: 2400, ...o }),
+    run = (date, id = date) => ({ id, date, start: at(date), km: 8, sec: 2400, hr: 140, laps: [] }),
+    go = (created, workouts, runs, today, more) => {
+      const S = {
+        user: { profile: {} },
+        plans: [{ id: 'p', active: true, created: at(created) }],
+        daily: {},
+        workouts,
+        runs,
+        cross: [],
+        others: [],
+        gym: [],
+        ...more,
+      };
+      return X.tally(S, X.derive(S, today), today);
+    },
+    R = ['2026-12-27', '2026-12-29', '2026-12-30'].map(d => run(d));
+  // Plan écrit le vendredi, première séance le samedi : les deux sorties de la semaine comptent, pas celle du dimanche d'avant.
+  const W = [E(1, '2027-01-02'), E(2, '2027-01-03'), E(3, '2027-01-05')];
+  assert.deepEqual(go('2027-01-01', W, R, '2027-01-02'), { did: 2, of: 2, since: '2026-12-28' });
+  assert.deepEqual(go('2027-01-01', W, [...R, run('2027-01-02')], '2027-01-02'), { did: 3, of: 3, since: '2026-12-28' });
+  assert.deepEqual(go('2027-01-01', W, [...R, run('2027-01-03')], '2027-01-04'), { did: 3, of: 4, since: '2026-12-28' });
+  // Deux sorties le même jour comptent pour une ; un sport absent du plan ne compte pas.
+  const ride = { id: 'v', date: '2026-12-28', start: at('2026-12-28'), kind: 'velo', name: 'Vélo', km: 30, sec: 3600, hr: 130 };
+  assert.equal(go('2027-01-01', W, [...R, run('2026-12-30', 'b')], '2027-01-02', { others: [ride] }).did, 2);
+  // Plan préparé à l'avance : les sorties d'avant ne comptent pas.
+  assert.deepEqual(go('2026-12-20', W, R, '2027-01-02'), { did: 0, of: 0, since: '2027-01-02' });
+  // Plan importé avec ses semaines déjà passées : chaque séance passée est suivie.
+  assert.deepEqual(go('2027-01-01', [E(1, '2026-12-22'), E(2, '2026-12-27'), E(3, '2026-12-29'), E(4, '2027-01-02')], R, '2027-01-01'), {
+    did: 2,
+    of: 3,
+    since: '2026-12-22',
+  });
 });

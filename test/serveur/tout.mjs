@@ -868,6 +868,7 @@ const mondayOf = d => add(d, -((new Date(d + 'T12:00:00Z').getUTCDay() + 6) % 7)
   const v = await A('people/view?id=' + z.id),
     txt = JSON.stringify(v);
   t('plan partagé, forme non', v.plan.name && v.workouts.length > 0 && !v.forme && v.volume.length === 8);
+  t('séances faites comptées depuis le début du plan', v.plan.tally.did <= v.plan.tally.of && !!v.plan.tally.since);
   t('ni ressenti, ni FC, ni notes, ni adresse', !/feel|pain|"hr"|rpe|"note"|places|email/.test(txt));
   zs = await Z('state');
   t('demande effacée, consultation notée', !zs.user.profile.demande && zs.user.profile.partage.vu > 0);

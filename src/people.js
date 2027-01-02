@@ -1,17 +1,22 @@
 // Ce que la personne qui gère le groupe peut voir d'un membre : seulement ce que ce membre a accepté de partager.
 import { load } from './claude.js';
-import { Fail } from './util.js';
+import { Fail, all, now } from './util.js';
 import { agreed, recent } from './avis.js';
 import { evaluate } from '../public/lib/analysis.js';
 import { every, size, actSize } from '../public/lib/cross.js';
-import { addDays, monday } from '../public/lib/plan.js';
-import { fitOf, linesOf } from '../public/lib/context.js';
+import { addDays, diffDays, monday } from '../public/lib/plan.js';
+import { fitOf, linesOf, tally } from '../public/lib/context.js';
 
 const round = x => Math.round(x * 10) / 10;
 export async function view(env, u, me) {
   const sh = JSON.parse(u.profile).partage || {};
   if (!sh.plan && !sh.forme) throw new Fail(403, `${u.name} ne partage pas son suivi avec toi.`);
-  const { S, D, today } = await load(env, u, 120),
+  // Les sorties sont lues depuis la première semaine du plan, même si elle remonte à plus de 120 jours.
+  const a = sh.plan
+      ? (await all(env, 'SELECT MIN(w.date) d FROM workouts w JOIN plans p ON p.id=w.plan_id WHERE p.user_id=? AND p.active=1', u.id))[0].d
+      : null,
+    back = a ? diffDays(a, new Date(now() * 1000).toISOString().slice(0, 10)) + 9 : 0,
+    { S, D, today } = await load(env, u, Math.min(400, Math.max(120, back))),
     out = {
       name: u.name,
       today,
@@ -26,6 +31,7 @@ export async function view(env, u, me) {
     // Ni ressenti, ni notes personnelles, ni fréquence cardiaque : le plan, ce qui a été couru, et la note.
     out.plan = p && {
       name: p.name,
+      tally: tally(S, D, today),
       goal: p.goal || null,
       raceDate: p.raceDate || null,
       target: p.target || null,

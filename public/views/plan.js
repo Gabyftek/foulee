@@ -3,10 +3,10 @@ import * as P from '../lib/plan.js';
 import * as I from '../lib/import.js';
 import * as T from '../lib/plantools.js';
 import * as K from '../lib/cross.js';
-import { S, ctx, M, all, api, load, ev, toSend, setPref, bestRef, as, mayEdit } from '../lib/state.js';
+import { S, D, ctx, M, all, api, load, ev, toSend, setPref, bestRef, as, mayEdit } from '../lib/state.js';
 import { h, J, today, short, fDate, fTime, pTime, cap, act, icon, toast, sheet, ask, F, opt, save, seg } from '../lib/ui.js';
 import { open, quiet, render, week } from '../lib/nav.js';
-import { RACES, linesOf } from '../lib/context.js';
+import { RACES, linesOf, tally } from '../lib/context.js';
 import { still, swap } from '../lib/motion.js';
 import { line as gymLine } from '../lib/gym.js';
 import { panel, tile, when, dayItems, itemEnd } from './parts.js';
@@ -725,8 +725,8 @@ export function vPlan() {
     ];
   const t = today(),
     ms = [...new Set(all().map(w => monday(w.date)))].sort(),
-    past = all().filter(w => w.date < t && !w.skipped),
-    did = past.filter(w => M[w.id]),
+    n = tally(S, D, t),
+    did = all().filter(w => w.date <= t && !w.skipped && M[w.id]),
     avg = did.length ? Math.round(did.reduce((x, w) => x + ev(w).v, 0) / did.length) : null,
     cw = ms.indexOf(monday(t)),
     b = bestRef(),
@@ -763,7 +763,7 @@ export function vPlan() {
     h(
       'div.tiles',
       tile('Avancement', cw >= 0 ? `${cw + 1} / ${ms.length}` : ms.length + '', cw >= 0 ? 'semaines' : 'semaines au total'),
-      tile('Séances faites', `${did.length} / ${past.length}`, 'à ce jour', 'none'),
+      tile('Séances faites', `${n.did} / ${n.of}`, n.since <= t ? `depuis le ${short(n.since)}` : 'à ce jour', 'none'),
       avg != null ? tile('Note moyenne', avg, 'sur 100', avg >= 85 ? 'good' : avg >= 60 ? 'warn' : 'bad') : null,
       S.cross.length
         ? tile(

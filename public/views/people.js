@@ -14,7 +14,6 @@ function planPart(r) {
   if (!p) return [h('p.muted', `${r.name} n’a pas de plan en cours.`), vol(r)];
   const m = monday(t),
     W = r.workouts,
-    past = W.filter(w => w.date < t && !w.skipped),
     did = W.filter(w => w.did && !w.skipped),
     marks = did.map(w => w.did.score),
     avg = marks.length ? Math.round(marks.reduce((a, b) => a + b, 0) / marks.length) : null,
@@ -61,7 +60,12 @@ function planPart(r) {
     h(
       'div.tiles',
       p.raceDate && p.raceDate >= t ? tile('Course', 'J-' + diffDays(t, p.raceDate)) : null,
-      tile('Séances faites', `${did.filter(w => w.date < t).length} / ${past.length}`, 'à ce jour', 'none'),
+      tile(
+        'Séances faites',
+        `${p.tally.did} / ${p.tally.of}`,
+        p.tally.since <= t ? `depuis le ${short(p.tally.since)}` : 'à ce jour',
+        'none',
+      ),
       avg != null ? tile('Note moyenne', avg, 'sur 100', toneOf(avg)) : null,
       r.lastRun ? tile('Dernière sortie', fKm(r.lastRun.km), short(r.lastRun.date), 'none') : null,
     ),

@@ -54,6 +54,31 @@ export function derive(S, today) {
   const M = { ...A.match(S.workouts, S.runs, today), ...K.match(S.cross || [], K.rides(S.others), today) };
   return { plan, best, paces, ctx, M, G: gymDone(S.gym || [], S.others || []) };
 }
+/* Séances faites depuis le début du plan. Un plan créé en cours de semaine commence au lundi de sa première semaine :
+   les sorties de ces jours-là, qu'aucune séance ne prévoyait, comptent comme faites. Une séance du jour ne compte qu'une fois faite. */
+export function tally(S, X, today) {
+  const all = K.every(S),
+    past = all.filter(w => !w.skipped && (w.date < today || (w.date === today && X.M[w.id]))),
+    did = past.filter(w => X.M[w.id]),
+    first = all.reduce((a, w) => (a && a < w.date ? a : w.date), ''),
+    from = first && monday(first),
+    created = X.plan?.created ? new Date(X.plan.created * 1000).toISOString().slice(0, 10) : '',
+    late = created > from,
+    sports = new Set((S.cross || []).map(w => w.sport)),
+    before = late
+      ? new Set(
+          [
+            ...(S.workouts.length ? S.runs.map(r => ['course', r.date]) : []),
+            ...K.rides(S.others)
+              .filter(r => sports.has(r.kind))
+              .map(r => [r.kind, r.date]),
+          ]
+            .filter(([, d]) => d >= from && d < first && d <= today)
+            .map(x => x.join(' ')),
+        ).size
+      : 0;
+  return { did: did.length + before, of: past.length + before, since: before ? from : first };
+}
 const RANK = { C: 0, Q: 1, L: 2, E: 3 };
 /* Dans une journée de triathlon : on nage, on roule, puis on court. */
 const TURN = { natation: 0, velo: 1 };
