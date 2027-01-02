@@ -166,20 +166,24 @@ class Client {
     } catch (e) {
       if (!e.dead) throw e;
     }
-    await new Promise(r => setTimeout(r, 1500));
+    /* L'adresse mondiale de COROS aiguille selon l'endroit d'où part la demande, et un serveur d'une autre région ne
+       reconnaît pas le jeton. On s'adresse alors à celui qui l'a délivré ; s'il répond, son adresse est gardée. */
+    let home = new URL(new URL(base(this.env)).pathname, JSON.parse(this.c.client).meta.token).href;
+    if (home === this.c.endpoint) await new Promise(r => setTimeout(r, 1500));
     try {
-      return await this.ask(name, args, ms);
+      return await this.ask(name, args, ms, home);
     } catch (e) {
       if (!e.dead || !this.renew) throw e;
+      if (e.away) home = this.c.endpoint;
     }
     const renew = this.renew;
     this.renew = null;
     this.access = await renew();
-    return this.ask(name, args, ms);
+    return this.ask(name, args, ms, home);
   }
-  async ask(name, args, ms) {
+  async ask(name, args, ms, to = this.c.endpoint) {
     const body = JSON.stringify({ jsonrpc: '2.0', id: ++this.n, method: 'tools/call', params: { name, arguments: args } });
-    let url = this.c.endpoint,
+    let url = to,
       r;
     for (let i = 0; i < 4; i++) {
       r = await fetch(safe(this.env, url), {
@@ -200,6 +204,11 @@ class Client {
     if (r.status === 401) {
       console.error('coros 401', name, (r.headers.get('WWW-Authenticate') || '').slice(0, 200));
       throw refused(false);
+    }
+    // Cette adresse n'existe pas ou n'est pas ouverte : même conclusion qu'un refus.
+    if (to !== this.c.endpoint && [403, 404, 405, 421].includes(r.status)) {
+      console.error('coros région', r.status);
+      throw Object.assign(refused(false), { away: true });
     }
     if (r.status === 429) throw new Fail(429, 'COROS limite les demandes pour le moment. Réessaie plus tard.');
     if (!r.ok) throw new Fail(502, `COROS ne répond pas correctement (${r.status}).`);

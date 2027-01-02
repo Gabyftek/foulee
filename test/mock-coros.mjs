@@ -299,6 +299,8 @@ http
         s.writeHead(307, { Location: O + '/eu/mcp' });
         return s.end();
       }
+      // Serveur d'une autre région : il ne connaît pas les jetons délivrés ici.
+      if (u.pathname === '/monde/mcp') return (refused++, J({ error: 'x' }, 401));
       if (u.pathname === '/eu/mcp') {
         if (deny > 0) return (deny--, refused++, J({ error: 'x' }, 401));
         if (q.headers.authorization !== 'Bearer ' + valid) return (refused++, J({ error: 'x' }, 401));
